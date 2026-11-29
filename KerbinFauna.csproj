@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Same build setup as Unkerbal Things (net40, KSP's own DLLs); no reference to that mod either way. -->
+  <PropertyGroup>
+    <AssemblyName>KerbinFauna</AssemblyName>
+    <RootNamespace>KerbinFauna</RootNamespace>
+    <TargetFramework>net40</TargetFramework>
+    <LangVersion>12.0</LangVersion>
+    <PathMap>$(MSBuildProjectDirectory)=KerbinFauna</PathMap>
+    <Deterministic>true</Deterministic>
+    <KspManaged Condition="'$(KSP_ROOT)' != ''">$(KSP_ROOT)\KSP_x64_Data\Managed</KspManaged>
+    <KspManaged Condition="'$(KspManaged)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Kerbal Space Program\KSP_x64_Data\Managed</KspManaged>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="tests\**" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(KSP_ROOT)' != ''">
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="Assembly-CSharp"><HintPath>$(KspManaged)\Assembly-CSharp.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.CoreModule"><HintPath>$(KspManaged)\UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.AssetBundleModule"><HintPath>$(KspManaged)\UnityEngine.AssetBundleModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.PhysicsModule"><HintPath>$(KspManaged)\UnityEngine.PhysicsModule.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>
