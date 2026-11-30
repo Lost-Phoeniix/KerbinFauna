@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Logic/ timing. net40 runs on .NET Framework 4.8 (closest to KSP's Mono), net8.0 for comparison. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFrameworks>net40;net8.0</TargetFrameworks>
+    <LangVersion>12.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Bench.cs" />
+    <Compile Include="..\Cfg.cs" />
+    <Compile Include="..\..\Logic\*.cs" />
+  </ItemGroup>
+</Project>

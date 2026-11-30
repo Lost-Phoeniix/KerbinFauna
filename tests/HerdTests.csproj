@@ -7,7 +7,7 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="Program.cs" />
-    <Compile Include="..\Logic\Herd.cs" />
+    <Compile Include="*.cs" />
+    <Compile Include="..\Logic\*.cs" />
   </ItemGroup>
 </Project>

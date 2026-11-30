@@ -1,0 +1,226 @@
+// Pure C#: reads species and planet biome maps from config nodes, and answers "who lives here, how densely".
+// Third parties add creatures with a FAUNA_SPECIES node and planets with a FAUNA_BIOMES node; no code needed.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+
+namespace KerbinFauna.Logic
+{
+	/// <summary>A config node without KSP types (the game side copies ConfigNode into it; tests parse text).</summary>
+	public sealed class CfgNode
+	{
+		public string Name = "";
+		public readonly List<KeyValuePair<string, string>> Values = new List<KeyValuePair<string, string>>();
+		public readonly List<CfgNode> Nodes = new List<CfgNode>();
+		public string Source = "";   // file, for warnings
+
+		public string Get(string key)
+		{
+			foreach (var kv in Values) if (string.Equals(kv.Key, key, StringComparison.OrdinalIgnoreCase)) return kv.Value;
+			return null;
+		}
+	}
+
+	public enum Diet { Grazer, Predator }
+	public enum Activity { Day, Night, Always }
+
+	public sealed class Habitat
+	{
+		public HashSet<string> Tags = Names(null), Biomes = Names(null);
+		public string Body;   // null = any body that maps its biomes to the tags
+		public double Density = 0.1, MinAltitude = -1e9, MaxAltitude = 1e9, MinLatitude = 0, MaxLatitude = 90;
+
+		internal static HashSet<string> Names(string list)
+		{
+			var set = new HashSet<string>(StringComparer.Ordinal);
+			if (!string.IsNullOrEmpty(list)) foreach (string p in list.Split(',')) { string n = Catalogue.Norm(p); if (n.Length > 0) set.Add(n); }
+			return set;
+		}
+	}
+
+	public sealed class SpeciesDef
+	{
+		public string Name, Title;
+		public readonly SpeciesStats Stats = new SpeciesStats();
+		public readonly List<Habitat> Habitats = new List<Habitat>();
+		public HashSet<string> Prey = Habitat.Names(null);   // predators: species names; empty = every grazer
+		public int HerdMin = 4, HerdMax = 10;
+		public double Mass = 100, RegrowTime = 6 * 21600;   // s until an eaten animal's place is filled again (6 Kerbin days)
+		public double Width = 0.8, Height = 1.2, Length = 2;
+		public CfgNode Model;   // MODEL node, read by the game side
+		public string Colour = "0.5,0.5,0.5,1";
+	}
+
+	public sealed class Catalogue
+	{
+		public readonly List<SpeciesDef> Species = new List<SpeciesDef>();
+		public readonly List<string> Warnings = new List<string>();
+		// body -> normalised biome name -> habitat tags
+		readonly Dictionary<string, Dictionary<string, HashSet<string>>> biomeTags = new Dictionary<string, Dictionary<string, HashSet<string>>>(StringComparer.OrdinalIgnoreCase);
+
+		public static string Norm(string s) => s == null ? "" : s.Replace(" ", "").Replace("_", "").Trim().ToLowerInvariant();
+
+		static readonly HashSet<string> SpeciesKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+		{
+			"name", "title", "diet", "prey", "activity", "size", "mass", "regrowTime", "herdMin", "herdMax", "colour",
+			"walkSpeed", "runSpeed", "trotSpeed", "stalkSpeed", "accel", "lateralAccel", "pivotRate", "fleeRadius", "alertRadius",
+			"calmAfter", "spread", "range", "rangeSpeed", "endurance", "recovery", "huntRadius", "chaseRadius", "hungerTime", "eatTime",
+			"yawAccel", "vigilance", "cohesion", "escapeUphill", "alertNoise", "fleeNoise",
+			"medium", "flight", "flySpeed", "minFlySpeed", "climbRate", "flyHeight", "flightInterval", "swimDepth", "depthRange"
+		};
+		static readonly HashSet<string> HabitatKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+		{ "tags", "body", "biomes", "density", "minAltitude", "maxAltitude", "minLatitude", "maxLatitude" };
+		static readonly HashSet<string> ModelKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "mu", "bundle", "asset", "scale", "rotation" };
+		static readonly HashSet<string> AnimationKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+		{ "idle", "walk", "run", "graze", "rest", "alert", "eat", "fly", "glide", "takeoff", "land", "swim", "walkSpeed", "runSpeed" };
+
+		/// <param name="disabled">species names switched off in the settings</param>
+		public void Load(IEnumerable<CfgNode> speciesNodes, IEnumerable<CfgNode> biomeNodes, IEnumerable<string> disabled)
+		{
+			foreach (CfgNode n in biomeNodes)
+			{
+				string body = n.Get("body");
+				if (string.IsNullOrEmpty(body)) { Warn(n, "FAUNA_BIOMES without body"); continue; }
+				if (!biomeTags.TryGetValue(body, out var map)) biomeTags[body] = map = new Dictionary<string, HashSet<string>>();
+				foreach (var kv in n.Values) if (!string.Equals(kv.Key, "body", StringComparison.OrdinalIgnoreCase)) map[Norm(kv.Key)] = Habitat.Names(kv.Value);   // later nodes win
+			}
+			var off = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			if (disabled != null) foreach (string d in disabled) off.Add(d.Trim());
+			var byName = new Dictionary<string, SpeciesDef>(StringComparer.OrdinalIgnoreCase);
+			foreach (CfgNode n in speciesNodes)
+			{
+				SpeciesDef s = Read(n);
+				if (s == null || off.Contains(s.Name)) continue;
+				if (byName.ContainsKey(s.Name)) { Warn(n, "species '" + s.Name + "' defined twice; the later one is used"); Species.Remove(byName[s.Name]); }
+				byName[s.Name] = s; Species.Add(s);
+			}
+			foreach (SpeciesDef s in Species)
+				foreach (string p in s.Prey)
+				{
+					bool found = false;
+					foreach (SpeciesDef o in Species) if (Norm(o.Name) == p) found = true;
+					if (!found) Warnings.Add("species '" + s.Name + "': prey '" + p + "' is not installed (ignored)");
+				}
+		}
+
+		SpeciesDef Read(CfgNode n)
+		{
+			var s = new SpeciesDef { Name = n.Get("name") };
+			if (string.IsNullOrEmpty(s.Name)) { Warn(n, "FAUNA_SPECIES without name (skipped)"); return null; }
+			foreach (var kv in n.Values) if (!SpeciesKeys.Contains(kv.Key)) Warn(n, s.Name + ": unknown key '" + kv.Key + "'");
+			s.Title = n.Get("title") ?? s.Name;
+			SpeciesStats t = s.Stats;
+			Enum(n, "diet", ref t.Diet); Enum(n, "activity", ref t.Activity); Enum(n, "medium", ref t.Medium); Enum(n, "flight", ref t.Flight);
+			s.Prey = Habitat.Names(n.Get("prey"));
+			double[] size = Vec(n.Get("size"));
+			if (size != null && size.Length == 3) { s.Width = size[0]; s.Height = size[1]; s.Length = size[2]; }
+			else if (n.Get("size") != null) Warn(n, s.Name + ": size needs width, height, length");
+			t.BodyLength = s.Length;
+			D(n, "mass", ref s.Mass); D(n, "regrowTime", ref s.RegrowTime); I(n, "herdMin", ref s.HerdMin); I(n, "herdMax", ref s.HerdMax);
+			s.Colour = n.Get("colour") ?? s.Colour;
+			D(n, "walkSpeed", ref t.WalkSpeed); D(n, "runSpeed", ref t.RunSpeed); D(n, "accel", ref t.Accel);
+			D(n, "lateralAccel", ref t.LateralAccel); D(n, "pivotRate", ref t.PivotRate); D(n, "fleeRadius", ref t.FleeRadius);
+			t.AlertRadius = t.FleeRadius * 2; D(n, "alertRadius", ref t.AlertRadius);
+			t.TrotSpeed = Math.Max(t.WalkSpeed, t.RunSpeed * 0.45); D(n, "trotSpeed", ref t.TrotSpeed);
+			t.StalkSpeed = t.WalkSpeed * 0.7; D(n, "stalkSpeed", ref t.StalkSpeed);
+			D(n, "calmAfter", ref t.CalmAfter); D(n, "spread", ref t.Spread); D(n, "range", ref t.Range); D(n, "rangeSpeed", ref t.RangeSpeed);
+			D(n, "endurance", ref t.Endurance); D(n, "recovery", ref t.Recovery);
+			D(n, "yawAccel", ref t.YawAccel); D(n, "vigilance", ref t.Vigilance); D(n, "cohesion", ref t.Cohesion); D(n, "escapeUphill", ref t.EscapeUphill);
+			D(n, "alertNoise", ref t.AlertNoise); D(n, "fleeNoise", ref t.FleeNoise);
+			D(n, "flySpeed", ref t.FlySpeed); D(n, "minFlySpeed", ref t.MinFlySpeed); D(n, "climbRate", ref t.ClimbRate); D(n, "flyHeight", ref t.FlyHeight); D(n, "flightInterval", ref t.FlightInterval);
+			D(n, "swimDepth", ref t.SwimDepth); D(n, "depthRange", ref t.DepthRange);
+			if (t.YawAccel <= 0 || t.PivotRate <= 0) Warn(n, s.Name + ": yawAccel and pivotRate must be > 0");
+			if (t.Medium == Medium.Air && (t.MinFlySpeed <= 0 || t.FlySpeed < t.MinFlySpeed || t.ClimbRate <= 0)) Warn(n, s.Name + ": a flier needs 0 < minFlySpeed <= flySpeed and climbRate > 0");
+			if (t.Diet == Diet.Predator && t.Medium == Medium.Air) Warn(n, s.Name + ": flying predators are not supported yet; it hunts like a land predator");
+			D(n, "huntRadius", ref t.HuntRadius); D(n, "chaseRadius", ref t.ChaseRadius); D(n, "hungerTime", ref t.HungerTime); D(n, "eatTime", ref t.EatTime);
+			if (s.HerdMin < 1 || s.HerdMax < s.HerdMin) { Warn(n, s.Name + ": herdMin/herdMax invalid, using 1/1"); s.HerdMin = s.HerdMax = Math.Max(1, s.HerdMin); }
+			if (t.RunSpeed < t.WalkSpeed || t.Accel <= 0 || t.LateralAccel <= 0) Warn(n, s.Name + ": runSpeed < walkSpeed or accel/lateralAccel <= 0");
+
+			foreach (CfgNode c in n.Nodes)
+			{
+				if (c.Name == "MODEL")
+				{
+					s.Model = c;
+					foreach (var kv in c.Values) if (!ModelKeys.Contains(kv.Key)) Warn(n, s.Name + " MODEL: unknown key '" + kv.Key + "'");
+					foreach (CfgNode a in c.Nodes)
+					{
+						if (a.Name != "ANIMATION") { Warn(n, s.Name + " MODEL: unknown node '" + a.Name + "'"); continue; }
+						foreach (var kv in a.Values) if (!AnimationKeys.Contains(kv.Key)) Warn(n, s.Name + " ANIMATION: unknown key '" + kv.Key + "'");
+					}
+					if (c.Get("mu") == null && (c.Get("bundle") == null || c.Get("asset") == null)) Warn(n, s.Name + " MODEL: needs mu, or bundle and asset");
+					continue;
+				}
+				if (c.Name != "HABITAT") { Warn(n, s.Name + ": unknown node '" + c.Name + "'"); continue; }
+				foreach (var kv in c.Values) if (!HabitatKeys.Contains(kv.Key)) Warn(n, s.Name + " HABITAT: unknown key '" + kv.Key + "'");
+				var h = new Habitat { Tags = Habitat.Names(c.Get("tags")), Biomes = Habitat.Names(c.Get("biomes")), Body = c.Get("body") };
+				D(c, "density", ref h.Density); D(c, "minAltitude", ref h.MinAltitude); D(c, "maxAltitude", ref h.MaxAltitude);
+				D(c, "minLatitude", ref h.MinLatitude); D(c, "maxLatitude", ref h.MaxLatitude);
+				if (h.Tags.Count == 0 && h.Body == null) Warn(n, s.Name + " HABITAT: needs tags or body (never matches)");
+				s.Habitats.Add(h);
+			}
+			if (s.Habitats.Count == 0) Warn(n, s.Name + ": no HABITAT, it never spawns");
+			return s;
+		}
+
+		/// <summary>Bodies where at least one habitat of the species can match (a biome map with its tags, or an explicit body).</summary>
+		public bool CanLiveOn(SpeciesDef s, string body)
+		{
+			biomeTags.TryGetValue(body, out var map);
+			foreach (Habitat h in s.Habitats)
+			{
+				if (h.Body != null) { if (string.Equals(h.Body, body, StringComparison.OrdinalIgnoreCase)) return true; continue; }
+				if (map != null) foreach (var tags in map.Values) if (tags.Overlaps(h.Tags)) return true;
+			}
+			return false;
+		}
+
+		/// <summary>Herds per km² of this species at a spot (0 = it doesn't live here). The best matching habitat wins.</summary>
+		public double Density(SpeciesDef s, string body, string biome, double altitude, double latitude)
+		{
+			string b = Norm(biome);
+			HashSet<string> tags = null;
+			if (biomeTags.TryGetValue(body, out var map)) map.TryGetValue(b, out tags);
+			double best = 0, lat = Math.Abs(latitude);
+			foreach (Habitat h in s.Habitats)
+			{
+				if (altitude < h.MinAltitude || altitude > h.MaxAltitude || lat < h.MinLatitude || lat > h.MaxLatitude) continue;
+				bool match = h.Body != null
+					? string.Equals(h.Body, body, StringComparison.OrdinalIgnoreCase) && (h.Biomes.Count == 0 || h.Biomes.Contains(b))
+					: tags != null && tags.Overlaps(h.Tags);
+				if (match) best = Math.Max(best, h.Density);
+			}
+			return best;
+		}
+
+		/// <summary>Whether `prey` is on the predator's menu.</summary>
+		public static bool Eats(SpeciesDef predator, SpeciesDef prey) =>
+			predator.Stats.Diet == Diet.Predator && prey != predator &&
+			(predator.Prey.Count == 0 ? prey.Stats.Diet == Diet.Grazer : predator.Prey.Contains(Norm(prey.Name)));
+
+		/// <summary>Stable seed from a cell key (string.GetHashCode differs between runtimes). FNV-1a.</summary>
+		public static int Seed(string key)
+		{
+			unchecked
+			{
+				uint h = 2166136261;
+				foreach (char c in key) { h ^= c; h *= 16777619; }
+				return (int)h;
+			}
+		}
+
+		void Warn(CfgNode n, string what) => Warnings.Add((n.Source.Length > 0 ? n.Source + ": " : "") + what);
+
+		static void D(CfgNode n, string k, ref double v) { string s = n.Get(k); if (s != null && double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out double r)) v = r; }
+		static void I(CfgNode n, string k, ref int v) { string s = n.Get(k); if (s != null && int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out int r)) v = r; }
+		void Enum<T>(CfgNode n, string k, ref T v) where T : struct { string s = n.Get(k); if (s == null) return; if (System.Enum.TryParse(s.Trim(), true, out T r)) v = r; else Warn(n, n.Get("name") + ": " + k + " = " + s + " is not one of " + string.Join(", ", System.Enum.GetNames(typeof(T)))); }
+
+		public static double[] Vec(string s)
+		{
+			if (string.IsNullOrEmpty(s)) return null;
+			string[] p = s.Split(',');
+			var r = new double[p.Length];
+			for (int i = 0; i < p.Length; i++) if (!double.TryParse(p[i].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out r[i])) return null;
+			return r;
+		}
+	}
+}

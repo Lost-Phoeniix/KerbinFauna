@@ -1,141 +1,513 @@
-// Pure C# (no UnityEngine): one herd of ground animals in a flat local frame (x east, y north, metres), tested offline.
-// Motion follows physical limits: speed changes at most `Accel`, turns at most `LateralAccel / speed` (no sliding, no snaps).
+// Pure C# (no UnityEngine): one herd, flock or school in a flat local frame (x east, y north, metres), tested offline.
+// Motion follows physical limits: velocity along the heading; speed changes at most `Accel`; the turn rate itself changes at most
+// `YawAccel` (an animal can't flip from turning left to right), never exceeds `PivotRate`, and speed x turn rate stays within
+// `LateralAccel` (a fast animal turns in a wide arc). Height changes at most `ClimbRate`, vertical speed at most `Accel`.
+// Fliers can't stay airborne below `MinFlySpeed` (except right at the ground: take-off, landing flare). Sprinting burns stamina.
+// Z is height above the ground for land and air animals, and height relative to the water surface (negative) for swimmers.
 using System;
 
 namespace KerbinFauna.Logic
 {
+	public enum Medium { Land, Air, Water }
+	public enum Flight { Sometimes, Always }
+
 	public sealed class SpeciesStats
 	{
-		public double WalkSpeed = 1.4, RunSpeed = 10, Accel = 5, LateralAccel = 6, PivotRate = 1.2;
-		public double BodyLength = 2, FleeRadius = 120, Spread = 40, CalmAfter = 20;
+		public Diet Diet = Diet.Grazer;
+		public Activity Activity = Activity.Day;
+		public Medium Medium = Medium.Land;
+		public Flight Flight = Flight.Sometimes;         // air: walks and feeds on the ground, flies to move or flee; Always: airborne while awake
+		public double WalkSpeed = 1.4, TrotSpeed = 4.5, RunSpeed = 10, StalkSpeed = 1, Accel = 5, LateralAccel = 6, PivotRate = 1.2, YawAccel = 3;
+		public double BodyLength = 2, FleeRadius = 120, AlertRadius = 240, Spread = 40, CalmAfter = 20;
+		public double Range = 300, RangeSpeed = 0.05;    // m the grazing area wanders, and how fast (m/s)
+		public double Endurance = 40, Recovery = 120;    // s of full sprint, s to recover from empty
+		public double Vigilance = 0.3;                   // share of grazing time a lone animal spends head-up; shared out in a herd
+		public double Cohesion = 0.5;                    // 0..1: how much a fleeing animal runs with the others rather than its own way
+		public double EscapeUphill = 0;                  // 0..1: flight bends uphill (mountain animals escape to steep ground)
+		public double AlertNoise = 60, FleeNoise = 80;   // dB where a sound makes them look up, and run
+		public double FlySpeed = 12, MinFlySpeed = 6, ClimbRate = 3, FlyHeight = 40, FlightInterval = 600;   // air
+		public double SwimDepth = 6, DepthRange = 4;     // water: cruising depth, and how much deeper a scared one dives
+		public double HuntRadius = 250, ChaseRadius = 40, HungerTime = 1800, EatTime = 600;   // predators
 	}
 
-	public enum AnimalState { Graze, Walk, Flee }
+	public enum AnimalState { Graze, Walk, Rest, Alert, Flee, Stalk, Chase, Eat, Fly, Land }
 
 	public struct Animal
 	{
-		public double X, Y, Speed, Heading;   // heading in radians, 0 = east, counter-clockwise
-		public double TargetX, TargetY, Timer;
+		public double X, Y, Z, Speed, Heading, YawRate, VZ;   // heading in radians, 0 = east, counter-clockwise; yaw rate in rad/s
+		public double TargetX, TargetY, Timer, Stamina;
+		public double Scan;                            // s left of a head-up look while grazing
+		public double UpX, UpY;                        // uphill direction (unit, or 0 on flat ground), refreshed once a second in flight
+		public double Detour;                          // flee heading along an edge; 9 = way is open, 10 = trapped
+		public double Lane;                            // -1..1: this one's place in the flock's height band / the school's depth band
 		public AnimalState State;
-		public double Detour;   // flee heading along an edge; 9 = way is open, 10 = trapped
+		public bool Settle;                            // walking to the herd's centre to lie down
 		public bool Alive;
 	}
 
 	public sealed class Herd
 	{
+		const double AlarmSpeed = 25;   // m/s: how fast a bolt spreads through a herd (each sees its neighbour go)
+
 		public readonly SpeciesStats S;
 		public readonly Animal[] A;
-		/// <summary>Game side: false where an animal must not go (sea, cliffs). Called rarely (new targets, once a second while fleeing).</summary>
+		/// <summary>Game side: false where an animal must not go (sea, cliffs, wrong biome) or, for fliers, land. Called rarely.</summary>
 		public Func<double, double, bool> Habitable = (x, y) => true;
+		/// <summary>Game side: ground height at (x, y), for escaping uphill. Null = flat. Called once a second per fleeing animal.</summary>
+		public Func<double, double, double> Height;
+		public double Time, Daylight = 1, Hunger;
 		public double ThreatX, ThreatY, ThreatTimer;
-		readonly Random rng;
-		double centreX, centreY, checkTimer;
+		public double GroupX, GroupY;   // fliers: where the flock is heading
+		bool groupLands;                // the flight ends with a landing there
+		double relocate;                // s until a "sometimes" flock flies to a new feeding spot
 
-		public Herd(SpeciesStats s, int count, int seed)
+		public delegate bool PreyFinder(double x, double y, double radius, out double px, out double py, out double vx, out double vy, out long id, out bool aware);
+		/// <summary>Predators: nearest reachable prey in this herd's frame, with its velocity. Set by Ecosystem.</summary>
+		public PreyFinder FindPrey;
+		/// <summary>Predators: try to kill prey `id`; true = caught.</summary>
+		public Func<long, bool> Catch;
+
+		readonly Random rng;
+		readonly double p1, p2, p3, p4;
+		double centreX, centreY, flightX, flightY, checkTimer;
+		int alive;
+
+		public Herd(SpeciesStats s, int count, int seed, double time)
 		{
 			S = s; rng = new Random(seed); A = new Animal[count];
+			p1 = rng.NextDouble() * 6.28; p2 = rng.NextDouble() * 6.28; p3 = rng.NextDouble() * 6.28; p4 = rng.NextDouble() * 6.28;
+			Time = time;
+			Hunger = s.HungerTime * rng.NextDouble();
+			relocate = s.FlightInterval * (0.5 + rng.NextDouble());
+			AnchorAt(time, out double ax, out double ay);
+			GroupX = ax; GroupY = ay;
 			for (int i = 0; i < count; i++)
 			{
 				double r = s.Spread * Math.Sqrt(rng.NextDouble()), t = rng.NextDouble() * 2 * Math.PI;
-				A[i] = new Animal { X = r * Math.Cos(t), Y = r * Math.Sin(t), Heading = rng.NextDouble() * 2 * Math.PI, Timer = rng.NextDouble() * 10, Detour = 9, Alive = true };
+				A[i] = new Animal { X = ax + r * Math.Cos(t), Y = ay + r * Math.Sin(t), Heading = rng.NextDouble() * 2 * Math.PI, Timer = rng.NextDouble() * 10, Stamina = 1, Detour = 9, Lane = rng.NextDouble() * 2 - 1, Alive = true };
+				if (s.Medium == Medium.Water) A[i].Z = CruiseZ(A[i]);
 			}
+			checkTimer = rng.NextDouble();   // herds do their once-a-second checks (terrain queries in game) on different frames
 		}
 
 		public int AliveCount { get { int n = 0; foreach (var a in A) if (a.Alive) n++; return n; } }
 
-		/// <summary>A threat at (x, y): an animal within max(FleeRadius, radius) alarms the whole herd, which runs until calm again.</summary>
-		public void Threaten(double x, double y, double seconds, double radius = 0)
+		public bool Awake => S.Activity == Activity.Always || (S.Activity == Activity.Day ? Daylight > 0.3 : Daylight < 0.15);
+
+		public static bool Airborne(in Animal a) => a.Z > 0.3;
+
+		double CruiseZ(in Animal a) => S.Medium == Medium.Water ? -(S.SwimDepth + a.Lane * S.DepthRange * 0.4) : 0;
+
+		/// <summary>Centre of the grazing area at universal time t: a smooth wander within `Range`, never faster than `RangeSpeed`.</summary>
+		public void AnchorAt(double t, out double x, out double y)
 		{
-			bool felt = false;
-			double r = Math.Max(S.FleeRadius, radius);
-			foreach (var a in A) if (a.Alive && Dist(a.X - x, a.Y - y) < r) felt = true;
-			if (!felt) return;
-			ThreatX = x; ThreatY = y; ThreatTimer = Math.Max(ThreatTimer, seconds);
-			for (int i = 0; i < A.Length; i++) if (A[i].Alive && A[i].State != AnimalState.Flee) { A[i].State = AnimalState.Flee; A[i].Detour = 9; }
+			x = y = 0;
+			if (S.Range <= 0 || S.RangeSpeed <= 0) return;
+			double amp = S.Range * 0.7071, w = S.RangeSpeed / (1.65 * amp);   // 0.7071: both axes at once stay within Range; 1.65: the sum's top speed factor
+			x = amp * (0.6 * Math.Sin(w * t + p1) + 0.4 * Math.Sin(1.7 * w * t + p2));
+			y = amp * (0.6 * Math.Sin(0.83 * w * t + p3) + 0.4 * Math.Sin(1.37 * w * t + p4));
 		}
 
-		public void Step(double dt)
+		/// <summary>Someone has its head up: walking, watching, running, flying, or a grazer's look-up.</summary>
+		bool Watchful()
 		{
+			foreach (var a in A)
+				if (a.Alive && (a.Scan > 0 || (a.State != AnimalState.Graze && a.State != AnimalState.Rest && a.State != AnimalState.Eat)))
+					return true;
+			return false;
+		}
+
+		/// <summary>A sound of `level` dB (at 1 m) from (x, y): loud enough where the nearest animal is, they look up, or bolt.</summary>
+		public void Hear(double x, double y, double level, double absorb)
+		{
+			double near = double.MaxValue;
+			foreach (var a in A) if (a.Alive) near = Math.Min(near, Dist(a.X - x, a.Y - y));
+			if (near == double.MaxValue) return;
+			double heard = Noise.At(level, near, absorb);
+			if (heard >= S.FleeNoise) Threaten(x, y, 8, near + 1);
+			else if (heard >= S.AlertNoise) Threaten(x, y, 5, near + 1, 1, true);
+		}
+
+		/// <summary>A threat at (x, y). Within the flee distance the herd bolts (fliers take off); within the alert distance they stop
+		/// and watch it. A lying herd notices late, a grazing herd with every head down a little late. `scale` shrinks both distances
+		/// (a stalking predator is noticed late); `alertOnly` never makes them run.</summary>
+		public void Threaten(double x, double y, double seconds, double radius = 0, double scale = 1, bool alertOnly = false)
+		{
+			bool asleep = true;
+			foreach (var a in A) if (a.Alive && a.State != AnimalState.Rest) asleep = false;
+			scale *= asleep ? 0.6 : Watchful() ? 1 : 0.75;
+			double near = double.MaxValue; int first = -1;
+			for (int i = 0; i < A.Length; i++) if (A[i].Alive && Dist(A[i].X - x, A[i].Y - y) < near) { near = Dist(A[i].X - x, A[i].Y - y); first = i; }
+			if (first < 0) return;
+			bool fleeing = false;
+			foreach (var a in A) if (a.Alive && a.State == AnimalState.Flee) fleeing = true;
+			double flee = Math.Max(S.FleeRadius * scale, radius);
+			if (!alertOnly && near < flee)
+			{
+				ThreatX = x; ThreatY = y; ThreatTimer = Math.Max(ThreatTimer, seconds);
+				for (int i = 0; i < A.Length; i++)
+				{
+					if (!A[i].Alive || A[i].State == AnimalState.Flee) continue;
+					// startle reaction: a lying animal needs a second or two to get up, a standing one a fraction of a second;
+					// one that hasn't seen the threat itself reacts when the bolt reaches it from the first to see it
+					double react = A[i].State == AnimalState.Rest ? 1 + rng.NextDouble() : 0.2 + rng.NextDouble() * 0.5;
+					if (Airborne(A[i])) react = 0;   // already flying: just veers off
+					if (Dist(A[i].X - x, A[i].Y - y) >= flee) react += Dist(A[i].X - A[first].X, A[i].Y - A[first].Y) / AlarmSpeed;
+					A[i].Timer = react; A[i].State = AnimalState.Flee; A[i].Detour = 9; A[i].Settle = false;
+				}
+			}
+			else if (!fleeing && near < Math.Max(S.AlertRadius * scale, radius))
+			{
+				ThreatX = x; ThreatY = y;
+				for (int i = 0; i < A.Length; i++)
+				{
+					AnimalState st = A[i].State;
+					if (!A[i].Alive || Airborne(A[i]) || (st != AnimalState.Graze && st != AnimalState.Walk && st != AnimalState.Rest && st != AnimalState.Alert)) continue;
+					A[i].Timer = st != AnimalState.Alert ? 4 + rng.NextDouble() * 6 : Math.Max(A[i].Timer, 2);   // keeps watching while it is there
+					A[i].State = AnimalState.Alert; A[i].Settle = false;
+				}
+			}
+		}
+
+		/// <summary>Advance by dt to universal time `time`. A jump (warp, long gap) moves the herd with its grazing area, unseen.</summary>
+		public void Step(double dt, double time)
+		{
+			if (time - Time > 30) Jump(time);
+			Time = time;
 			if (dt <= 0) return;
 			ThreatTimer -= dt;
-			double cx = 0, cy = 0; int n = 0;
-			foreach (var a in A) if (a.Alive) { cx += a.X; cy += a.Y; n++; }
+			double cx = 0, cy = 0, fx = 0, fy = 0; int n = 0;
+			foreach (var a in A)
+			{
+				if (!a.Alive) continue;
+				cx += a.X; cy += a.Y; n++;
+				if (a.State == AnimalState.Flee || a.State == AnimalState.Fly) { fx += Math.Cos(a.Heading) * a.Speed; fy += Math.Sin(a.Heading) * a.Speed; }
+			}
 			if (n == 0) return;
-			centreX = cx / n; centreY = cy / n;
+			alive = n; centreX = cx / n; centreY = cy / n;
+			double fl = Dist(fx, fy);
+			flightX = fl > 1e-6 ? fx / fl : 0; flightY = fl > 1e-6 ? fy / fl : 0;
 			checkTimer -= dt;
 			bool check = checkTimer <= 0;
 			if (check) checkTimer = 1;
+			if (S.Diet == Diet.Predator)
+			{
+				Hunger -= dt;
+				if (Hunger <= 0 && Awake && FindPrey != null)
+					for (int i = 0; i < A.Length; i++)
+						if (A[i].Alive && (A[i].State == AnimalState.Graze || (A[i].State == AnimalState.Walk && !A[i].Settle))) { A[i].State = AnimalState.Stalk; A[i].Timer = 900; }
+			}
+			if (S.Medium == Medium.Air) FlockPlan(dt);
 			for (int i = 0; i < A.Length; i++) if (A[i].Alive) Think(i, dt, check);
 		}
+
+		// ---- flocks: when to take off, where to go, when to come down ----
+
+		void FlockPlan(double dt)
+		{
+			bool ground = true, flying = false;
+			foreach (var a in A)
+			{
+				if (!a.Alive) continue;
+				if (a.State == AnimalState.Fly || a.State == AnimalState.Land || a.State == AnimalState.Flee) ground = false;
+				if (a.State == AnimalState.Fly) flying = true;
+			}
+			relocate -= dt;
+			if (ground && Awake && (S.Flight == Flight.Always || relocate <= 0))
+			{
+				// take off together: to a new feeding spot (sometimes), or to roam the sky (always)
+				relocate = S.FlightInterval * (0.5 + rng.NextDouble());
+				NewWaypoint(S.Flight == Flight.Sometimes, centreX, centreY);
+				for (int i = 0; i < A.Length; i++)
+					if (A[i].Alive && A[i].State != AnimalState.Alert) { A[i].State = AnimalState.Fly; A[i].Settle = false; }
+				return;
+			}
+			if (!flying) return;
+			if (!Awake && S.Flight == Flight.Always && !groupLands) NewWaypoint(true, centreX, centreY);   // dusk (or dawn): to the roost
+			if (Dist(centreX - GroupX, centreY - GroupY) > S.Spread + 20) return;
+			if (groupLands)
+			{
+				for (int i = 0; i < A.Length; i++)
+				{
+					if (!A[i].Alive || A[i].State != AnimalState.Fly) continue;
+					double r = S.Spread * 0.6 * Math.Sqrt(rng.NextDouble()), t = rng.NextDouble() * 2 * Math.PI;
+					A[i].TargetX = GroupX + r * Math.Cos(t); A[i].TargetY = GroupY + r * Math.Sin(t); A[i].State = AnimalState.Land;
+				}
+			}
+			else NewWaypoint(false, centreX, centreY);
+		}
+
+		// a waypoint near the grazing area (a landing spot must be habitable)
+		void NewWaypoint(bool land, double fromX, double fromY)
+		{
+			AnchorAt(Time, out double ax, out double ay);
+			double radius = land ? S.Spread * 4 : S.Range;
+			for (int k = 0; k < 8; k++)
+			{
+				double r = radius * Math.Sqrt(rng.NextDouble()), t = rng.NextDouble() * 2 * Math.PI;
+				double x = ax + r * Math.Cos(t), y = ay + r * Math.Sin(t);
+				if (Dist(x - fromX, y - fromY) < S.Spread * 2 && k < 7) continue;   // a real move, not a hop
+				if (land && !Habitable(x, y)) continue;
+				GroupX = x; GroupY = y; groupLands = land;
+				return;
+			}
+			GroupX = ax; GroupY = ay; groupLands = land && Habitable(ax, ay);
+		}
+
+		void Jump(double time)
+		{
+			AnchorAt(Time, out double x0, out double y0);
+			AnchorAt(time, out double x1, out double y1);
+			for (int i = 0; i < A.Length; i++)
+			{
+				A[i].X += x1 - x0; A[i].Y += y1 - y0; A[i].Speed = 0; A[i].YawRate = 0; A[i].VZ = 0; A[i].Stamina = 1; A[i].Settle = false; A[i].Scan = 0;
+				A[i].Z = CruiseZ(A[i]);
+				A[i].State = Awake ? AnimalState.Graze : AnimalState.Rest; A[i].Timer = rng.NextDouble() * 10;
+			}
+			ThreatTimer = 0;
+			if (S.Diet == Diet.Predator) Hunger = Math.Max(Hunger - (time - Time), 0);
+		}
+
+		double RunCap(in Animal a) => S.TrotSpeed + (S.RunSpeed - S.TrotSpeed) * Math.Min(1, a.Stamina * 5);   // tapers over the last fifth
 
 		void Think(int i, double dt, bool check)
 		{
 			ref Animal a = ref A[i];
-			double dx = 0, dy = 0, want = 0;
+			double dx = 0, dy = 0, want = 0, z = CruiseZ(a);
 			a.Timer -= dt;
+			if (S.Medium == Medium.Air && (a.State == AnimalState.Fly || a.State == AnimalState.Land || a.State == AnimalState.Flee))
+			{
+				ThinkAir(ref a, dt, ref dx, ref dy, ref want, ref z);
+				Separate(i, ref dx, ref dy, ref want);
+				Move(ref a, dx, dy, want, dt);
+				Climb(ref a, z, dt);
+				return;
+			}
 			switch (a.State)
 			{
 				case AnimalState.Graze:
-					if (a.Timer <= 0) PickTarget(ref a);
+				{
+					// head down feeding, now and then a look round; in a herd each looks less ("many eyes"), yet someone usually is
+					if (a.Scan > 0) a.Scan -= dt;
+					else
+					{
+						double share = Math.Min(0.9, S.Vigilance / Math.Sqrt(alive)), meanLook = 3;
+						if (rng.NextDouble() < share / (meanLook * (1 - share)) * dt) a.Scan = meanLook * (0.6 + rng.NextDouble() * 0.8);
+					}
+					if (a.Timer <= 0)
+					{
+						if (Awake) PickTarget(ref a);
+						else
+						{
+							// bed down close together for the night (or day)
+							double r = S.Spread * 0.3 * Math.Sqrt(rng.NextDouble()), t = rng.NextDouble() * 2 * Math.PI;
+							a.TargetX = centreX + r * Math.Cos(t); a.TargetY = centreY + r * Math.Sin(t);
+							a.State = AnimalState.Walk; a.Settle = true; a.Timer = 60;
+						}
+					}
+					break;
+				}
+				case AnimalState.Rest:
+					if (a.Timer <= 0) { if (Awake) { a.State = AnimalState.Graze; a.Timer = rng.NextDouble() * 8; } else a.Timer = 60 + rng.NextDouble() * 180; }
+					break;
+				case AnimalState.Alert:
+					dx = ThreatX - a.X; dy = ThreatY - a.Y;   // stands and faces it
+					if (a.Timer <= 0) { a.State = AnimalState.Graze; a.Timer = 2 + rng.NextDouble() * 6; }
 					break;
 				case AnimalState.Walk:
 				{
 					dx = a.TargetX - a.X; dy = a.TargetY - a.Y;
 					double d = Dist(dx, dy);
 					want = Math.Min(S.WalkSpeed, d * 0.5);   // slow down on arrival
-					if (d < 1 || a.Timer <= 0) { a.State = AnimalState.Graze; a.Timer = 4 + rng.NextDouble() * 12; want = 0; }
+					if (d < 1 || a.Timer <= 0)
+					{
+						want = 0;
+						if (a.Settle) { a.Settle = false; a.State = AnimalState.Rest; a.Timer = 60 + rng.NextDouble() * 180; }
+						else { a.State = AnimalState.Graze; a.Timer = 4 + rng.NextDouble() * 12; }
+					}
 					break;
 				}
 				case AnimalState.Flee:
 				{
 					dx = a.X - ThreatX; dy = a.Y - ThreatY;
 					double d = Dist(dx, dy);
-					want = S.RunSpeed;
-					// keep together: run away from the threat, pulled a little towards the herd's centre
-					dx = dx / Math.Max(d, 1e-6) + (centreX - a.X) / (S.Spread * 4);
-					dy = dy / Math.Max(d, 1e-6) + (centreY - a.Y) / (S.Spread * 4);
+					want = a.Timer > 0 ? 0 : RunCap(a);   // still reacting: turns, does not run yet
+					dx /= Math.Max(d, 1e-6); dy /= Math.Max(d, 1e-6);
+					if (check && Height != null && S.EscapeUphill > 0)
+					{
+						double gx = (Height(a.X + 5, a.Y) - Height(a.X - 5, a.Y)) / 10, gy = (Height(a.X, a.Y + 5) - Height(a.X, a.Y - 5)) / 10, g = Dist(gx, gy);
+						a.UpX = g > 0.05 ? gx / g : 0; a.UpY = g > 0.05 ? gy / g : 0;
+					}
+					// uphill unless that leads back towards the threat
+					if (a.UpX * dx + a.UpY * dy > -0.3) { dx += S.EscapeUphill * a.UpX; dy += S.EscapeUphill * a.UpY; }
+					// run with the others, and a little towards the herd's centre
+					dx += S.Cohesion * flightX + (centreX - a.X) / (S.Spread * 4);
+					dy += S.Cohesion * flightY + (centreY - a.Y) / (S.Spread * 4);
+					if (S.Medium == Medium.Water) z = -(S.SwimDepth + S.DepthRange);   // dive
 					if (check)
 					{
-						// blocked in the flight direction (sea, cliff): run along the edge, whichever side is open, until the next check.
+						// blocked in the flight direction (sea, cliff, shallows): run along the edge, whichever side is open, until the next check.
 						// Look as far as a second of running so the edge is seen before it is reached.
 						double f = Math.Atan2(dy, dx), look = Math.Max(10, a.Speed * 1.5);
-						a.Detour = 9;   // 9 = open
+						a.Detour = 9;
 						if (!Open(a, f, look))
-							a.Detour = Open(a, f + Math.PI / 2, look) ? f + Math.PI / 2 : Open(a, f - Math.PI / 2, look) ? f - Math.PI / 2 : 10;   // 10 = trapped
+							a.Detour = Open(a, f + Math.PI / 2, look) ? f + Math.PI / 2 : Open(a, f - Math.PI / 2, look) ? f - Math.PI / 2 : 10;
 					}
 					if (a.Detour == 10) want = 0;
 					else if (a.Detour != 9) { dx = Math.Cos(a.Detour); dy = Math.Sin(a.Detour); }
 					if (ThreatTimer <= 0 && d > S.FleeRadius * 1.5) { a.State = AnimalState.Graze; a.Timer = S.CalmAfter * (0.5 + rng.NextDouble()); }
 					break;
 				}
+				case AnimalState.Stalk:
+				{
+					if (check && FindPrey != null && FindPrey(a.X, a.Y, S.HuntRadius, out double px, out double py, out _, out _, out _, out bool aware))
+					{
+						a.TargetX = px; a.TargetY = py;
+						if (aware && Dist(px - a.X, py - a.Y) < S.ChaseRadius * 2) a.State = AnimalState.Chase;   // spotted: charge now or never
+					}
+					else if (check && Dist(a.TargetX - a.X, a.TargetY - a.Y) < 2) PickTarget(ref a, AnimalState.Stalk);   // nothing in sight: roam
+					dx = a.TargetX - a.X; dy = a.TargetY - a.Y;
+					want = Dist(dx, dy) > S.ChaseRadius * 4 ? S.WalkSpeed : S.StalkSpeed;   // walks in, creeps the last stretch
+					if (Dist(dx, dy) < S.ChaseRadius) a.State = AnimalState.Chase;
+					if (a.Timer <= 0) GiveUp(ref a, 300);
+					break;
+				}
+				case AnimalState.Chase:
+				{
+					if (FindPrey == null || !FindPrey(a.X, a.Y, S.ChaseRadius * 4, out double px, out double py, out double vx, out double vy, out long id, out _)) { GiveUp(ref a, 120); break; }
+					double d = Dist(px - a.X, py - a.Y);
+					if (d < S.BodyLength && Catch != null && Catch(id)) { Fed(px, py); return; }
+					// aim where the prey will be (cuts the corner instead of trailing behind it)
+					double lead = Math.Min(d / Math.Max(a.Speed, 1), 1.5);
+					dx = px + vx * lead - a.X; dy = py + vy * lead - a.Y;
+					want = RunCap(a);
+					if (a.Stamina <= 0.02) GiveUp(ref a, 600);   // spent: rest, then try again later
+					break;
+				}
+				case AnimalState.Eat:
+				{
+					dx = a.TargetX - a.X; dy = a.TargetY - a.Y;
+					double d = Dist(dx, dy);
+					want = d > 1 ? Math.Min(S.WalkSpeed, d * 0.5) : 0;
+					if (d <= 1) dx = dy = 0;   // at the carcass: no more turning on the spot
+					if (a.Timer <= 0) { a.State = AnimalState.Rest; a.Timer = 120 + rng.NextDouble() * 240; }
+					break;
+				}
 			}
-			Separate(i, ref dx, ref dy, ref want);
+			if (a.State != AnimalState.Eat) Separate(i, ref dx, ref dy, ref want);
 			Move(ref a, dx, dy, want, dt);
+			if (S.Medium != Medium.Land) Climb(ref a, z, dt);
+		}
+
+		// Fly: cruise to the flock's waypoint with the others. Flee: burst away and up. Land: glide down a 1:3 slope to a spot and flare.
+		void ThinkAir(ref Animal a, double dt, ref double dx, ref double dy, ref double want, ref double z)
+		{
+			double up = S.FlyHeight * (1 + 0.2 * a.Lane);
+			switch (a.State)
+			{
+				case AnimalState.Fly:
+				{
+					dx = GroupX - a.X; dy = GroupY - a.Y;
+					double d = Math.Max(Dist(dx, dy), 1e-6);
+					dx = dx / d + S.Cohesion * flightX + (centreX - a.X) / (S.Spread * 2);
+					dy = dy / d + S.Cohesion * flightY + (centreY - a.Y) / (S.Spread * 2);
+					want = S.FlySpeed; z = up;
+					break;
+				}
+				case AnimalState.Flee:
+				{
+					dx = a.X - ThreatX; dy = a.Y - ThreatY;
+					double d = Math.Max(Dist(dx, dy), 1e-6);
+					dx = dx / d + S.Cohesion * flightX; dy = dy / d + S.Cohesion * flightY;
+					want = a.Timer > 0 ? 0 : RunCap(a); z = a.Timer > 0 ? 0 : up * 1.3;
+					if (ThreatTimer <= 0 && d > S.FleeRadius * 1.5)
+					{
+						// safe: settle somewhere further on (sometimes), or carry on roaming (always)
+						a.State = AnimalState.Fly;
+						NewWaypoint(S.Flight == Flight.Sometimes || !Awake, a.X + dx / Dist(dx, dy) * S.Spread * 4, a.Y + dy / Dist(dx, dy) * S.Spread * 4);
+					}
+					break;
+				}
+				case AnimalState.Land:
+				{
+					dx = a.TargetX - a.X; dy = a.TargetY - a.Y;
+					double d = Dist(dx, dy), turn = S.MinFlySpeed * S.MinFlySpeed / S.LateralAccel;   // tightest circle it can fly
+					if (a.Z > 1.5 && d < 2 * turn)
+					{
+						// too close to turn onto the spot: put down straight ahead, on its 1:3 glide line (so it keeps descending)
+						double ahead = 3 * a.Z, x = a.X + Math.Cos(a.Heading) * ahead, y = a.Y + Math.Sin(a.Heading) * ahead;
+						if (Habitable(x, y)) { a.TargetX = x; a.TargetY = y; dx = x - a.X; dy = y - a.Y; d = ahead; }
+					}
+					z = Math.Min(up, Math.Max(0, (d - 5) / 3));   // 1:3 glide slope that meets the ground 5 m short: commits to the descent
+					want = a.Z > 1.5 || (Airborne(a) && a.VZ > 0) ? Math.Max(S.MinFlySpeed, Math.Min(S.FlySpeed, d * 0.5)) : Math.Min(S.WalkSpeed * 2, d * 0.5);   // flare only low and coming down
+					if (d < 1) dx = dy = 0;
+					if (a.Z <= 0.05 && a.Speed <= S.WalkSpeed * 2.1)
+					{
+						a.Z = 0; a.VZ = 0;
+						a.State = Awake ? AnimalState.Graze : AnimalState.Rest; a.Timer = 3 + rng.NextDouble() * 10;
+					}
+					break;
+				}
+			}
+			if (a.Z > 1.5) want = Math.Max(want, S.MinFlySpeed);   // airborne: can't go slower without falling
+		}
+
+		// height: eases to the wanted height at no more than ClimbRate, vertical speed changing at no more than Accel
+		void Climb(ref Animal a, double z, double dt)
+		{
+			if (S.Medium == Medium.Air && a.Speed < S.MinFlySpeed) z = Math.Min(z, 1);   // too slow to fly: only a hop, it has to run or flap up to speed first
+			double vz = Clamp((z - a.Z) * 0.5, -S.ClimbRate, S.ClimbRate);
+			a.VZ += Clamp(vz - a.VZ, -S.Accel * dt, S.Accel * dt);
+			a.Z += a.VZ * dt;
+			if (S.Medium == Medium.Air && a.Z < 0) { a.Z = 0; a.VZ = 0; }
+			if (S.Medium == Medium.Water && a.Z > -0.5) { a.Z = -0.5; a.VZ = Math.Min(a.VZ, 0); }   // stays under the surface
+		}
+
+		void GiveUp(ref Animal a, double retry)
+		{
+			a.State = AnimalState.Rest; a.Timer = 60 + rng.NextDouble() * 60;
+			Hunger = retry;
+		}
+
+		/// <summary>A kill at (x, y): the whole group comes to eat, then rests; hunger resets.</summary>
+		void Fed(double x, double y)
+		{
+			Hunger = S.HungerTime;
+			for (int i = 0; i < A.Length; i++)
+			{
+				if (!A[i].Alive) continue;
+				double t = rng.NextDouble() * 2 * Math.PI, r = S.BodyLength * (0.8 + rng.NextDouble() * 0.6);
+				A[i].State = AnimalState.Eat; A[i].TargetX = x + r * Math.Cos(t); A[i].TargetY = y + r * Math.Sin(t); A[i].Timer = S.EatTime;
+			}
 		}
 
 		bool Open(in Animal a, double heading, double look) => Habitable(a.X + Math.Cos(heading) * look, a.Y + Math.Sin(heading) * look);
 
-		void PickTarget(ref Animal a)
+		void PickTarget(ref Animal a, AnimalState state = AnimalState.Walk)
 		{
+			AnchorAt(Time, out double ax, out double ay);
+			double radius = state == AnimalState.Stalk ? S.Range : S.Spread;
+			if (S.Medium == Medium.Air) { ax = GroupX; ay = GroupY; }   // fliers feed round where they landed
 			for (int k = 0; k < 4; k++)
 			{
-				double r = S.Spread * Math.Sqrt(rng.NextDouble()), t = rng.NextDouble() * 2 * Math.PI;
-				double x = centreX + r * Math.Cos(t), y = centreY + r * Math.Sin(t);
+				double r = radius * Math.Sqrt(rng.NextDouble()), t = rng.NextDouble() * 2 * Math.PI;
+				double x = ax + r * Math.Cos(t), y = ay + r * Math.Sin(t);
 				if (!Habitable(x, y)) continue;
-				a.TargetX = x; a.TargetY = y; a.State = AnimalState.Walk; a.Timer = 60;
+				a.TargetX = x; a.TargetY = y; a.State = state;
+				if (state == AnimalState.Walk) a.Timer = 60;
 				return;
 			}
-			a.Timer = 5;   // nowhere to go: keep grazing
+			if (state == AnimalState.Walk) a.Timer = 5;   // nowhere to go: keep grazing
 		}
 
-		// neighbours closer than 1.2 body lengths push the animal away (and get it moving if it stood)
+		// neighbours closer than 1.2 body lengths push the animal away (and get it moving if it stood); fliers keep more room
 		void Separate(int i, ref double dx, ref double dy, ref double want)
 		{
-			double px = 0, py = 0, min = S.BodyLength * 1.2;
+			double px = 0, py = 0, min = S.BodyLength * (Airborne(A[i]) ? 3 : 1.2);
 			for (int j = 0; j < A.Length; j++)
 			{
 				if (j == i || !A[j].Alive) continue;
-				double ox = A[i].X - A[j].X, oy = A[i].Y - A[j].Y, d = Dist(ox, oy);
+				double ox = A[i].X - A[j].X, oy = A[i].Y - A[j].Y, oz = A[i].Z - A[j].Z, d = Math.Sqrt(ox * ox + oy * oy + oz * oz);
 				if (d < min && d > 1e-6) { px += ox / d * (min - d) / min; py += oy / d * (min - d) / min; }
 			}
 			if (px == 0 && py == 0) return;
@@ -145,18 +517,26 @@ namespace KerbinFauna.Logic
 			want = Math.Max(want, S.WalkSpeed * 0.6);
 		}
 
-		/// <summary>Physical step: velocity always along the heading; speed and heading change within the species' limits.</summary>
+		/// <summary>Physical step. The turn rate eases towards the rate that reaches the wanted heading without overshoot,
+		/// changing by at most YawAccel; a turning animal can't go faster than LateralAccel / turn rate; velocity stays along the heading.</summary>
 		void Move(ref Animal a, double dx, double dy, double want, double dt)
 		{
+			double wantRate = 0;
+			bool aloft = S.Medium == Medium.Air && a.Z > 1.5;
 			if (Dist(dx, dy) > 1e-6)
 			{
 				double diff = Wrap(Math.Atan2(dy, dx) - a.Heading);
-				want *= Math.Max(0, Math.Cos(diff));   // brake into a hard turn
-				double rate = Math.Min(S.PivotRate, S.LateralAccel / Math.Max(a.Speed, 1e-3));
-				a.Heading = Wrap(a.Heading + Clamp(diff, -rate * dt, rate * dt));
+				if (!aloft) want *= Math.Max(0, Math.Cos(diff));   // brake into a hard turn (a flier banks round instead)
+				double maxRate = Math.Min(S.PivotRate, S.LateralAccel / Math.Max(a.Speed, 1e-3));
+				wantRate = Math.Sign(diff) * Math.Min(maxRate, Math.Sqrt(2 * S.YawAccel * Math.Abs(diff)));   // can still stop turning in time
 			}
-			else want = 0;
+			else if (!aloft) want = 0;
+			a.YawRate += Clamp(wantRate - a.YawRate, -S.YawAccel * dt, S.YawAccel * dt);
+			if (Math.Abs(a.YawRate) > 1e-6) want = Math.Min(want, Math.Max(S.LateralAccel / Math.Abs(a.YawRate), aloft ? S.MinFlySpeed : 0));
 			a.Speed += Clamp(want - a.Speed, -S.Accel * dt, S.Accel * dt);
+			if (aloft && Math.Abs(a.YawRate) > 1e-6) a.YawRate = Clamp(a.YawRate, -S.LateralAccel / a.Speed, S.LateralAccel / a.Speed);   // can't slow below stall: the turn widens instead
+			a.Heading = Wrap(a.Heading + a.YawRate * dt);
+			a.Stamina = Clamp(a.Stamina + (a.Speed > S.TrotSpeed * 1.05 ? -dt / S.Endurance : dt / S.Recovery), 0, 1);
 			a.X += Math.Cos(a.Heading) * a.Speed * dt;
 			a.Y += Math.Sin(a.Heading) * a.Speed * dt;
 		}

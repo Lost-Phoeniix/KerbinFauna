@@ -1,11 +1,11 @@
 using System;
 using KerbinFauna.Logic;
 
-// Offline checks of Logic/Herd.cs: physical motion limits, grazing, fleeing, habitat edges, eaten animals.
+// Offline checks of everything in Logic/: herd motion and behaviour, the species catalogue with the shipped cfg files, the ecosystem.
 static class P
 {
     static int fails;
-    static void Check(string name, bool ok, string info)
+    public static void Check(string name, bool ok, string info = "")
     {
         Console.WriteLine((ok ? "PASS " : "FAIL ") + name + "  " + info);
         if (!ok) fails++;
@@ -13,22 +13,37 @@ static class P
 
     static void Main()
     {
-        var s = new SpeciesStats { WalkSpeed = 1.3, RunSpeed = 13, Accel = 6, LateralAccel = 7, PivotRate = 1.2, BodyLength = 1.9, FleeRadius = 140, Spread = 45, CalmAfter = 25 };
-        const double dt = 0.02;
+        if (Environment.GetEnvironmentVariable("TRACE") == "1") { Trace.Hunt(); return; }
+        HerdTests();
+        CatalogueTests.Run();
+        BehaviourTests.Run();
+        FlightTests.Run();
+        EcologyTests.Run();
+        Console.WriteLine(fails == 0 ? "ALL PASS" : fails + " FAILED");
+        Environment.Exit(fails == 0 ? 0 : 1);
+    }
 
-        // 1. motion limits over 10 min with a threat every 90 s
-        var h = new Herd(s, 12, 1);
+    public static SpeciesStats Strider() => CatalogueTests.Stats("strider");   // the shipped cfg values, so tests and game agree
+    const double dt = 0.02;
+
+    static void HerdTests()
+    {
+        var s = Strider();
+        double t = 1000;
+
+        // motion limits over 10 min with a threat every 90 s
+        var h = new Herd(s, 12, 1, t);
         double maxLat = 0, maxAcc = 0, maxStep = 0;
         var prev = (Animal[])h.A.Clone();
         for (int k = 0; k < 30000; k++)
         {
             if (k % 4500 == 100) h.Threaten(h.A[0].X + 30, h.A[0].Y, 6);
-            h.Step(dt);
+            h.Step(dt, t += dt);
             for (int i = 0; i < h.A.Length; i++)
             {
                 Animal a = h.A[i], b = prev[i];
                 double dh = Math.Abs(Math.IEEERemainder(a.Heading - b.Heading, 2 * Math.PI)) / dt;
-                maxLat = Math.Max(maxLat, dh * Math.Max(a.Speed, b.Speed) );
+                maxLat = Math.Max(maxLat, dh * Math.Max(a.Speed, b.Speed));
                 maxAcc = Math.Max(maxAcc, Math.Abs(a.Speed - b.Speed) / dt);
                 maxStep = Math.Max(maxStep, Herd.Dist(a.X - b.X, a.Y - b.Y));
             }
@@ -38,50 +53,112 @@ static class P
         Check("speed changes within forward acceleration", maxAcc <= s.Accel + 1e-9, maxAcc.ToString("F2") + " m/s^2");
         Check("no jumps", maxStep <= s.RunSpeed * dt + 1e-9, maxStep.ToString("F3") + " m per step");
 
-        // 2. a calm herd stays together and spaced over 10 min
-        h = new Herd(s, 12, 2);
-        for (int k = 0; k < 30000; k++) h.Step(dt);
-        double cx = 0, cy = 0; foreach (var a in h.A) { cx += a.X; cy += a.Y; } cx /= 12; cy /= 12;
+        // a calm herd stays together and spaced over 10 min
+        h = new Herd(s, 12, 2, t);
+        for (int k = 0; k < 30000; k++) h.Step(dt, t += dt);
+        Centre(h, out double cx, out double cy);
         double far = 0, minGap = 1e9;
         for (int i = 0; i < 12; i++) { far = Math.Max(far, Herd.Dist(h.A[i].X - cx, h.A[i].Y - cy)); for (int j = i + 1; j < 12; j++) minGap = Math.Min(minGap, Herd.Dist(h.A[i].X - h.A[j].X, h.A[i].Y - h.A[j].Y)); }
         Check("calm herd stays together", far < s.Spread * 1.6, "farthest " + far.ToString("F0") + " m from centre");
         Check("animals keep apart", minGap > s.BodyLength * 0.4, "closest pair " + minGap.ToString("F2") + " m");
-        Check("calm herd walks slowly", Array.TrueForAll(h.A, a => a.Speed <= s.WalkSpeed * 1.01 + 0.8), "max " + MaxSpeed(h).ToString("F2") + " m/s");
+        Check("calm herd walks slowly", MaxSpeed(h) <= s.WalkSpeed + 0.8, "max " + MaxSpeed(h).ToString("F2") + " m/s");
 
-        // 3. flee from a threat, then calm down again
-        h = new Herd(s, 10, 3);
-        for (int k = 0; k < 500; k++) h.Step(dt);
-        double before = MinDist(h, 60, 0);
-        h.Threaten(60, 0, 5);
-        for (int k = 0; k < 500; k++) h.Step(dt);
-        Check("herd flees from the threat", MinDist(h, 60, 0) > before + 50, before.ToString("F0") + " -> " + MinDist(h, 60, 0).ToString("F0") + " m, top speed " + MaxSpeed(h).ToString("F1"));
-        for (int k = 0; k < 6000; k++) h.Step(dt);
-        Check("herd grazes again after the threat", Array.TrueForAll(h.A, a => a.State != AnimalState.Flee), "");
+        // flee, then calm down again
+        h = new Herd(s, 10, 3, t);
+        for (int k = 0; k < 500; k++) h.Step(dt, t += dt);
+        Centre(h, out cx, out cy);
+        double before = MinDist(h, cx + 60, cy);
+        h.Threaten(cx + 60, cy, 5);
+        for (int k = 0; k < 500; k++) h.Step(dt, t += dt);
+        Check("herd flees from the threat", MinDist(h, cx + 60, cy) > before + 50, before.ToString("F0") + " -> " + MinDist(h, cx + 60, cy).ToString("F0") + " m");
+        for (int k = 0; k < 6000; k++) h.Step(dt, t += dt);
+        Check("herd grazes again after the threat", All(h, a => a.State != AnimalState.Flee));
 
-        // 4. a threat beyond the flee radius is ignored, a wider API radius is not
-        h = new Herd(s, 6, 4);
-        h.Threaten(500, 0, 5);
-        Check("far threat ignored", Array.TrueForAll(h.A, a => a.State != AnimalState.Flee), "");
-        h.Threaten(500, 0, 5, 600);
-        Check("wide threat felt", Array.TrueForAll(h.A, a => a.State == AnimalState.Flee), "");
+        // alert: between the flee and alert distances they stop and face it
+        h = new Herd(s, 8, 4, t);
+        for (int k = 0; k < 300; k++) h.Step(dt, t += dt);
+        Centre(h, out cx, out cy);
+        double tx = cx + 220, ty = cy;
+        for (int k = 0; k < 400; k++) { if (k % 25 == 0) h.Threaten(tx, ty, 5); h.Step(dt, t += dt); }
+        double worst = 0;
+        foreach (var a in h.A) worst = Math.Max(worst, Math.Abs(Math.IEEERemainder(Math.Atan2(ty - a.Y, tx - a.X) - a.Heading, 2 * Math.PI)));
+        Check("alert herd stands and faces the threat", All(h, a => a.State == AnimalState.Alert) && MaxSpeed(h) < 0.3 && worst < 0.35, "max speed " + MaxSpeed(h).ToString("F2") + ", worst facing error " + worst.ToString("F2") + " rad");
+        h.Threaten(cx + 500, cy, 5, 600);
+        Check("a wide threat (API radius) is felt", All(h, a => a.State == AnimalState.Flee));
 
-        // 5. sea at x > 80: grazing never goes there, a herd fleeing towards it turns along the shore
-        h = new Herd(s, 10, 5) { Habitable = (x, y) => x < 80 };
+        // day and night
+        h = new Herd(s, 8, 5, t) { Daylight = 0 };
+        for (int k = 0; k < 30000; k++) h.Step(dt, t += dt);
+        Check("day animals rest at night", All(h, a => a.State == AnimalState.Rest) && MaxSpeed(h) < 0.05, "max speed " + MaxSpeed(h).ToString("F2"));
+        h.Daylight = 1;
+        double moved = 0; var start = (Animal[])h.A.Clone();
+        for (int k = 0; k < 30000; k++) h.Step(dt, t += dt);
+        for (int i = 0; i < 8; i++) moved = Math.Max(moved, Herd.Dist(h.A[i].X - start[i].X, h.A[i].Y - start[i].Y));
+        Check("and wake up by day", moved > 5, "moved up to " + moved.ToString("F0") + " m");
+        var nocturnal = Strider(); nocturnal.Activity = Activity.Night;
+        h = new Herd(nocturnal, 8, 6, t) { Daylight = 1 };
+        for (int k = 0; k < 30000; k++) h.Step(dt, t += dt);
+        Check("night animals rest by day", All(h, a => a.State == AnimalState.Rest));
+
+        // stamina: a long chase tires them down to a trot
+        h = new Herd(s, 6, 7, t);
+        double early = 0, late = 0;
+        for (int k = 0; k < 9000; k++)
+        {
+            var a0 = h.A[0];
+            if (k % 25 == 0) h.Threaten(a0.X - 50 * Math.Cos(a0.Heading), a0.Y - 50 * Math.Sin(a0.Heading), 5);   // a pursuer 50 m behind animal 0
+            h.Step(dt, t += dt);
+            if (k == 1000) early = h.A[0].Speed;
+            if (k == 8999) late = h.A[0].Speed;
+        }
+        Check("sprint then tire to a trot", early > s.RunSpeed * 0.95 && late <= s.TrotSpeed * 1.05 + 0.1, early.ToString("F1") + " -> " + late.ToString("F1") + " m/s after 3 min");
+
+        // the grazing area wanders smoothly, bounded, the same for the same seed
+        h = new Herd(s, 1, 8, 0);
+        var h2 = new Herd(s, 1, 8, 0);
+        double top = 0, maxR = 0; bool same = true;
+        h.AnchorAt(0, out double px, out double py);
+        for (double u = 60; u < 3e6; u += 60)
+        {
+            h.AnchorAt(u, out double x, out double y); h2.AnchorAt(u, out double x2, out double y2);
+            top = Math.Max(top, Herd.Dist(x - px, y - py) / 60); maxR = Math.Max(maxR, Herd.Dist(x, y));
+            same &= x == x2 && y == y2; px = x; py = y;
+        }
+        Check("grazing area drifts no faster than rangeSpeed", top <= s.RangeSpeed * 1.001, top.ToString("F4") + " m/s (limit " + s.RangeSpeed + ")");
+        Check("grazing area stays within range", maxR <= s.Range * 1.001, maxR.ToString("F0") + " m");
+        Check("same seed, same place (consistent across visits)", same);
+
+        // a time jump (warp) moves the herd with its area, unseen
+        h = new Herd(s, 8, 9, t);
+        for (int k = 0; k < 100; k++) h.Step(dt, t += dt);
+        t += 5 * 21600;
+        h.Step(dt, t);
+        h.AnchorAt(t, out double ax, out double ay);
+        Centre(h, out cx, out cy);
+        Check("after a warp the herd is at its grazing area", Herd.Dist(cx - ax, cy - ay) < s.Spread * 1.5, Herd.Dist(cx - ax, cy - ay).ToString("F0") + " m from it");
+
+        // same seed and inputs give the same animals (no hidden randomness)
+        h = new Herd(s, 6, 10, 0); h2 = new Herd(s, 6, 10, 0);
+        for (int k = 0; k < 5000; k++) { if (k == 1000) { h.Threaten(30, 0, 5); h2.Threaten(30, 0, 5); } h.Step(dt, k * dt); h2.Step(dt, k * dt); }
+        Check("deterministic", h.A[3].X == h2.A[3].X && h.A[3].Heading == h2.A[3].Heading);
+
+        // sea at x > 80: grazing never goes there, a herd fleeing towards it turns along the shore
+        var calm = Strider(); calm.RangeSpeed = 0;
+        h = new Herd(calm, 10, 5, t) { Habitable = (x, y) => x < 80 };
         double maxX = -1e9;
-        for (int k = 0; k < 30000; k++) { if (k == 1000) h.Threaten(-100, 0, 20); h.Step(dt); foreach (var a in h.A) maxX = Math.Max(maxX, a.X); }
-        Check("stays out of the sea", maxX < 95, "max x " + maxX.ToString("F1") + " m (shore at 80)");
+        for (int k = 0; k < 30000; k++) { if (k == 1000) h.Threaten(-100, 0, 20); h.Step(dt, t += dt); foreach (var a in h.A) maxX = Math.Max(maxX, a.X); }
+        Check("stays out of the sea", maxX < 95, "max x " + maxX.ToString("F1") + " m (shore at 80; momentum)");
 
-        // 6. eaten animals stay out
-        h = new Herd(s, 5, 6);
+        // eaten animals stay out
+        h = new Herd(s, 5, 6, t);
         h.A[2].Alive = false;
-        double x2 = h.A[2].X;
-        for (int k = 0; k < 3000; k++) h.Step(dt);
-        Check("eaten animal does not move or count", h.A[2].X == x2 && h.AliveCount == 4, "");
-
-        Console.WriteLine(fails == 0 ? "ALL PASS" : fails + " FAILED");
-        Environment.Exit(fails == 0 ? 0 : 1);
+        double x2b = h.A[2].X;
+        for (int k = 0; k < 3000; k++) h.Step(dt, t += dt);
+        Check("eaten animal does not move or count", h.A[2].X == x2b && h.AliveCount == 4);
     }
 
-    static double MinDist(Herd h, double x, double y) { double m = 1e9; foreach (var a in h.A) m = Math.Min(m, Herd.Dist(a.X - x, a.Y - y)); return m; }
-    static double MaxSpeed(Herd h) { double m = 0; foreach (var a in h.A) m = Math.Max(m, a.Speed); return m; }
+    public static bool All(Herd h, Func<Animal, bool> f) { foreach (var a in h.A) if (a.Alive && !f(a)) return false; return true; }
+    public static void Centre(Herd h, out double x, out double y) { x = y = 0; int n = 0; foreach (var a in h.A) if (a.Alive) { x += a.X; y += a.Y; n++; } x /= Math.Max(n, 1); y /= Math.Max(n, 1); }
+    public static double MinDist(Herd h, double x, double y) { double m = 1e9; foreach (var a in h.A) if (a.Alive) m = Math.Min(m, Herd.Dist(a.X - x, a.Y - y)); return m; }
+    public static double MaxSpeed(Herd h) { double m = 0; foreach (var a in h.A) if (a.Alive) m = Math.Max(m, a.Speed); return m; }
 }

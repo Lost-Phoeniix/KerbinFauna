@@ -2,3 +2,6 @@ bin/
 obj/
 tests/bin/
 tests/obj/
+out/
+tests/bench/bin/
+tests/bench/obj/
