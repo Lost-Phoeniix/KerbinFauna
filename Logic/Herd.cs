@@ -46,6 +46,7 @@ namespace KerbinFauna.Logic
 		public AnimalState State;
 		public bool Settle;                            // walking to the herd's centre to lie down
 		public bool Alive;
+		public bool Carcass;                           // dead, its body still lies there; Timer: s since it was killed
 	}
 
 	public sealed class Herd
@@ -61,11 +62,12 @@ namespace KerbinFauna.Logic
 		public double Time, Daylight = 1, Hunger;
 		public double Eaten;   // predators: kg caught this hunt (Ecosystem adds each kill's mass)
 		public double ThreatX, ThreatY, ThreatTimer;
+		public double FoodX, FoodY;     // predators: the carcass they eat at
 		public double GroupX, GroupY;   // fliers: where the flock is heading
 		bool groupLands;                // the flight ends with a landing there
 		double relocate;                // s until a "sometimes" flock flies to a new feeding spot
 
-		public delegate bool PreyFinder(double x, double y, double radius, out double px, out double py, out double pz, out double vx, out double vy, out long id, out bool aware);   // pz: its height (water, air)
+		public delegate bool PreyFinder(double x, double y, double radius, out double px, out double py, out double pz, out double vx, out double vy, out long id, out bool charge);   // pz: its height (water, air); charge: near enough to run it down from here
 		/// <summary>Predators: nearest reachable prey in this herd's frame, with its velocity. Set by Ecosystem.</summary>
 		public PreyFinder FindPrey;
 		/// <summary>Predators: try to kill prey `id`; true = caught.</summary>
@@ -211,6 +213,7 @@ namespace KerbinFauna.Logic
 			Time = time;
 			if (dt <= 0) return;
 			ThreatTimer -= dt;
+			for (int i = 0; i < A.Length; i++) if (A[i].Carcass) Slide(ref A[i], dt);
 			double cx = 0, cy = 0, fx = 0, fy = 0; int n = 0;
 			foreach (var a in A)
 			{
@@ -303,6 +306,7 @@ namespace KerbinFauna.Logic
 			AnchorAt(time, out double x1, out double y1);
 			for (int i = 0; i < A.Length; i++)
 			{
+				A[i].Carcass = false;   // long gone
 				A[i].X += x1 - x0; A[i].Y += y1 - y0; A[i].Speed = 0; A[i].YawRate = 0; A[i].VZ = 0; A[i].Stamina = 1; A[i].Settle = false; A[i].Scan = 0;
 				A[i].Z = CruiseZ(A[i]);
 				A[i].State = Awake ? AnimalState.Graze : AnimalState.Rest; A[i].Timer = rng.NextDouble() * 10;
@@ -363,6 +367,7 @@ namespace KerbinFauna.Logic
 					dx = a.TargetX - a.X; dy = a.TargetY - a.Y;
 					double d = Dist(dx, dy);
 					want = Math.Min(S.WalkSpeed, d * 0.5);   // slow down on arrival
+					if (a.Speed > S.WalkSpeed * 1.05) { want = Math.Max(want, a.Speed - S.RunSpeed / 5 * dt); dx = Math.Cos(a.Heading); dy = Math.Sin(a.Heading); }   // winding down straight on, from a run: gently (a spent hunter just stopped: owner, 2026-12-12)
 					if (check && d > 1 && !Open(a, Math.Atan2(dy, dx), Math.Min(d, 5)))   // stepping onto ground it can't live on (a clearing, the shore):
 						if (Habitable(a.X, a.Y)) a.Timer = 0;   // stops at the edge
 						else if (Open(a, Math.Atan2(-dy, -dx), 5)) { a.TargetX = a.X - dx / d * 8; a.TargetY = a.Y - dy / d * 8; }   // just over it: back out the way it came (deep on it: walks on out)
@@ -418,15 +423,14 @@ namespace KerbinFauna.Logic
 				}
 				case AnimalState.Stalk:
 				{
-					if (check && FindPrey != null && FindPrey(a.X, a.Y, S.HuntRadius, out double px, out double py, out _, out _, out _, out _, out bool aware))
+					if (check && FindPrey != null && FindPrey(a.X, a.Y, S.HuntRadius, out double px, out double py, out _, out _, out _, out _, out bool charge))
 					{
 						a.TargetX = px; a.TargetY = py;
-						if (aware && Dist(px - a.X, py - a.Y) < S.ChaseRadius * 2) a.State = AnimalState.Chase;   // spotted: charge now or never
+						if (charge) a.State = AnimalState.Chase;
 					}
 					else if (check && Dist(a.TargetX - a.X, a.TargetY - a.Y) < 2) PickTarget(ref a, AnimalState.Stalk);   // nothing in sight: roam
 					dx = a.TargetX - a.X; dy = a.TargetY - a.Y;
 					want = Dist(dx, dy) > S.ChaseRadius * 4 ? S.WalkSpeed : S.StalkSpeed;   // walks in, creeps the last stretch
-					if (Dist(dx, dy) < S.ChaseRadius) a.State = AnimalState.Chase;
 					if (a.Timer <= 0) GiveUp(ref a, 300);
 					break;
 				}
@@ -443,7 +447,12 @@ namespace KerbinFauna.Logic
 					}
 					if (reach && Catch != null && Catch(id, i))
 					{
-						if (Eaten >= S.Meal) { Eaten = 0; Fed(px, py); return; }
+						if (Eaten >= S.Meal)
+						{
+							Eaten = 0;
+							double skid = S.Medium == Medium.Land ? Dist(vx, vy) / (2 * SlideBrake) : 0;   // where the body comes to rest
+							Fed(px + vx * skid, py + vy * skid); return;
+						}
 						break;   // a small catch: on to the next one (the hunt goes on until the group has its meal)
 					}
 					// aim where the prey will be (cuts the corner instead of trailing behind it)
@@ -469,8 +478,10 @@ namespace KerbinFauna.Logic
 				{
 					dx = a.TargetX - a.X; dy = a.TargetY - a.Y;
 					double d = Dist(dx, dy);
-					want = d > 1 ? Math.Min(S.WalkSpeed, d * 0.5) : 0;
-					if (d <= 1) dx = dy = 0;   // at the carcass: no more turning on the spot
+					double at = Math.Min(1, 0.2 * S.BodyLength);
+					want = d > at ? Math.Max(0.1 * S.WalkSpeed, Math.Min(S.WalkSpeed, d * 0.5)) : 0;
+					if (a.Speed > S.WalkSpeed || d <= at) a.Detour = d <= at ? 10 : 9;   // in its place: stays there
+					if (a.Detour == 10) { want = 0; dx = FoodX - a.X; dy = FoodY - a.Y; }   // head to the carcass
 					if (a.Timer <= 0) { a.State = AnimalState.Rest; a.Timer = 120 + rng.NextDouble() * 240; }
 					break;
 				}
@@ -546,18 +557,42 @@ namespace KerbinFauna.Logic
 
 		void GiveUp(ref Animal a, double retry)
 		{
-			a.State = AnimalState.Rest; a.Timer = 60 + rng.NextDouble() * 60;
+			// veers off, slows to a walk (Walk) and lies down some 15 s further on
+			double t = a.Heading + (rng.Next(2) * 2 - 1) * (0.4 + 0.6 * rng.NextDouble()), r = a.Speed * 3 + S.WalkSpeed * 15;
+			a.TargetX = a.X + r * Math.Cos(t); a.TargetY = a.Y + r * Math.Sin(t);
+			a.State = AnimalState.Walk; a.Settle = true; a.Timer = 60;
 			Hunger = retry;
 		}
 
-		/// <summary>A kill at (x, y): the whole group comes to eat, then rests; hunger resets.</summary>
+		const double SlideBrake = 6;   // m/s²: a body dragging over the ground (friction 0.6)
+
+		/// <summary>Animal i is killed: a land animal's body slides to a stop and lies there; a fish or bird is gone.</summary>
+		public void Kill(int i)
+		{
+			A[i].Alive = false; A[i].Carcass = S.Medium == Medium.Land; A[i].Timer = 0; A[i].YawRate = 0;
+		}
+
+		static void Slide(ref Animal a, double dt)
+		{
+			a.Timer += dt;
+			a.Speed = Math.Max(0, a.Speed - SlideBrake * dt);
+			a.X += Math.Cos(a.Heading) * a.Speed * dt; a.Y += Math.Sin(a.Heading) * a.Speed * dt;
+		}
+
+		/// <summary>A kill at (x, y): the whole group comes to eat, then rests; hunger resets. Each stands on the side it comes from,
+		/// its head at the carcass, the next free side if another stands there.</summary>
 		void Fed(double x, double y)
 		{
-			Hunger = S.HungerTime;
+			Hunger = S.HungerTime; FoodX = x; FoodY = y;
+			var taken = new bool[Math.Max(6, alive)];
+			double step = 2 * Math.PI / taken.Length, r = S.BodyLength * 0.75;
 			for (int i = 0; i < A.Length; i++)
 			{
 				if (!A[i].Alive) continue;
-				double t = rng.NextDouble() * 2 * Math.PI, r = S.BodyLength * (0.8 + rng.NextDouble() * 0.6);
+				int side = (int)Math.Round((Math.Atan2(A[i].Y - y, A[i].X - x) + 2 * Math.PI) / step), k = side;
+				for (int n = 1; taken[k % taken.Length]; n++) k = side + taken.Length + (n % 2 == 0 ? n / 2 : -(n + 1) / 2);   // nearest free one, either way round
+				taken[k % taken.Length] = true; A[i].Detour = 9;
+				double t = k * step;
 				A[i].State = AnimalState.Eat; A[i].TargetX = x + r * Math.Cos(t); A[i].TargetY = y + r * Math.Sin(t); A[i].Timer = S.EatTime;
 			}
 		}

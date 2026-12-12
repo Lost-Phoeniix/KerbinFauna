@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.0
+
+- Hunters only charge from where they can still catch their prey. A spent one slows down, walks on and lies down.
+- A killed animal leaves a body, and the hunters eat round it.
+- c04, ditch_dog, needletail and zerx are fast enough to catch their prey.
+- arma, c05, c07, dag and h03 are back, with working walks.
+- cragbuck is gone for good.
+- For creators: `runPlay` (run clip played faster) and `die` (death clip) in `ANIMATION`.
+- Fixed: a run clip measured wrongly (slower than the walk) was dropped; the config's `runSpeed` is used instead.
+
 ## 1.0.0
 
 First release, for KSP 1.12.

@@ -30,7 +30,7 @@ namespace KerbinFauna.Logic
 			var m = new Member { Herd = h, Species = s, Tag = tag, OffsetX = offX, OffsetY = offY, Serial = ++serials };
 			if (s.Stats.Diet == Diet.Predator)
 			{
-				h.FindPrey = (double x, double y, double r, out double px, out double py, out double pz, out double vx, out double vy, out long id, out bool aware) => FindPrey(m, x, y, r, out px, out py, out pz, out vx, out vy, out id, out aware);
+				h.FindPrey = (double x, double y, double r, out double px, out double py, out double pz, out double vx, out double vy, out long id, out bool charge) => FindPrey(m, x, y, r, out px, out py, out pz, out vx, out vy, out id, out charge);
 				h.Catch = (id, ci) => CatchPrey(m, id, ci);
 			}
 			Members.Add(m);
@@ -86,9 +86,20 @@ namespace KerbinFauna.Logic
 			foreach (Member m in Members) m.Herd.Threaten(x - m.OffsetX, y - m.OffsetY, seconds, radius);
 		}
 
-		bool FindPrey(Member p, double x, double y, double radius, out double px, out double py, out double pz, out double vx, out double vy, out long id, out bool aware)
+		/// <summary>The lead (m) a land predator starting from a creep can make up on this prey before it is spent: its extra speed over the
+		/// four fifths of its breath it holds it, and what the prey loses noticing it (about 0.7 s) and getting up to speed, less what it
+		/// loses itself. From further it ran itself out short of the prey every time (KSP 2026-12-12). Swimmers lunge: no limit.</summary>
+		public static double Closes(SpeciesStats p, SpeciesStats q, in Animal a)
 		{
-			px = py = pz = vx = vy = 0; id = -1; aware = false;
+			if (p.Medium == Medium.Water) return double.MaxValue;
+			double slower = Math.Max(0, q.RunSpeed - a.Speed);
+			return 0.8 * p.Endurance * (p.RunSpeed - q.RunSpeed) + (a.State == AnimalState.Flee ? 0 : 0.7 * q.RunSpeed)
+				+ slower * slower / (2 * q.Accel) - p.RunSpeed * p.RunSpeed / (2 * p.Accel) + p.BodyLength;
+		}
+
+		bool FindPrey(Member p, double x, double y, double radius, out double px, out double py, out double pz, out double vx, out double vy, out long id, out bool charge)
+		{
+			px = py = pz = vx = vy = 0; id = -1; charge = false;
 			double sx = x + p.OffsetX, sy = y + p.OffsetY, best = radius;
 			foreach (Member q in Members)
 			{
@@ -100,7 +111,9 @@ namespace KerbinFauna.Logic
 					double ax = a.X + q.OffsetX, ay = a.Y + q.OffsetY, d = Herd.Dist(ax - sx, ay - sy);
 					if (d >= best) continue;
 					best = d; px = ax - p.OffsetX; py = ay - p.OffsetY; pz = a.Z; id = ((long)q.Serial << 32) | (uint)i;
-					aware = a.State == AnimalState.Alert || a.State == AnimalState.Flee;
+					// from its chase radius, or twice that once spotted (now or never), but never from further than it can win from
+					SpeciesStats s = p.Species.Stats;
+					charge = d < Math.Min(Closes(s, q.Species.Stats, a), a.State == AnimalState.Alert || a.State == AnimalState.Flee ? 2 * s.ChaseRadius : s.ChaseRadius);
 					vx = Math.Cos(a.Heading) * a.Speed; vy = Math.Sin(a.Heading) * a.Speed;
 				}
 			}
@@ -118,7 +131,7 @@ namespace KerbinFauna.Logic
 			{
 				if (q.Serial != serial || i >= q.Herd.A.Length || !q.Herd.A[i].Alive) continue;
 				if (ConfirmCatch != null && !ConfirmCatch(p, ci, q, i)) return false;
-				q.Herd.A[i].Alive = false;
+				q.Herd.Kill(i);
 				q.Herd.Threaten(q.Herd.A[i].X, q.Herd.A[i].Y, 30);   // the rest bolt
 				Killed?.Invoke(q, i, p.Species);
 				p.Herd.Eaten += q.Species.Mass;

@@ -39,7 +39,7 @@ GameData/KerbinFauna/
                              the Kerbal's digital camera needs Module Manager (kfKerbalCamera.cfg patches the EVA Kerbals)
 ```
 
-Offline tests (151 checks, no KSP needed): `cd tests; dotnet run -c Release`. They also load the shipped `.cfg` files and fail
+Offline tests (155 checks, no KSP needed): `cd tests; dotnet run -c Release`. They also load the shipped `.cfg` files and fail
 on any warning.
 
 ## For creators
@@ -143,6 +143,8 @@ FAUNA_SPECIES
             swim = Swim          // water; playback scaled by walkSpeed below
             walkSpeed = 1.2      // ground speed at which the walk clip's feet don't slide (playback is scaled to match)
             runSpeed = 11
+            runPlay = 2          // optional: the run clip plays up to this much faster than made (default 1), for a hunter too slow to catch anything
+            die = Die            // optional: played once when a hunter kills it, then held; without it the body tips onto its side
         }
     }
 }
@@ -189,7 +191,8 @@ explicit `HABITAT { body = ... }`. `disabledBodies` in `settings.cfg` switches a
   touching the ground move backwards at it, or, if the clip carries root motion (the body walks forward and snaps back at the
   loop), its travel per cycle is the speed and the travel is stripped in game. The species then walks at its walk clip's speed
   and trots and runs within 0.8-1.25x of its run clip's, so the feet never have to slide. A species without a run clip can't
-  sprint. `walkSpeed`/`runSpeed` in `ANIMATION` are only used for clips that can't be measured.
+  sprint, unless `runPlay` is set: it then runs on its walk clip, played that much faster (a run clip too). `walkSpeed`/`runSpeed`
+  in `ANIMATION` are only used for clips that can't be measured (`runSpeed` also where the run comes out slower than the walk).
 - **On the ground.** Animals stand on the terrain as KSP draws it (the visible PQS quad mesh, at any distance). Near the camera
   the body lies in the ground's plane: one plane through the ground half a body length (at least 1 m) ahead, behind and to each
   side, worked out every frame, so it follows the lie of the land but not every bump of the mesh. The feet play as animated, with
@@ -282,7 +285,7 @@ flipbook), so a new clip needs no numbers in any config:
 | Craft | Seen: a moving craft (faster than `vesselFleeSpeed`, or flying) is a threat; a still craft or a slow kerbal is not. Heard (`hearing`): running engines (rocket, jet, propeller by thrust), spinning rotors and rolling wheels make noise that fades with distance (spreading and air absorption) and doesn't carry in vacuum; above `alertNoise` where the nearest animal is they look up, above `fleeNoise` they bolt. Fish hear only a splashed craft, under water. Offline: a 100 kN jet alerts striders at 2 km and scares them off at 500 m; a 200 kN rocket scares them out to 2.2 km; a rover at 10 m/s is heard only right next to them. |
 | Fliers | `flight = sometimes`: the flock walks and feeds, flies off together every `flightInterval` or when scared, and lands again on a new spot. `flight = always`: airborne while awake, roaming its range at `flyHeight`, down to a roost to sleep. In the air: never slower than `minFlySpeed` (it banks round instead of stopping), climbs at most `climbRate`, takes off with a run up to flying speed, lands down a 1:3 glide slope and flares (or puts down straight ahead if it is too close to turn onto its spot). Drawn pitched with its climb and banked into its turns. A land predator never takes a bird in the air. |
 | Swimmers | `medium = water`: a school cruises at `swimDepth` (each fish in its own layer), never at the surface or on the sea floor; scared, it bolts and dives `depthRange` deeper. Only water deep enough is habitat; shallows are run along like a shore. A GPU school (`school = N`): each fish keeps about a body length from its neighbours and aligns with them, keeps sight of the whole school (a split school closes up again), flees threats at burst speed, keeps its depth band and turns and accelerates within physical limits. |
-| Hunting | A hungry predator walks in, creeps the last stretch and is seen late (how late varies); it charges once spotted or within `chaseRadius`, aiming where the prey is going rather than where it is. Prey bolt; the chase ends in a kill or when the predator is spent. A land predator only hunts prey it outruns by at least 1.1x (top speeds as measured from the models). Offline, at that smallest edge 43 of 60 hunts succeed. After a kill the group eats, rests, and is not hungry for `hungerTime`. |
+| Hunting | A hungry predator walks in, creeps the last stretch and is seen late (how late varies); it charges within `chaseRadius` (twice that once spotted), but only from where it can still close the gap before it tires, aiming where the prey is going rather than where it is. Prey bolt; the chase ends in a kill or when the predator is spent: it then slows over a few seconds, walks on and lies down. A land predator only hunts prey it outruns by at least 1.1x (top speeds as measured from the models). Offline, at that smallest edge 27 of 60 hunts succeed. A killed animal's body slides to a stop and stays lying (its `die` clip, or tipped onto its side) as long as the herd is loaded; the group eats round it, rests, and is not hungry for `hungerTime`. |
 | Spawning | Seeded 1 km cells round the craft: the same herd in the same cell every visit, if the biome, altitude and latitude fit its habitat. Never in the sea. None on the space centre grounds (KSP's own 1.5 km) or within 800 m of a launch site's spawn point, and none walk in. A herd made at the spawn radius grows in over 4 s. |
 | Consistency | Eaten animals are saved per herd and come back after `regrowTime`. Time warp moves each herd to where its grazing area has wandered, unseen. |
 | Settings | `settings.cfg` is the install's; each save has its own page in KSP's Difficulty Settings (tab "Kerbin Fauna", also from the pause menu in flight): animals on/off, density (0.2-2, new areas), hearing, animal, bird and swarm shadows, wildlife photography (off: ambient wildlife only, no camera parts in the editor, no camera views, no Bestiary), the key that leaves the camera view, the fragile HD camera. Off on either side is off; the densities multiply. |
@@ -352,14 +355,14 @@ Unkerbal Things binds it in `FaunaBridge.cs`; the Moho worm's eruption eats anim
   - Hunt at night: hungry predators stalk (131 of 150 s) and chase, and kill (a gloamer took a dag); reported by FaunaApi.Eaten.
   - Frame cost with nothing else running (full graphics, 270-400 animals): +0.1 to +1.2 ms per frame, FaunaWorld.Update
     0.7-1.0 ms (drawing and the since-removed foot IK 0.4-0.6, logic 0.16-0.22, ground 0.08-0.15). Not re-measured after the far-tier flipbooks.
-- 45 species (39 on in 1.0: arma, c05, c07, cragbuck, dag and h03 are in `disabledSpecies` until their models are fixed): the six stock ones, the birds and the rest generated from the model export (`work/kk/fauna-tools/make_species.py`; behaviour numbers
-  scale with body size and are untuned). capryni was dropped (2026-12-01, it never moved right) and cloudwool too (2026-12-01: its only clip barely moves the mesh, at most 7 cm; the source walk was an IK control rig lost in the export); both via `build-fauna-bundle.ps1 -Skip`.
+- 44 species: the five stock ones, the birds and the rest generated from the model export (`work/kk/fauna-tools/make_species.py`; behaviour numbers
+  scale with body size and are untuned). cragbuck was removed in 1.1 (its horns never sat right); capryni was dropped (2026-12-01, it never moved right) and cloudwool too (2026-12-01: its only clip barely moves the mesh, at most 7 cm; the source walk was an IK control rig lost in the export); all via `build-fauna-bundle.ps1 -Skip`.
   The wrecker model has no rig and no species.
 - Ground: KSP's own height functions don't give the drawn terrain; `DrawnGround.cs` finds the PQS quad leaf being drawn (in the
   frame of the quads' parent, round `positionPlanet`, descending by square containment on the cube face; `PQS.GetRelativePosition`
   was 20 degrees off in game) and intersects its triangles. It agrees with PQS's full-detail height to a median of 0.1 m. A miss
   falls back to `TerrainAltitude` (within about 1-3 m of the drawn mesh far away).
-- Leg detection is automatic but not perfect. Named feet in the config: gloamer, cragbuck, colossus. h08's walk holds all four
+- Leg detection is automatic but not perfect. Named feet in the config: gloamer, colossus. h08's walk holds all four
   feet about 6 cm up, so it floats that much while walking.
   Check a model with `inspect:<name>`.
 - Parallax's tessellation displacement near the camera (about +-10-20 cm) is not included; feet can sink into or float over

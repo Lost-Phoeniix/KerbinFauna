@@ -73,7 +73,7 @@ namespace KerbinFauna.Logic
 		{ "tags", "body", "biomes", "density", "minAltitude", "maxAltitude", "minLatitude", "maxLatitude" };
 		static readonly HashSet<string> ModelKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "mu", "bundle", "asset", "scale", "rotation", "feet", "ik", "school", "schoolPixels", "flock", "flockPixels", "migrationFlock", "migrationSeason", "migrationHeight", "migrationEvery", "migrationSpacing" };   // school: a swimmer drawn as a GPU school of that many fish (FishSchool); schoolPixels: its levels of detail; flock: a flier drawn as a GPU flock of that many birds (BirdFlock); flockPixels: its levels of detail; migration*: swarms of it flying to the equator in its season (Logic/Migration.cs, FaunaWorld.Migration.cs)
 		static readonly HashSet<string> AnimationKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-		{ "idle", "walk", "run", "graze", "rest", "alert", "eat", "fly", "glide", "takeoff", "land", "swim", "stalk", "walkSpeed", "runSpeed" };
+		{ "idle", "walk", "run", "graze", "rest", "alert", "eat", "fly", "glide", "takeoff", "land", "swim", "stalk", "die", "walkSpeed", "runSpeed", "runPlay" };
 
 		/// <param name="disabled">species names switched off in the settings</param>
 		public void Load(IEnumerable<CfgNode> speciesNodes, IEnumerable<CfgNode> biomeNodes, IEnumerable<string> disabled)

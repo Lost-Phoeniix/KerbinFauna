@@ -39,8 +39,8 @@ namespace KerbinFauna
 			public GameObject prefab;   // null: no animated near tier
 			public readonly List<DrawPart> parts = new List<DrawPart>();
 			public Matrix4x4 fix = Matrix4x4.identity;   // model space -> animal space (feet at 0, +Z forward), incl. scale/rotation
-			public string idle, walk, run, graze, rest, alert, eat, fly, glide, takeoff, land, swim, stalk;
-			public double walkClipSpeed = 1.3, runClipSpeed = 10;
+			public string idle, walk, run, graze, rest, alert, eat, fly, glide, takeoff, land, swim, stalk, die;
+			public double walkClipSpeed = 1.3, runClipSpeed = 10, runPlay = 1;   // runPlay: how much faster than made the run clip plays at a full run
 			public float flapPlay = 1f;   // the fly clip's playback speed: its cycle at the species' own wingbeat (Herd.Wingbeat)
 			public float standPhase;   // no idle clip: where in the walk cycle a standing animal holds still (StandPhase)
 			public float restHold = -1f;   // a rest clip that lies down: where (normalized) it is lowest; played to there and held. -1: a calm loop
@@ -231,7 +231,7 @@ namespace KerbinFauna
 				if (a != null)
 				{
 					v.idle = a.Get("idle"); v.walk = a.Get("walk"); v.run = a.Get("run"); v.graze = a.Get("graze"); v.rest = a.Get("rest"); v.alert = a.Get("alert"); v.eat = a.Get("eat");
-					v.fly = a.Get("fly"); v.glide = a.Get("glide"); v.takeoff = a.Get("takeoff"); v.land = a.Get("land"); v.swim = a.Get("swim"); v.stalk = a.Get("stalk");
+					v.fly = a.Get("fly"); v.glide = a.Get("glide"); v.takeoff = a.Get("takeoff"); v.land = a.Get("land"); v.swim = a.Get("swim"); v.stalk = a.Get("stalk"); v.die = a.Get("die");
 					double.TryParse(a.Get("walkSpeed") ?? "1.3", NumberStyles.Float, CultureInfo.InvariantCulture, out v.walkClipSpeed);
 					double.TryParse(a.Get("runSpeed") ?? "10", NumberStyles.Float, CultureInfo.InvariantCulture, out v.runClipSpeed);
 				}
@@ -290,11 +290,18 @@ namespace KerbinFauna
 				t.WalkSpeed = v.walkClipSpeed;
 				log.Add("walk " + t.WalkSpeed.ToString("F2", CultureInfo.InvariantCulture));
 			}
-			if (r.Speed > 0.05f && r.Speed * scale > v.walkClipSpeed * 1.2)
+			// a run measured slower than the walk is a misread (c04: 0.16 against 0.24 m/s, its leaps hardly touch the ground): the cfg's
+			// runSpeed stands in, as for one that can't be measured at all; a species with runPlay
+			// but no faster gait runs on its walk clip, played that much faster
+			CfgNode a = m.Nodes.Find(n => n.Name == "ANIMATION");
+			double run = v.run == null || v.run == v.walk ? 0 : r.Speed > 0.05f && r.Speed > w.Speed ? r.Speed * scale : a?.Get("runSpeed") != null ? v.runClipSpeed : 0;
+			if (a?.Get("runPlay") != null && double.TryParse(a.Get("runPlay"), NumberStyles.Float, CultureInfo.InvariantCulture, out double play) && play > 1) v.runPlay = play;
+			if (run <= v.walkClipSpeed * 1.2 && v.runPlay > 1) { run = v.walkClipSpeed; v.run = v.walk; }
+			if (run > v.walkClipSpeed * 1.2 || v.run == v.walk && v.runPlay > 1)
 			{
-				v.runClipSpeed = r.Speed * scale;
-				t.RunSpeed = v.runClipSpeed * 1.25;
-				t.TrotSpeed = Math.Max(v.walkClipSpeed * 1.25, v.runClipSpeed * 0.8);
+				v.runClipSpeed = run;
+				t.RunSpeed = run * 1.25 * v.runPlay;
+				t.TrotSpeed = Math.Max(v.walkClipSpeed * 1.25, run * 0.8 * v.runPlay);
 			}
 			else if (w.Speed > 0.05f) { v.run = null; t.TrotSpeed = t.WalkSpeed * 1.15; t.RunSpeed = t.WalkSpeed * 1.25; }   // no faster gait: it can't sprint
 			t.StalkSpeed = Math.Min(t.StalkSpeed, t.WalkSpeed * 0.7);
@@ -333,18 +340,19 @@ namespace KerbinFauna
 			foreach (string c in new[] { v.walk, v.run, v.stalk, v.swim, v.fly, v.glide }) if (c != null && pa[c] != null && !clips.Contains(c)) clips.Add(c);
 			// resting far animals lie as the near ones do (they kept the standing idle: half a sleeping herd stood, 2026-12-10)
 			if (v.restHold >= 0f && pa[v.rest] != null && !clips.Contains(v.rest)) clips.Add(v.rest);
+			if (v.die != null && pa[v.die] != null && !clips.Contains(v.die)) clips.Add(v.die);   // a carcass: the clip's last frame
 			if (clips.Count == 0) return;
 			int verts = 0;
 			foreach (SkinnedMeshRenderer sr in probe.GetComponentsInChildren<SkinnedMeshRenderer>(true)) if (sr.sharedMesh != null) verts += sr.sharedMesh.vertexCount;
 			int all = verts * 8 * clips.Count <= 400000 ? 8 : verts * 4 * clips.Count <= 400000 ? 4 : 0, budget = 400000;
 			// too heavy for every clip: flight first (a far flier kept its standing pose and popped at the near range, pteranodon
 			// 2026-12-06), the glide held in one frame (its wings barely move); what doesn't fit keeps the idle pose
-			int Rank(string c) => c == v.fly ? 0 : c == v.glide ? 1 : c == v.walk ? 2 : c == v.rest ? 4 : 3;
+			int Rank(string c) => c == v.fly ? 0 : c == v.glide ? 1 : c == v.walk ? 2 : c == v.rest || c == v.die ? 4 : 3;
 			if (all == 0) clips.Sort((x, y) => Rank(x).CompareTo(Rank(y)));
 			var skipped = new List<string>();
 			foreach (string c in clips.ToArray())
 			{
-				int k = c == v.rest && v.restHold >= 0f ? 1 : all > 0 ? all : c == v.glide ? 1 : 4;
+				int k = c == v.rest && v.restHold >= 0f || c == v.die ? 1 : all > 0 ? all : c == v.glide ? 1 : 4;
 				if (verts * k > budget) { clips.Remove(c); skipped.Add(c); } else budget -= verts * k;
 			}
 			if (skipped.Count > 0) Debug.Log("[KerbinFauna] " + s.Name + ": too heavy for far-tier animation of " + string.Join(", ", skipped.ToArray()) + " (" + verts + " vertices); far animals keep the idle pose there");
@@ -354,14 +362,14 @@ namespace KerbinFauna
 			foreach (string c in clips)
 			{
 				AnimationState st = pa[c];
-				bool held = c == v.rest && v.restHold >= 0f;   // one frame: the lying pose
+				bool held = c == v.rest && v.restHold >= 0f || c == v.die;   // one frame: the lying pose
 				int n = held ? 1 : all > 0 ? all : c == v.glide ? 1 : 4;
 				var f = new Flip { length = st.length, frames = new List<DrawPart>[n], draw = new List<Matrix4x4>[n] };
 				foreach (AnimationState o in pa) { o.enabled = false; o.weight = 0f; }
 				st.enabled = true; st.weight = 1f;
 				for (int k = 0; k < n; k++)
 				{
-					st.normalizedTime = held ? v.restHold : (float)k / n;
+					st.normalizedTime = c == v.die ? 0.999f : held ? v.restHold : (float)k / n;
 					pa.Sample();
 					if (v.rootMotion.TryGetValue(c, out var rm) && bones.TryGetValue(rm.Key, out Transform rb)) rb.localPosition -= rm.Value * ((float)k / n);   // walked in place
 					var parts = new List<DrawPart>();
@@ -627,7 +635,7 @@ namespace KerbinFauna
 		void RecordDeath(LiveHerd h, int i)
 		{
 			FaunaScenario.Deaths[h.key + "#" + i] = Planetarium.GetUniversalTime();
-			if (h.near[i] != null) { Release(h, i); }
+			if (h.near[i] != null && !h.herd.A[i].Carcass) Release(h, i);
 		}
 
 		// ---- frames: herd metres <-> planet <-> shared frame ----
@@ -687,7 +695,7 @@ namespace KerbinFauna
 				int i = cursorAnimal++;
 				Animal a = h.herd.A[i];
 				// moved animals first; one standing still only every 2 s (the terrain's detail changes slowly)
-				if (!a.Alive || Herd.Dist(a.X - h.sampledX[i], a.Y - h.sampledY[i]) < 0.3 && Time.time - h.sampledT[i] < 2) continue;
+				if (!a.Alive && !a.Carcass || Herd.Dist(a.X - h.sampledX[i], a.Y - h.sampledY[i]) < 0.3 && Time.time - h.sampledT[i] < 2) continue;
 				Sample(h, i);
 				budget--;
 			}
@@ -865,7 +873,7 @@ namespace KerbinFauna
 				for (int i = 0; i < h.herd.A.Length; i++)
 				{
 					Animal a = h.herd.A[i];
-					if (!a.Alive) { if (h.near[i] != null) Release(h, i); continue; }
+					if (!a.Alive && !a.Carcass) { if (h.near[i] != null) Release(h, i); continue; }
 					// a flier's ground reference eases (1 s from 10 m up, none at touchdown): the ground is sampled in turns, and a bird
 					// 20 m past its last sample had its height snapped by up to 2 m when the next came (KSP 2026-12-06)
 					if (h.near[i] != null && h.near[i].seen && h.sp.Stats.Medium == Medium.Land) SamplePlane(h, i);
@@ -882,12 +890,20 @@ namespace KerbinFauna
 					}
 					if (!seen) continue;
 					Quaternion rot = Rotation(h, i, p, east, north);
+					if (a.Carcass && (vis.die == null || vis.prefab == null))
+					{
+						// no death clip: it keels over onto its side (0.7 s), its flank on the ground
+						float down = Mathf.Clamp01((float)a.Timer / 0.7f), roll = 90f * down * down * Mathf.Deg2Rad;
+						p += rot * new Vector3(Mathf.Sin(roll) * (float)h.sp.Height * -0.5f, Mathf.Sin(roll) * (float)h.sp.Width * 0.5f, 0f);
+						rot *= Quaternion.Euler(0f, 0f, -roll * Mathf.Rad2Deg);
+					}
 					if (vis.prefab != null && d < nearRange) nearCandidates.Add(new KeyValuePair<double, KeyValuePair<LiveHerd, int>>(d, new KeyValuePair<LiveHerd, int>(h, i)));
 					if (h.near[i] != null) { Pose(h, i, (Vector3)p, rot); continue; }
 					Matrix4x4 at = Matrix4x4.TRS((Vector3)p, rot, Vector3.one * Mathf.Max(h.grow, 0.01f)) * vis.fix;
 					float speed = 0f;
 					string clip = vis.flips.Count > 0 ? Clip(h, i, vis, c => vis.flips.ContainsKey(c), out speed) : null;
-					if (clip != null && speed > 0f && vis.flips.TryGetValue(clip, out Flip flip))   // standing: the idle pose
+					if (a.Carcass && vis.die != null && vis.flips.TryGetValue(vis.die, out Flip dead)) dead.draw[0].Add(at);
+					else if (clip != null && speed > 0f && vis.flips.TryGetValue(clip, out Flip flip))   // standing: the idle pose
 					{
 						h.phase[i] = Mathf.Repeat(h.phase[i] + dt * speed / Mathf.Max(flip.length, 0.05f), 1f);
 						flip.draw[(int)(h.phase[i] * flip.frames.Length) % flip.frames.Length].Add(at);
@@ -1403,6 +1419,17 @@ namespace KerbinFauna
 			m.go.transform.SetPositionAndRotation(w.MultiplyPoint3x4(Vector3.zero), w.rotation);
 			m.go.transform.localScale = w.lossyScale;
 			if (m.anim == null) return;
+			Animal dead = h.herd.A[i];
+			if (dead.Carcass)
+			{
+				// the death clip by the time since the kill, held at its end; without one the pose freezes and the body keels over (Draw)
+				string last = vis.die != null && m.anim[vis.die] != null ? vis.die : vis.idle ?? vis.walk;
+				if (last == null || m.anim[last] == null) return;
+				if (m.clip != last) { m.anim.CrossFade(last, m.clip == null ? 0f : 0.15f); m.clip = last; }
+				m.anim[last].speed = 0f;
+				m.anim[last].time = last == vis.die ? Mathf.Min((float)dead.Timer, m.anim[last].length * 0.999f) : 0f;
+				return;
+			}
 			string clip = Clip(h, i, vis, c => m.anim[c] != null, out float speed);
 			if (clip == null) return;
 			if (m.clip != clip) { if (clip == vis.rest) m.anim[clip].normalizedTime = 0f; m.anim.CrossFade(clip, 0.3f); m.clip = clip; }
@@ -1439,7 +1466,7 @@ namespace KerbinFauna
 			{
 				bool running = vis.run != null && a.Speed > (h.sp.Stats.WalkSpeed + h.sp.Stats.TrotSpeed) * 0.5;   // the species' own gaits, not the clips'
 				clip = a.State == AnimalState.Stalk && vis.stalk != null ? vis.stalk : running ? vis.run : vis.walk;
-				speed = Mathf.Clamp((float)(a.Speed / (running ? vis.runClipSpeed : vis.walkClipSpeed)), 0.3f, 3f);   // feet match the ground speed (the gaits keep it near 1; planted feet cover the rest)
+				speed = Mathf.Clamp((float)(a.Speed / (running ? vis.runClipSpeed : vis.walkClipSpeed)), 0.3f, Mathf.Max(3f, (float)vis.runPlay * 1.25f));   // feet match the ground speed (the gaits keep it near 1; planted feet cover the rest)
 			}
 			else if (Math.Abs(a.YawRate) > TurnStepRate && a.State != AnimalState.Rest && h.sp.Stats.Medium == Medium.Land && vis.walk != null)
 			{

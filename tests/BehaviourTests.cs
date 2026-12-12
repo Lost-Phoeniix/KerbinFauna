@@ -8,7 +8,7 @@ static class BehaviourTests
 
     public static void Run()
     {
-        foreach (string name in new[] { "strider", "cragbuck", "gloamer", "lumenfin" }) TurnLimits(name);
+        foreach (string name in new[] { "strider", "bul", "gloamer", "lumenfin" }) TurnLimits(name);
         NoOvershoot();
         AlarmWave();
         ManyEyes();
@@ -127,9 +127,9 @@ static class BehaviourTests
     // on a slope, a mountain animal flees uphill, a plains animal straight away
     static void Uphill()
     {
-        double gain(string name)
+        double gain(double uphill)
         {
-            var s = CatalogueTests.Stats(name); s.RangeSpeed = 0;
+            var s = CatalogueTests.Stats("strider"); s.RangeSpeed = 0; s.EscapeUphill = uphill;
             var h = new Herd(s, 6, 15, 0) { Height = (x, y) => 0.4 * y };   // ground rises to the north
             double t = 0;
             for (int k = 0; k < 100; k++) h.Step(dt, t += dt);
@@ -139,8 +139,8 @@ static class BehaviourTests
             P.Centre(h, out _, out double cy2);
             return cy2 - cy;
         }
-        double goat = gain("cragbuck"), deer = gain("strider");
-        P.Check("cragbuck escapes uphill, strider doesn't", goat > 40 && Math.Abs(deer) < 20, "northward gain in 20 s: cragbuck " + goat.ToString("F0") + " m, strider " + deer.ToString("F0") + " m");
+        double goat = gain(0.8), deer = gain(0);
+        P.Check("escapeUphill 0.8 flees up the slope, 0 doesn't", goat > 40 && Math.Abs(deer) < 20, "northward gain in 20 s: 0.8 " + goat.ToString("F0") + " m, 0 " + deer.ToString("F0") + " m");
     }
 
     // a cohesive herd flees as one body: headings line up

@@ -20,7 +20,7 @@ static class P
         BehaviourTests.Run();
         FlightTests.Run();
         EcologyTests.Run();
-        HuntTests.Run();
+        HuntTests.Run(); HuntTests.Ends();
         BigHerdTests.Run();
         MigrationTests.Run();
         PhotoTests.Run();

@@ -15,8 +15,8 @@ static class Bench
         var cat = new Catalogue();
         cat.Load(Cfg.Files(gameData, "FAUNA_SPECIES"), Cfg.Files(gameData, "FAUNA_BIOMES"), null);
         Console.WriteLine("runtime " + Environment.Version + "; medians of 5 runs; ms per frame");
-        Scene(cat, "typical scene (cap 400)", new[] { "strider:12:10", "cragbuck:6:5", "gloamer:3:2", "dunewing:4:25", "gyrewing:1:3", "lumenfin:3:40" });
-        Scene(cat, "stress (2.5x the cap)", new[] { "strider:30:10", "cragbuck:15:5", "gloamer:8:2", "dunewing:10:25", "gyrewing:3:3", "lumenfin:8:40" });
+        Scene(cat, "typical scene (cap 400)", new[] { "strider:12:10", "bul:6:5", "gloamer:3:2", "dunewing:4:25", "gyrewing:1:3", "lumenfin:3:40" });
+        Scene(cat, "stress (2.5x the cap)", new[] { "strider:30:10", "bul:15:5", "gloamer:8:2", "dunewing:10:25", "gyrewing:3:3", "lumenfin:8:40" });
         Scene(cat, "one school of 200", new[] { "lumenfin:1:200" });
     }
 

@@ -109,7 +109,7 @@ namespace KerbinFauna
 			switch (id)
 			{
 				case "grass_day": target = "strider"; break;
-				case "mountain_day": target = "bul"; break;   // cragbuck is off in 1.0
+				case "mountain_day": target = "bul"; break;
 				case "grass_night": target = "gloamer"; lonCentre = sunLon + 180; break;
 				case "ocean": target = "lumenfin"; break;
 				case "school": target = "lumenfin"; lonCentre = sunLon - 40; break;
@@ -118,7 +118,6 @@ namespace KerbinFauna
 				case "scare": target = "strider"; lonCentre = sunLon - 45; break;
 				// film_*: video shots for showing the mod (frames at a fixed 30 fps game step, encoded by work/kk/fauna-ksptest/encode.ps1)
 				case "film_strider": case "film_scare": target = "strider"; lonCentre = sunLon - 50; break;
-				case "film_cragbuck": target = "cragbuck"; lonCentre = sunLon - 50; break;
 				case "film_filin": target = "filin"; lonCentre = sunLon - 50; break;
 				case "film_fish": target = "lumenfin"; lonCentre = sunLon - 40; break;
 				case "film_school": target = "lumenfin"; lonCentre = sunLon - 40; break;

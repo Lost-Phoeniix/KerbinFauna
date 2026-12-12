@@ -33,7 +33,7 @@ static class PhotoTests
         double total = 0; foreach (var sp in all) total += 2 * Photo.HalfValue(sp);
         P.Check("photo science: Kerbin's species come to about 350 for both halves", total > 300 && total < 400, total.ToString("F0"));
         double V(string n) => Photo.HalfValue(all.Find(x => x.Name == n));
-        P.Check("photo science: the rare giant pays most (capped), the common small bird least", V("colossus") == 15 && V("flitter") == 1 && V("lurcher") > V("cragbuck"), V("colossus") + " / " + V("flitter") + " / " + V("lurcher") + " vs " + V("cragbuck"));
+        P.Check("photo science: the rare giant pays most (capped), the common small bird least", V("colossus") == 15 && V("flitter") == 1 && V("lurcher") > V("bul"), V("colossus") + " / " + V("flitter") + " / " + V("lurcher") + " vs " + V("bul"));
         var own = CatalogueTests.Load("FAUNA_SPECIES { name = mothbeast \n science = 12 \n HABITAT { tags = grassland\n } }\nFAUNA_SPECIES { name = sulker \n science = -3 \n HABITAT { tags = grassland\n } }");
         P.Check("photo science: a creator's own figure (species key science) splits into two halves; a bad one warns and is worked out",
             Photo.HalfValue(own.Species.Find(x => x.Name == "mothbeast")) == 6 && Photo.HalfValue(own.Species.Find(x => x.Name == "sulker")) >= 1 && own.Warnings.Exists(w => w.Contains("sulker: science")),

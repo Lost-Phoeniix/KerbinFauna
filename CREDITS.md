@@ -12,9 +12,9 @@ not be merged into one model, and none is).
 - **Changes made:** every model was recoloured, re-rigged or trimmed for the game, and its clips renamed (see the table).
 - **Share-alike:** the Ryzom models (CC BY-SA 3.0) and the lurcher (CC BY-NC-SA 4.0), with our changes, stay under those
   licences. Anyone may reuse them on the same terms.
-- **Non-commercial:** the cragbuck, spinecrawler (CC BY-NC 4.0) and lurcher may not be used commercially. Release the mod only
+- **Non-commercial:** the spinecrawler (CC BY-NC 4.0) and lurcher may not be used commercially. Release the mod only
   for free, and not on sites that pay authors per download (opt out of reward programmes such as CurseForge's), or drop
-  those three species first.
+  those two species first.
 - The code (`LICENSE`, MIT) is separate from the models and is not affected by their terms.
 
 ## Models
@@ -25,7 +25,6 @@ not be merged into one model, and none is).
 | strider | [Realistic Animated Doe 3D Model](https://sketchfab.com/3d-models/realistic-animated-doe-3d-model-b6172618aa304473a4cf7b9246c0a218) | WildMesh 3D | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | gloamer | [Realistic Animated Bear 3D Model](https://sketchfab.com/3d-models/realistic-animated-bear-3d-model-bffc3c87d2d148ff8533e1cc8a11c9f1) | WildMesh 3D | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | mossback | [Moose Animated Cel Shading 3D Model](https://sketchfab.com/3d-models/moose-animated-cel-shading-3d-model-33ce37106a24493ba4a6a6e2a9433bb6) | WildMesh 3D | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| cragbuck | [MOUNTAINGOAT - Realistic 3D Model (DEMO FREE)](https://sketchfab.com/3d-models/mountaingoat-realistic-3d-model-demo-free-2c90be8416c740b1a26e9b698b6491e8) | WildMesh 3D | [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) |
 | veilfin | [Betta Splendens](https://sketchfab.com/3d-models/betta-splendens-f4eeb7f50ad24873842bd954ad27d23b) | BlueMesh | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | lumenfin (glintfish) | [Paracheirodon Innesi / Tetra Neon](https://sketchfab.com/3d-models/paracheirodon-innesi---tetra-neon-2fabf5db754746b7b81ebfa0bbe99161) | BlueMesh | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | colossus | [Alpha creatures (Spring)](https://studio.blender.org/characters/alpha/v1/) | Blender Studio | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |

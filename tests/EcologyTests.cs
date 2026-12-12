@@ -161,7 +161,7 @@ static class EcologyTests
 
         {
             var e = new Ecosystem();
-            SpeciesDef other = Def("cragbuck", P.Strider()), pred = Def("gloamer", Gloamer());
+            SpeciesDef other = Def("other", P.Strider()), pred = Def("gloamer", Gloamer());
             pred.Prey.Add("strider");
             var q = e.Add(new Herd(other.Stats, 6, 5, 0) { Daylight = 0 }, other, null, 0, 0);
             e.Add(new Herd(pred.Stats, 1, 6, 0) { Daylight = 0, Hunger = 0 }, pred, null, 0, 0);
