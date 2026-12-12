@@ -10,10 +10,23 @@ static class FlightTests
     {
         NoiseModel();
         Hearing();
-        SometimesFlier();
+        SometimesFlier("dunewing", 20);
+        SometimesFlier("plumebeak", 5);
+        SometimesFlier("flitter", 15);
+        SometimesFlier("sailcrest", 5);
+        SometimesFlier("duskvane", 8);
+        SometimesFlier("emberkite", 10);
         AlwaysFlier();
         Swimmers();
         NoCatchInTheAir();
+        Wingbeats();
+    }
+
+    // Pennycuick's wingbeat law against measured birds: herring gull (0.8 kg, 1.3 m) about 3 Hz, rock dove (0.35 kg, 0.65 m) 6-8 Hz
+    static void Wingbeats()
+    {
+        double gull = Herd.Wingbeat(0.8, 1.3), dove = Herd.Wingbeat(0.35, 0.65);
+        P.Check("wingbeat: gull about 3 Hz, pigeon 6-8 Hz (Pennycuick)", gull > 2.5 && gull < 4 && dove > 6 && dove < 8.5, "gull " + gull.ToString("F1") + " Hz, pigeon " + dove.ToString("F1") + " Hz");
     }
 
     static void NoiseModel()
@@ -58,12 +71,13 @@ static class FlightTests
     }
 
     // dunewing: walks and pecks, now and then the flock flies to a new spot and lands; physics limits hold throughout
-    static void SometimesFlier()
+    static void SometimesFlier(string id, int count)
     {
-        var s = CatalogueTests.Stats("dunewing");
-        var h = new Herd(s, 20, 23, 0);
+        var s = CatalogueTests.Stats(id);
+        var h = new Herd(s, count, 23, 0) { Daylight = s.Activity == Activity.Night ? 0 : 1 };   // awake: a night flier is tested by night
         double t = 0, stall = 1e9, climb = 0, vAcc = 0, yawJerk = 0, grip = 0, touchdown = 0, maxZ = 0;
         int flights = 0, landings = 0; bool wasUp = false;
+        int airSteps = 0, zig = 0; var lastFlip = new int[h.A.Length];   // steps aloft; of them, turn reversals (bank swing over 1 deg) right after another: the body rolled side to side every frame in game
         var prev = (Animal[])h.A.Clone();
         for (int k = 0; k < 90000; k++)   // 30 min
         {
@@ -78,17 +92,19 @@ static class FlightTests
                 vAcc = Math.Max(vAcc, Math.Abs(a.VZ - b.VZ) / dt);
                 yawJerk = Math.Max(yawJerk, Math.Abs(a.YawRate - b.YawRate) / dt);
                 if (a.Z > 1.5) grip = Math.Max(grip, a.Speed * Math.Abs(a.YawRate));
+                if (a.Z > 1.5 && b.Z > 1.5) { airSteps++; if (a.YawRate * b.YawRate < 0 && Math.Abs(Math.Atan(a.Speed * a.YawRate / 9.81) - Math.Atan(b.Speed * b.YawRate / 9.81)) > Math.PI / 180) { if (lastFlip[i] == k - 1) zig++; lastFlip[i] = k; } }
                 if (b.Z > 0 && a.Z == 0) { touchdown = Math.Max(touchdown, b.Speed); landings++; }
             }
             if (up && !wasUp) flights++;
             wasUp = up;
             Array.Copy(h.A, prev, h.A.Length);
         }
-        P.Check("dunewing: flies to new spots and lands again", flights >= 3 && landings >= 20 && P.All(h, a => a.Z == 0), flights + " flights, " + landings + " touchdowns in 30 min, top height " + maxZ.ToString("F0") + " m");
-        P.Check("dunewing: never slower than its stall speed while up", stall >= s.MinFlySpeed - 1e-9, "slowest " + stall.ToString("F2") + " m/s (min " + s.MinFlySpeed + ")");
-        P.Check("dunewing: climb and vertical acceleration limits", climb <= s.ClimbRate + 1e-9 && vAcc <= s.Accel + 1e-9, "climb " + climb.ToString("F2") + " m/s, vertical accel " + vAcc.ToString("F2") + " m/s²");
-        P.Check("dunewing: turns within yawAccel and bank grip", yawJerk <= s.YawAccel + 1e-6 && grip <= s.LateralAccel * 1.01, "yaw accel " + yawJerk.ToString("F2") + ", sideways " + grip.ToString("F2") + " m/s²");
-        P.Check("dunewing: lands slowly (flare)", touchdown <= s.WalkSpeed * 2.1 + 1e-9, "fastest touchdown " + touchdown.ToString("F2") + " m/s");
+        P.Check(id + ": flies to new spots and lands again", flights >= 3 && landings >= count && P.All(h, a => a.Z == 0), flights + " flights, " + landings + " touchdowns in 30 min, top height " + maxZ.ToString("F0") + " m");
+        P.Check(id + ": never slower than its stall speed while up", stall >= s.MinFlySpeed - 1e-9, "slowest " + stall.ToString("F2") + " m/s (min " + s.MinFlySpeed + ")");
+        P.Check(id + ": climb and vertical acceleration limits", climb <= s.ClimbRate + 1e-9 && vAcc <= s.Accel + 1e-9, "climb " + climb.ToString("F2") + " m/s, vertical accel " + vAcc.ToString("F2") + " m/s²");
+        P.Check(id + ": turns within yawAccel and bank grip", yawJerk <= s.YawAccel + 1e-6 && grip <= s.LateralAccel * 1.01, "yaw accel " + yawJerk.ToString("F2") + ", sideways " + grip.ToString("F2") + " m/s²");
+        P.Check(id + ": lands slowly (flare)", touchdown <= s.WalkSpeed * 2.1 + 1e-9, "fastest touchdown " + touchdown.ToString("F2") + " m/s");
+        P.Check(id + ": no bank chatter (the turn does not flip side step after step)", zig <= airSteps * 0.001, zig + " back-to-back reversals in " + airSteps + " steps aloft");
     }
 
     static void AlwaysFlier()

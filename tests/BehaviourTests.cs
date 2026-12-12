@@ -15,6 +15,27 @@ static class BehaviourTests
         Uphill();
         Cohesion();
         Bunching();
+        HerdShape();
+    }
+
+    // a grazing herd is longer than wide (its spots along the grazing area's drift, in clumps), not an even disc: over 10 min of
+    // grazing, the mean ratio of the herd's long to short axis (from the positions' covariance)
+    static void HerdShape()
+    {
+        var s = CatalogueTests.Stats("strider");
+        var h = new Herd(s, 20, 21, 0);
+        double t = 0, ratio = 0; int n = 0;
+        for (int k = 0; k < 30000; k++)
+        {
+            h.Step(dt, t += dt);
+            if (k % 500 != 499) continue;
+            double mx = 0, my = 0; foreach (var a in h.A) { mx += a.X; my += a.Y; } mx /= h.A.Length; my /= h.A.Length;
+            double xx = 0, yy = 0, xy = 0; foreach (var a in h.A) { xx += (a.X - mx) * (a.X - mx); yy += (a.Y - my) * (a.Y - my); xy += (a.X - mx) * (a.Y - my); }
+            double tr = xx + yy, det = xx * yy - xy * xy, l1 = tr / 2 + Math.Sqrt(Math.Max(0, tr * tr / 4 - det)), l2 = tr - l1;
+            ratio += Math.Sqrt(l1 / Math.Max(l2, 1e-9)); n++;
+        }
+        ratio /= n;
+        P.Check("strider: a grazing herd is longer than wide (not a disc)", ratio > 1.5, "long/short axis " + ratio.ToString("F2") + " (an even disc of 20: about 1.3)");
     }
 
     // over 10 min with scares: the turn rate never jumps, a turning animal never exceeds its grip, and it never spins faster than it can

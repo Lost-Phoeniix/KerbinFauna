@@ -1,0 +1,317 @@
+// A school of thousands of small fish on the GPU (Kerbin Fauna). Frame: x east, y north, z up (z < 0 under the surface), metres,
+// relative to the school's home point. Each fish: separation, alignment and cohesion with the fish in its cell and the 26 round it
+// (a spatial hash grid, so the cost grows with the school's size, not its square), flight from predators, its depth band, a pull
+// home, and physical limits (speed, acceleration, turn rate). Driven by FishSchool.cs.
+// The grid is a counting sort, the usual GPU particle method: count the fish per cell, prefix-sum the counts into start offsets,
+// copy every fish into a cell-ordered array; the neighbour search then reads each cell's fish from one contiguous block.
+#pragma kernel Clear
+#pragma kernel Count
+#pragma kernel ScanBlocks
+#pragma kernel ScanSums
+#pragma kernel AddSums
+#pragma kernel Scatter
+#pragma kernel Step
+#pragma kernel Cull
+
+#define MAXCELL 160       // fish read from one cell at most (cells are sight-sized: about 30-60 in a school): a cap for freak pile-ups
+#define DEAD 0xffffffff
+
+RWStructuredBuffer<float4> _Pos;      // xyz, w: 0 dead, else 1 + seconds it has been alone (nobody in sight; read this step)
+RWStructuredBuffer<float4> _Vel;      // xyz velocity, w: tail-beat phase
+RWStructuredBuffer<float4> _PosNext;  // written this step (two buffers: no fish reads a neighbour already moved)
+RWStructuredBuffer<float4> _VelNext;
+RWStructuredBuffer<uint> _CellCount;  // fish per hash cell
+RWStructuredBuffer<uint> _CellStart;  // where a cell's fish begin in _SortPos/_SortVel
+RWStructuredBuffer<uint> _BlockSum;   // the prefix sum's per-block totals (_Table / 1024 of them)
+RWStructuredBuffer<uint> _HashOf;     // each fish's cell (DEAD: not in the grid)
+RWStructuredBuffer<uint> _Rank;       // each fish's place within its cell
+RWStructuredBuffer<float4> _SortPos;  // the fish in cell order
+RWStructuredBuffer<float4> _SortVel;
+StructuredBuffer<float4> _Pred;       // predators, two each: [2q] xyz position, w how far it scares; [2q+1] xyz its velocity
+// the same buffers, read-only, for Step (D3D11 allows 8 writable buffers a kernel; Step only writes the next state)
+StructuredBuffer<float4> _PosR, _VelR, _SortPosR, _SortVelR;
+StructuredBuffer<uint> _CellCountR, _CellStartR;
+RWStructuredBuffer<float> _Roll;      // per fish: its roll (rad, + into a left turn), smoothed
+RWStructuredBuffer<float4> _State;    // per fish: x seconds to its next kick, y glide speed, z heading it turns to, w its speed factor
+StructuredBuffer<float4> _Groups;     // the school's groups (FishSchool.Summarise, twice a second): centre xyz, w fish; biggest first
+
+uint _Count, _Table, _PredCount, _Blocks, _GroupCount;
+float _SeeGroups;   // how far a fish sees another group of fish (m, under water)
+float _Dt, _Cell, _Time;
+float _Cruise, _Burst, _Accel, _TurnRate, _Body;
+float _Depth, _DepthRange, _HomeRadius, _Fear;
+float _Sep, _Align, _Coh, _Radius, _Spacing;   // _Radius: the packed school's radius (FishSchool.cs)
+float3 _Centre, _Heading;   // the whole school's centre and mean heading (from the CPU twice a second): only for a fish with nobody in sight
+
+uint Hash(int3 c) { return ((uint)(c.x * 73856093) ^ (uint)(c.y * 19349663) ^ (uint)(c.z * 83492791)) % _Table; }
+int3 CellOf(float3 p) { return (int3)floor(p / _Cell); }
+float Wrap(float a) { return a - 6.2831853 * floor((a + 3.1415927) / 6.2831853); }   // to -pi..pi
+// The water itself moves: slow eddies (15-70 m across, drifting, different at each depth) that carry the fish. Divergence-free
+// (from a stream function), so it shears and folds a school into clouds and tendrils without bunching or emptying it.
+float3 Flow(float3 p, float t, float amp)
+{
+	float zs = p.z * 0.18;   // depth shear: layers a few metres apart drift differently
+	float3 v = 0;
+	float X, Y;
+	X = 0.09 * p.x + 0.050 * t + zs; Y = 0.09 * p.y - 0.035 * t;        v.xy += float2(sin(X) * cos(Y), -cos(X) * sin(Y)) * 0.45;
+	X = 0.045 * (p.x + p.y) - 0.030 * t; Y = 0.045 * (p.y - p.x) + 0.04 * t - zs;
+	float2 w = float2(sin(X) * cos(Y), -cos(X) * sin(Y)) * 0.35;         v.xy += float2(w.x - w.y, w.x + w.y) * 0.7071;
+	X = 0.14 * p.x - 0.07 * t - zs * 1.7; Y = 0.14 * p.y + 0.06 * t;     v.xy += float2(sin(X) * cos(Y), -cos(X) * sin(Y)) * 0.2;
+	v.z = 0.06 * sin(0.07 * p.x + 0.05 * p.y + 0.04 * t) * cos(0.11 * p.y - 0.03 * t);
+	return v * amp;
+}
+
+float Rand(uint s) { s ^= 2747636419u; s *= 2654435769u; s ^= s >> 16; s *= 2654435769u; s ^= s >> 16; s *= 2654435769u; return s / 4294967295.0; }
+
+[numthreads(256, 1, 1)]
+void Clear(uint3 id : SV_DispatchThreadID) { if (id.x < _Table) _CellCount[id.x] = 0; }
+
+[numthreads(256, 1, 1)]
+void Count(uint3 id : SV_DispatchThreadID)
+{
+	uint i = id.x;
+	if (i >= _Count) return;
+	if (_Pos[i].w < 0.5) { _HashOf[i] = DEAD; return; }
+	uint h = Hash(CellOf(_Pos[i].xyz)), r;
+	InterlockedAdd(_CellCount[h], 1, r);
+	_HashOf[i] = h; _Rank[i] = r;
+}
+
+// exclusive prefix sum of _CellCount into _CellStart, 1024 cells a group (Hillis-Steele in shared memory); block totals to _BlockSum
+groupshared uint scan[1024];
+
+[numthreads(1024, 1, 1)]
+void ScanBlocks(uint3 g : SV_GroupID, uint3 t : SV_GroupThreadID)
+{
+	uint idx = g.x * 1024 + t.x, v = _CellCount[idx];
+	scan[t.x] = v;
+	GroupMemoryBarrierWithGroupSync();
+	for (uint off = 1; off < 1024; off <<= 1)
+	{
+		uint a = t.x >= off ? scan[t.x - off] : 0;
+		GroupMemoryBarrierWithGroupSync();
+		scan[t.x] += a;
+		GroupMemoryBarrierWithGroupSync();
+	}
+	_CellStart[idx] = scan[t.x] - v;
+	if (t.x == 1023) _BlockSum[g.x] = scan[t.x];
+}
+
+// the block totals turned into block offsets (one group: up to 1024 blocks, so up to a million cells)
+[numthreads(1024, 1, 1)]
+void ScanSums(uint3 t : SV_GroupThreadID)
+{
+	uint v = t.x < _Blocks ? _BlockSum[t.x] : 0;
+	scan[t.x] = v;
+	GroupMemoryBarrierWithGroupSync();
+	for (uint off = 1; off < 1024; off <<= 1)
+	{
+		uint a = t.x >= off ? scan[t.x - off] : 0;
+		GroupMemoryBarrierWithGroupSync();
+		scan[t.x] += a;
+		GroupMemoryBarrierWithGroupSync();
+	}
+	if (t.x < _Blocks) _BlockSum[t.x] = scan[t.x] - v;
+}
+
+[numthreads(256, 1, 1)]
+void AddSums(uint3 id : SV_DispatchThreadID) { if (id.x < _Table) _CellStart[id.x] += _BlockSum[id.x / 1024]; }
+
+[numthreads(256, 1, 1)]
+void Scatter(uint3 id : SV_DispatchThreadID)
+{
+	uint i = id.x;
+	if (i >= _Count || _HashOf[i] == DEAD) return;
+	uint dst = _CellStart[_HashOf[i]] + _Rank[i];
+	_SortPos[dst] = _Pos[i]; _SortVel[dst] = _Vel[i];
+}
+[numthreads(256, 1, 1)]
+void Step(uint3 id : SV_DispatchThreadID)
+{
+	uint i = id.x;
+	if (i >= _Count) return;
+	float4 p4 = _PosR[i];
+	if (p4.w < 0.5) { _PosNext[i] = p4; _VelNext[i] = _VelR[i]; return; }
+	float3 p = p4.xyz, v = _VelR[i].xyz;
+	float speed = length(v);
+	float3 fwd = speed > 1e-4 ? v / speed : float3(1, 0, 0);
+
+	// The data-driven fish model of Calovi et al. (2014, 2018; simplified by Wang et al. 2024): fish swim in kicks (a burst, then a
+	// glide) on their own rhythm, and decide their heading at each kick from the one or two neighbours that influence them most
+	// right now (not an average of everyone in sight): that is what gives real schools their loose, shifting, irregular texture.
+	// Each fish has its own preferred speed (Hemelrijk & Hildenbrandt: speed differences make schools oblong). Close neighbours
+	// are always avoided. Heading decisions are made in the level plane; depth is held separately and climbs are shallow.
+	float4 st = _State[i];   // x: seconds to its next kick, y: speed it is gliding down from, z: heading it is turning to, w: its speed factor
+	float heading = atan2(fwd.y, fwd.x);
+	float2 fh = float2(cos(heading), sin(heading));   // level heading
+	float body = _Body;
+	float rr = body * 1.3;   // too close: always moved away from, whoever it is
+	float d0 = body * 1.3, la = body * 5, d1 = body, lali = body * 4;   // preferred distance, attraction and alignment ranges
+	float3 rep = 0;
+	uint seen = 0;
+	float inf1 = 0, inf2 = 0, dp1 = 0, dp2 = 0, vz1 = 0, vz2 = 0;
+	int3 c = CellOf(p);
+	for (int dz = -1; dz <= 1; dz++)
+	for (int dy = -1; dy <= 1; dy++)
+	for (int dx = -1; dx <= 1; dx++)
+	{
+		uint h = Hash(c + int3(dx, dy, dz));
+		uint s = _CellStartR[h], e = s + min(_CellCountR[h], MAXCELL);
+		for (uint k = s; k < e; k++)
+		{
+			float3 d = _SortPosR[k].xyz - p;   // towards the neighbour
+			float r = length(d);
+			if (r > _Cell || r < 1e-5) continue;   // r ~ 0: the fish itself
+			seen++;
+			if (r < rr) rep -= d / r * (1 - r / rr);
+			float rh = length(d.xy);
+			if (rh < 1e-4) continue;
+			// angles from dot and cross products (no trigonometry per neighbour): theta where it is seen (0 ahead), dphi how
+			// differently it heads
+			float2 u = d.xy / rh;
+			float cosT = dot(fh, u), sinT = fh.x * u.y - fh.y * u.x;
+			if (cosT < -0.65) continue;   // behind it: not seen
+			float4 vj = _SortVelR[k];
+			float vl = length(vj.xy);
+			float sinP = vl > 1e-4 ? (fh.x * vj.y - fh.y * vj.x) / vl : 0;
+			float front = 1 + 0.6 * cosT;   // those ahead count more
+			float att = 0.18 * _Coh * (rh - d0) / d0 / (1 + (rh / la) * (rh / la)) * sinT * front;
+			float ali = 0.45 * _Align * (rh + d1) / d1 * exp(-(rh / lali) * (rh / lali)) * sinP * front;
+			float turn = att + ali, infl = abs(turn);
+			if (infl > inf1) { inf2 = inf1; dp2 = dp1; vz2 = vz1; inf1 = infl; dp1 = turn; vz1 = vj.z; }
+			else if (infl > inf2) { inf2 = infl; dp2 = turn; vz2 = vj.z; }
+		}
+	}
+	// Groups: its own is the nearest. Another group in sight, not much smaller than its own, draws it over gently: groups that have
+	// split drift back together. Alone (nobody in sight) for over a second it searches: to the nearest group in sight, else round
+	// in a wide circle; alone for 20 s, to the biggest group wherever it is. So no fish stays lost.
+	float lost = seen > 0 ? 0 : max(p4.w - 1, 0) + _Dt;
+	float2 aim = 0;   // where groups or the search draw it (level), 0: nowhere
+	float aimWeight = 0;
+	uint own = 0; float ownD = 1e9;
+	for (uint g = 0; g < _GroupCount; g++) { float d = distance(p, _Groups[g].xyz); if (d < ownD) { ownD = d; own = g; } }
+	if (_GroupCount > 0)
+	{
+		if (lost <= 0)
+		{
+			for (uint g = 0; g < _GroupCount; g++)
+			{
+				if (g == own) continue;
+				float3 d = _Groups[g].xyz - p; float r = length(d);
+				if (r < _SeeGroups && r > 1e-3 && _Groups[g].w >= 0.5 * _Groups[own].w) aim += d.xy / r * (1 - r / _SeeGroups);
+			}
+			aimWeight = 0.25;
+		}
+		else if (lost > 1)
+		{
+			float3 to = 0;
+			if (ownD < _SeeGroups) to = _Groups[own].xyz - p;
+			else if (lost > 20) to = _Groups[0].xyz - p;
+			aim = length(to.xy) > 1e-3 ? to.xy : float2(cos(heading + 0.6), sin(heading + 0.6));   // none in sight: round in a wide circle
+			aimWeight = 1;
+		}
+	}
+	float home = length(p.xy);   // a soft leash on its area: the school roams, but not off across the ocean
+	if (home > _HomeRadius) { aim -= p.xy / home * saturate((home - _HomeRadius) / _HomeRadius) * 2; aimWeight = max(aimWeight, 0.5); }
+	// predators: at once and at burst speed (no waiting for a kick), harder the closer. A fish gets out of the predator's path,
+	// sideways and a little away, rather than straight ahead of it, and notices one heading its way from further off: a cone
+	// opens ahead of each predator and the school splits round it (the "fountain" escape of real schools)
+	float fear = 0; float2 flee = 0;
+	for (uint q = 0; q < _PredCount; q++)
+	{
+		float4 pr = _Pred[2 * q];
+		float3 pv = _Pred[2 * q + 1].xyz;
+		float3 d = p - pr.xyz;
+		float r = length(d);
+		if (r < 1e-4) continue;
+		float sp = length(pv);
+		float3 ph = sp > 0.1 ? pv / sp : 0;   // its heading
+		float reach = pr.w * (1 + 0.8 * saturate(dot(d / r, ph)));   // seen from further ahead of its path
+		if (r >= reach) continue;
+		float f = 1 - r / reach;
+		float3 side = d - dot(d, ph) * ph;   // out of its path
+		float sl = length(side);
+		float3 away = normalize((sl > 1e-3 ? side / sl : d / r) + d / r * 0.5);
+		flee += away.xy * f; fear = max(fear, f);
+	}
+
+	// a kick: the next heading and a burst; then a glide until the next one. A calm fish (st.x counting down) reacts to a predator at
+	// once; an escape is a burst it is committed to for 0.2 s (st.x counting up from -0.2) before it can turn again: re-aimed at
+	// every step it slid out of every lunge's path, as no fish can (KSP 2026-12-05: no catches)
+	bool kick;
+	if (st.x < 0) { st.x += _Dt; kick = st.x >= 0; }
+	else { st.x -= _Dt; kick = st.x <= 0 || fear > 0.3; }
+	if (kick)
+	{
+		uint seed = i * 7919u + (uint)(_Time * 25) * 104729u;
+		float n1 = Rand(seed), n2 = Rand(seed + 1), n3 = Rand(seed + 2), n4 = Rand(seed + 3);
+		float turn = clamp(dp1 + dp2, -1.0, 1.0) + (n1 + n2 - 1) * 0.35;   // the two most influential, and a little of its own mind
+		if (length(aim) > 1e-4) turn = lerp(turn, Wrap(atan2(aim.y, aim.x) - heading), aimWeight);
+		if (fear > 0) turn = lerp(turn, Wrap(atan2(flee.y, flee.x) - heading), saturate(fear * 2));
+		st.z = heading + clamp(turn, -1.6, 1.6);
+		st.y = _Cruise * st.w * (1.15 + 0.35 * n3) + fear * (_Burst - _Cruise);
+		st.x = fear > 0.3 ? -0.2 : 0.6 + 0.8 * n4;
+	}
+	float glide = _Cruise * st.w * 0.75;
+	st.y = lerp(st.y, glide, 1 - exp(-_Dt / 0.7));   // the burst fades into a glide
+	// close neighbours push it aside at once: the heading it turns to bends away from them
+	float2 goal = float2(cos(st.z), sin(st.z)) + rep.xy * _Sep * 3;
+	float want = atan2(goal.y, goal.x);
+	float maxTurn = _TurnRate * _Dt * (1 + fear);
+	float yaw = clamp(Wrap(want - heading), -maxTurn, maxTurn);
+	float newHeading = heading + yaw;
+	// small fish turn by bending, not banking: a roll of at most 17 degrees with the turn it really makes, eased in over 0.3 s
+	// (from the heading still to turn it snapped to 40 degrees at every kick and flipped sides, hiding the flank stripe)
+	_Roll[i] = lerp(_Roll[i], clamp(yaw / _Dt * 0.12, -0.3, 0.3), 1 - exp(-_Dt / 0.3));
+	float target = lerp(st.y, _Burst, fear);
+	speed = speed + clamp(target - speed, -_Accel * _Dt, _Accel * _Dt);
+	// depth: the band it keeps, and the climb of its most influential neighbours; level swimming, shallow climbs
+	// The school's depth band rises and sinks as a whole: a slow wave (about 100 s, 0.6 of the depth range up and down) rolling
+	// through it, so fish a few metres apart move together and the far end follows a little later. Held softly (no flat ceiling),
+	// a gentle pull to the band's middle so the school follows the wave, and never within 2 m of the surface.
+	float centre = -(_Depth + _DepthRange * 0.6 * sin(_Time * 0.06 + (p.x + p.y) * 0.012));
+	float top = centre + _DepthRange * 0.6, bottom = centre - _DepthRange * (0.6 + fear);
+	float vz = (inf1 > 0 ? 0.5 * vz1 : 0) + (inf2 > 0 ? 0.3 * vz2 : 0) + rep.z * _Cruise;
+	if (p.z > top) vz -= (p.z - top) * 0.3;
+	if (p.z < bottom) vz += (bottom - p.z) * 0.3;
+	vz += (centre - p.z) * 0.05;
+	if (p.z > -2) vz -= (p.z + 2) * 1.5;
+	float pitch = lerp(0.35, 0.6, fear);
+	vz = clamp(lerp(v.z, vz, 1 - exp(-_Dt / 0.5)), -pitch * speed, pitch * speed);
+	float hs = sqrt(max(speed * speed - vz * vz, 0));
+	v = float3(cos(newHeading) * hs, sin(newHeading) * hs, vz);
+	p += (v + Flow(p, _Time, _Cruise * 0.55)) * _Dt;   // its own swimming, and the water carrying it
+	_State[i] = st;
+	_PosNext[i] = float4(p, 1 + min(lost, 60));
+	// the tail beats faster when it swims faster
+	_VelNext[i] = float4(v, frac(_VelR[i].w + _Dt * (1.5 + speed / max(_Body, 0.01) * 0.8)));
+}
+
+// ---- drawing: which fish a camera draws this frame, full (near) or as a few triangles (far) ----
+// Per fish, on its spot this frame (moved on by _Ahead since the last step): alive, inside the view (six planes, a body length of
+// margin), nearer than _MaxDist (the fog cutoff under water), and at least _MinSize big on screen (size / distance, radians).
+// Bigger than _LodSize: the full fish; smaller: the simple one. Drawn by DrawMeshInstancedIndirect from the two lists.
+RWStructuredBuffer<uint> _Vis;    // level k's fish from k * _Count on
+RWStructuredBuffer<uint> _Args;   // draw arguments, 5 per level: [5k + 1] its fish count (zeroed by FishSchool.Draw)
+StructuredBuffer<float> _LevelMin;   // level k: fish at least this big on screen (size / distance, radians), finest first
+uint _Levels;
+float4x4 _ToWorld;
+float4 _Planes[6];
+float3 _CamPos;
+float _MaxDist, _Ahead;
+
+[numthreads(256, 1, 1)]
+void Cull(uint3 id : SV_DispatchThreadID)
+{
+	uint i = id.x;
+	if (i >= _Count || _Pos[i].w < 0.5) return;
+	float3 w = mul(_ToWorld, float4(_Pos[i].xyz + _Vel[i].xyz * _Ahead, 1)).xyz;
+	float d = distance(w, _CamPos);
+	if (d > _MaxDist || _Body < d * _LevelMin[_Levels - 1]) return;
+	for (uint k = 0; k < 6; k++) if (dot(_Planes[k].xyz, w) + _Planes[k].w < -_Body) return;
+	uint lev = 0;
+	while (lev + 1 < _Levels && _Body < d * _LevelMin[lev]) lev++;
+	uint slot;
+	InterlockedAdd(_Args[5 * lev + 1], 1, slot);
+	_Vis[lev * _Count + slot] = i;
+}

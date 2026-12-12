@@ -1,6 +1,42 @@
 # Credits
 
-No third-party assets are shipped yet: animals are drawn as placeholder capsules.
+The code is MIT (`LICENSE`). The creature models in `fauna.bundle` keep their own licences, listed here. They were reworked
+(alien colours, rigs cleaned up, clips renamed) in `work/kk/fauna-tools` of the development folder.
 
-Every model, texture or sound added to `fauna.bundle` gets a line here (author, licence, link). The planned models and their
-licences are listed in `work/kk/fauna-assets/credits.csv` (CC BY and CC BY-NC; NC models keep their own licence, not MIT).
+## How the licences fit together
+
+Each creature in `fauna.bundle` is a separate model, packed side by side: the bundle is a collection, not one combined work, so
+every model keeps its own licence and they don't have to be compatible with each other (CC BY-SA 3.0 and CC BY-NC-SA 4.0 could
+not be merged into one model, and none is).
+
+- **Changes made:** every model was recoloured, re-rigged or trimmed for the game, and its clips renamed (see the table).
+- **Share-alike:** the Ryzom models (CC BY-SA 3.0) and the lurcher (CC BY-NC-SA 4.0), with our changes, stay under those
+  licences. Anyone may reuse them on the same terms.
+- **Non-commercial:** the cragbuck, spinecrawler (CC BY-NC 4.0) and lurcher may not be used commercially. Release the mod only
+  for free, and not on sites that pay authors per download (opt out of reward programmes such as CurseForge's), or drop
+  those three species first.
+- The code (`LICENSE`, MIT) is separate from the models and is not affected by their terms.
+
+## Models
+
+
+| Species (asset) | Source | Author | Licence |
+|---|---|---|---|
+| strider | [Realistic Animated Doe 3D Model](https://sketchfab.com/3d-models/realistic-animated-doe-3d-model-b6172618aa304473a4cf7b9246c0a218) | WildMesh 3D | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| gloamer | [Realistic Animated Bear 3D Model](https://sketchfab.com/3d-models/realistic-animated-bear-3d-model-bffc3c87d2d148ff8533e1cc8a11c9f1) | WildMesh 3D | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| mossback | [Moose Animated Cel Shading 3D Model](https://sketchfab.com/3d-models/moose-animated-cel-shading-3d-model-33ce37106a24493ba4a6a6e2a9433bb6) | WildMesh 3D | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| cragbuck | [MOUNTAINGOAT - Realistic 3D Model (DEMO FREE)](https://sketchfab.com/3d-models/mountaingoat-realistic-3d-model-demo-free-2c90be8416c740b1a26e9b698b6491e8) | WildMesh 3D | [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) |
+| veilfin | [Betta Splendens](https://sketchfab.com/3d-models/betta-splendens-f4eeb7f50ad24873842bd954ad27d23b) | BlueMesh | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| lumenfin (glintfish) | [Paracheirodon Innesi / Tetra Neon](https://sketchfab.com/3d-models/paracheirodon-innesi---tetra-neon-2fabf5db754746b7b81ebfa0bbe99161) | BlueMesh | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| colossus | [Alpha creatures (Spring)](https://studio.blender.org/characters/alpha/v1/) | Blender Studio | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| blight_bug | [Blight Bug](https://sketchfab.com/3d-models/blight-bug-eca3cc1f85a64f70ba86cea09963d42c) | HighPolyDensity | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| blight_queen | [Pale Blight Queen](https://sketchfab.com/3d-models/pale-blight-queen-61cf19ab28224a199ded284a98f09ce0) | HighPolyDensity | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| ditch_dog | [Ditch Dog - Rigged and Animated](https://sketchfab.com/3d-models/ditch-dog-rigged-and-animated-d3507ae804604930b1b8534d2ac1c0da) | HighPolyDensity | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| wrecker (in the bundle, no species yet) | [Creature "Wrecker"](https://sketchfab.com/3d-models/creature-wrecker-b28e112b6cd9420f92b2940cc32144c9) | ImADefaultCube117 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| lurcher | [Alien Animal Re-Texture-Baked](https://sketchfab.com/3d-models/alien-animal-re-texture-baked-d203fafcc140499c84036c46e5300cdd) | 3DHaupt | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) |
+| shellcrawler | [Arahnid, multiped](https://sketchfab.com/3d-models/arahnid-multiped-eee4b56846e741009d9317c022716ba8) | stasbelyk13 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| needletail | [Insect Scorpion Hybrid](https://sketchfab.com/3d-models/insect-scorpion-hybrid-957d4ea5210043b69a6e3a832499e8d2) | culerdamage | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| pincerling | [Pseudoscorpion](https://sketchfab.com/3d-models/pseudoscorpion-60a474f1f87040f38e073f87a63b7548) | .hapto GmbH | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| spinecrawler | [Onychodictyon ferox](https://sketchfab.com/3d-models/onychodictyon-ferox-92ee6e5f0b464538b5442365e655a003) | Oxford University Museum of Natural History | [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) |
+| sailcrest, duskvane, emberkite (recoloured; flap clip cut to one wingbeat) | [Male Pteranodon - Natural Locomotion Rig](https://sketchfab.com/3d-models/male-pteranodon-natural-locomotion-rig-cfc9ae11a807447dbcaece3753ded59f) | Animal Animator | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| arma, bul, c04, c05, c07, clapclap, clapclap_deep, cococlaw, dag, diranak, dunewing, estrasson, filin, flitter, gyrewing, h01, h02, h03, h04, h06, h08, h09, hachtaha, kakty, plumebeak, vampignon, zerx (the birds: ground poses and level flight made in work/kk/fauna-tools/bird_poses.py) | Ryzom creatures, via the RyzomBlend port ([sourceforge.net/projects/ryzomblend](https://sourceforge.net/projects/ryzomblend)) | Ryzom / Winch Gate Property Ltd. (Nevrax); port by Brian Ashcroft | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) |

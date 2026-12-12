@@ -47,6 +47,7 @@ namespace KerbinFauna.Logic
 		public int HerdMin = 4, HerdMax = 10;
 		public double Mass = 100, RegrowTime = 6 * 21600;   // s until an eaten animal's place is filled again (6 Kerbin days)
 		public double Width = 0.8, Height = 1.2, Length = 2;
+		public double Science;   // photo science of both halves together (camera and in person); 0: from its rarity and size (Logic/Photo.cs)
 		public CfgNode Model;   // MODEL node, read by the game side
 		public string Colour = "0.5,0.5,0.5,1";
 	}
@@ -62,17 +63,17 @@ namespace KerbinFauna.Logic
 
 		static readonly HashSet<string> SpeciesKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
 		{
-			"name", "title", "diet", "prey", "activity", "size", "mass", "regrowTime", "herdMin", "herdMax", "colour",
+			"name", "title", "diet", "prey", "activity", "size", "mass", "science", "regrowTime", "herdMin", "herdMax", "colour",
 			"walkSpeed", "runSpeed", "trotSpeed", "stalkSpeed", "accel", "lateralAccel", "pivotRate", "fleeRadius", "alertRadius",
-			"calmAfter", "spread", "range", "rangeSpeed", "endurance", "recovery", "huntRadius", "chaseRadius", "hungerTime", "eatTime",
+			"calmAfter", "spread", "range", "rangeSpeed", "endurance", "recovery", "huntRadius", "chaseRadius", "hungerTime", "eatTime", "meal",
 			"yawAccel", "vigilance", "cohesion", "escapeUphill", "alertNoise", "fleeNoise",
 			"medium", "flight", "flySpeed", "minFlySpeed", "climbRate", "flyHeight", "flightInterval", "swimDepth", "depthRange"
 		};
 		static readonly HashSet<string> HabitatKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
 		{ "tags", "body", "biomes", "density", "minAltitude", "maxAltitude", "minLatitude", "maxLatitude" };
-		static readonly HashSet<string> ModelKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "mu", "bundle", "asset", "scale", "rotation" };
+		static readonly HashSet<string> ModelKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "mu", "bundle", "asset", "scale", "rotation", "feet", "ik", "school", "schoolPixels", "flock", "flockPixels", "migrationFlock", "migrationSeason", "migrationHeight", "migrationEvery", "migrationSpacing" };   // school: a swimmer drawn as a GPU school of that many fish (FishSchool); schoolPixels: its levels of detail; flock: a flier drawn as a GPU flock of that many birds (BirdFlock); flockPixels: its levels of detail; migration*: swarms of it flying to the equator in its season (Logic/Migration.cs, FaunaWorld.Migration.cs)
 		static readonly HashSet<string> AnimationKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-		{ "idle", "walk", "run", "graze", "rest", "alert", "eat", "fly", "glide", "takeoff", "land", "swim", "walkSpeed", "runSpeed" };
+		{ "idle", "walk", "run", "graze", "rest", "alert", "eat", "fly", "glide", "takeoff", "land", "swim", "stalk", "walkSpeed", "runSpeed" };
 
 		/// <param name="disabled">species names switched off in the settings</param>
 		public void Load(IEnumerable<CfgNode> speciesNodes, IEnumerable<CfgNode> biomeNodes, IEnumerable<string> disabled)
@@ -116,7 +117,8 @@ namespace KerbinFauna.Logic
 			if (size != null && size.Length == 3) { s.Width = size[0]; s.Height = size[1]; s.Length = size[2]; }
 			else if (n.Get("size") != null) Warn(n, s.Name + ": size needs width, height, length");
 			t.BodyLength = s.Length;
-			D(n, "mass", ref s.Mass); D(n, "regrowTime", ref s.RegrowTime); I(n, "herdMin", ref s.HerdMin); I(n, "herdMax", ref s.HerdMax);
+			D(n, "mass", ref s.Mass); D(n, "science", ref s.Science); D(n, "regrowTime", ref s.RegrowTime);
+			if (s.Science < 0) { Warn(n, s.Name + ": science below 0, worked out instead"); s.Science = 0; } I(n, "herdMin", ref s.HerdMin); I(n, "herdMax", ref s.HerdMax);
 			s.Colour = n.Get("colour") ?? s.Colour;
 			D(n, "walkSpeed", ref t.WalkSpeed); D(n, "runSpeed", ref t.RunSpeed); D(n, "accel", ref t.Accel);
 			D(n, "lateralAccel", ref t.LateralAccel); D(n, "pivotRate", ref t.PivotRate); D(n, "fleeRadius", ref t.FleeRadius);
@@ -132,7 +134,7 @@ namespace KerbinFauna.Logic
 			if (t.YawAccel <= 0 || t.PivotRate <= 0) Warn(n, s.Name + ": yawAccel and pivotRate must be > 0");
 			if (t.Medium == Medium.Air && (t.MinFlySpeed <= 0 || t.FlySpeed < t.MinFlySpeed || t.ClimbRate <= 0)) Warn(n, s.Name + ": a flier needs 0 < minFlySpeed <= flySpeed and climbRate > 0");
 			if (t.Diet == Diet.Predator && t.Medium == Medium.Air) Warn(n, s.Name + ": flying predators are not supported yet; it hunts like a land predator");
-			D(n, "huntRadius", ref t.HuntRadius); D(n, "chaseRadius", ref t.ChaseRadius); D(n, "hungerTime", ref t.HungerTime); D(n, "eatTime", ref t.EatTime);
+			D(n, "huntRadius", ref t.HuntRadius); D(n, "chaseRadius", ref t.ChaseRadius); D(n, "hungerTime", ref t.HungerTime); D(n, "eatTime", ref t.EatTime); D(n, "meal", ref t.Meal);
 			if (s.HerdMin < 1 || s.HerdMax < s.HerdMin) { Warn(n, s.Name + ": herdMin/herdMax invalid, using 1/1"); s.HerdMin = s.HerdMax = Math.Max(1, s.HerdMin); }
 			if (t.RunSpeed < t.WalkSpeed || t.Accel <= 0 || t.LateralAccel <= 0) Warn(n, s.Name + ": runSpeed < walkSpeed or accel/lateralAccel <= 0");
 

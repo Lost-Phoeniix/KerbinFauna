@@ -1,0 +1,1834 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using KerbinFauna.Logic;
+using UnityEngine;
+
+namespace KerbinFauna
+{
+	// Unattended in-game test, after Unkerbal Things' KKTestBoot. Does nothing unless GameData/KerbinFauna/kftest.flag exists; started by
+	// work/kk/fauna-ksptest/run.ps1. Makes saves/kf_test, launches Kerbal 1, then per scene holds it on rails at a spot picked by biome,
+	// logs the herds, times frames with fauna on and off, photographs the nearest herds, and finally writes summary.txt and DONE (or FAILED).
+	[KSPAddon(KSPAddon.Startup.Instantly, true)]
+	public class FaunaTestBoot : MonoBehaviour
+	{
+		void Awake()
+		{
+			string flag = Path.Combine(KSPUtil.ApplicationRootPath, "GameData/KerbinFauna/kftest.flag");
+			if (File.Exists(flag))
+			{
+				var go = new GameObject("KF_TestDriver");
+				DontDestroyOnLoad(go);
+				go.AddComponent<FaunaTestDriver>().flag = flag;
+			}
+			Destroy(this);
+		}
+	}
+
+	sealed class FaunaTestDriver : MonoBehaviour
+	{
+		internal string flag;
+		string outDir;
+		readonly StringBuilder sum = new StringBuilder();
+		bool holding, holdSplashed, failed;
+		double holdLat, holdLon, holdAlt;
+		static readonly CultureInfo ci = CultureInfo.InvariantCulture;
+
+		void Start() => StartCoroutine(Guard(Run()));
+
+		// a coroutine exception still ends the run, with FAILED
+		IEnumerator Guard(IEnumerator body)
+		{
+			while (true)
+			{
+				object cur;
+				try { if (!body.MoveNext()) yield break; cur = body.Current; }
+				catch (Exception e) { Fail(e.ToString()); yield break; }
+				if (cur is IEnumerator nested) { yield return Guard(nested); if (failed) yield break; }
+				else yield return cur;
+			}
+		}
+
+		void Fail(string msg)
+		{
+			failed = true;
+			Debug.LogError("[KF Test] " + msg);
+			if (outDir != null) { File.WriteAllText(Path.Combine(outDir, "summary.txt"), sum.ToString()); File.WriteAllText(Path.Combine(outDir, "FAILED"), msg); }
+			Application.Quit();
+		}
+
+		void Note(string s) { Debug.Log("[KF Test] " + s); sum.AppendLine(s); if (outDir != null) File.WriteAllText(Path.Combine(outDir, "summary.txt"), sum.ToString()); }
+
+		static IEnumerator WaitFor(Func<bool> ok, float seconds, string what)
+		{
+			float end = Time.realtimeSinceStartup + seconds;
+			while (!ok()) { if (Time.realtimeSinceStartup > end) throw new TimeoutException("waiting for " + what); yield return null; }
+		}
+
+		IEnumerator Run()
+		{
+			ConfigNode f = ConfigNode.Load(flag);
+			outDir = f.GetValue("outDir");
+			Directory.CreateDirectory(outDir);
+			string scenes = f.GetValue("scenes") ?? "grass_day,mountain_day,grass_night,ocean,desert_day";
+			Application.runInBackground = true;
+			yield return WaitFor(() => HighLogic.LoadedScene == GameScenes.MAINMENU, 1800f, "main menu");
+			yield return new WaitForSecondsRealtime(3f);
+			const string save = "kf_test";
+			Game game = GamePersistence.CreateNewGame(save, scenes.Contains("photo") || scenes.Contains("bestiary") || scenes.Contains("moments") ? Game.Modes.SCIENCE_SANDBOX : Game.Modes.SANDBOX, new GameParameters(), "Squad/Flags/default", GameScenes.SPACECENTER, EditorFacility.VAB);   // photo: R&D for the science
+			HighLogic.CurrentGame = game;
+			HighLogic.SaveFolder = save;
+			GamePersistence.SaveGame(game, "persistent", save, SaveMode.OVERWRITE);
+			game.Start();
+			yield return WaitFor(() => HighLogic.LoadedScene == GameScenes.SPACECENTER, 600f, "space center");
+			yield return new WaitForSecondsRealtime(3f);
+			string craft = Path.Combine(KSPUtil.ApplicationRootPath, "Ships/VAB/Kerbal 1.craft");
+			if (scenes.Contains("photo") || scenes.Contains("moments")) craft = PhotoCraft(craft);
+			FlightDriver.StartWithNewLaunch(craft, "Squad/Flags/default", "LaunchPad", HighLogic.CurrentGame.CrewRoster.DefaultCrewForVessel(ConfigNode.Load(craft)));
+			yield return WaitFor(() => HighLogic.LoadedSceneIsFlight && FlightGlobals.ready && FlightGlobals.ActiveVessel != null && FaunaWorld.Instance != null, 600f, "flight");
+			yield return new WaitForSecondsRealtime(5f);
+			Note(FaunaWorld.Instance.TestCatalogue());
+			foreach (string s in scenes.Split(',')) yield return Scene(s.Trim());
+			Note("done");
+			File.WriteAllText(Path.Combine(outDir, "DONE"), "ok");
+			Application.Quit();
+		}
+
+		IEnumerator Scene(string id)
+		{
+			if (id == "parts") { Note("== parts"); yield return PartsShow(); yield break; }
+			if (id == "bestiary") { Note("== bestiary"); yield return BestiaryScene(); yield break; }   // last: it leaves flight
+			FaunaWorld w = FaunaWorld.Instance;
+			CelestialBody kerbin = FlightGlobals.GetHomeBody();
+			double sunLon = kerbin.GetLongitude(Planetarium.fetch.Sun.position);
+			string target; double lonCentre = sunLon - 35, minLat = 0;   // mid-morning or afternoon: the sun well up, shadows readable
+			switch (id)
+			{
+				case "grass_day": target = "strider"; break;
+				case "mountain_day": target = "bul"; break;   // cragbuck is off in 1.0
+				case "grass_night": target = "gloamer"; lonCentre = sunLon + 180; break;
+				case "ocean": target = "lumenfin"; break;
+				case "school": target = "lumenfin"; lonCentre = sunLon - 40; break;
+				case "desert_day": target = "dunewing"; break;
+				// behaviour in game: a herd scared by noise and by sight; a hungry predator's hunt at night
+				case "scare": target = "strider"; lonCentre = sunLon - 45; break;
+				// film_*: video shots for showing the mod (frames at a fixed 30 fps game step, encoded by work/kk/fauna-ksptest/encode.ps1)
+				case "film_strider": case "film_scare": target = "strider"; lonCentre = sunLon - 50; break;
+				case "film_cragbuck": target = "cragbuck"; lonCentre = sunLon - 50; break;
+				case "film_filin": target = "filin"; lonCentre = sunLon - 50; break;
+				case "film_fish": target = "lumenfin"; lonCentre = sunLon - 40; break;
+				case "film_school": target = "lumenfin"; lonCentre = sunLon - 40; break;
+				case "film_gloamer": target = "gloamer"; lonCentre = sunLon - 50; break;
+				case "film_flock": target = "flitter"; lonCentre = sunLon - 50; break;
+				case "film_perch": case "film_roost": case "diag_stray": target = "flitter"; break;   // the oak wood by KSC (the trees probe found it), whatever the hour there
+				case "film_migration": target = "flitter"; lonCentre = sunLon - 50; minLat = 10; break;   // off the equator: there they have arrived
+				case "film_dunewing": target = "dunewing"; lonCentre = sunLon - 50; break;
+				case "film_plumebeak": target = "plumebeak"; lonCentre = sunLon - 50; break;
+				case "film_gyrewing": target = "gyrewing"; lonCentre = sunLon - 50; break;
+				case "film_sailcrest": target = "sailcrest"; lonCentre = sunLon - 50; break;
+				case "film_emberkite": target = "emberkite"; lonCentre = sunLon - 50; break;
+				case "film_duskvane": target = "duskvane"; lonCentre = sunLon + 95; break;   // dusk: awake (daylight < 0.15), still light
+				case "film_hunt": target = "gloamer"; lonCentre = sunLon + 95; break;   // dusk, the sun 5 degrees under: night hunters awake (daylight < 0.15), still light
+				case "hunt": target = "gloamer"; lonCentre = sunLon + 180; break;
+				// showcase scenes: sun about 35 degrees up, eye-level camera with the sun behind it, more herds, no timing
+				case "show_grass": target = "strider"; lonCentre = sunLon - 55; break;
+				case "show_mountain": target = "bul"; lonCentre = sunLon - 55; break;
+				case "show_shore": target = "cococlaw"; lonCentre = sunLon - 55; break;
+				// trees: what tree colliders the terrain mods give (Parallax), how far out, and where on a tree a bird can sit
+				case "trees": target = "strider"; lonCentre = sunLon - 50; break;
+				// the space centre is kept clear (FaunaWorld.InClearing): the craft there, the nearest land animal reported
+				case "ksc": target = "strider"; break;
+				// the wildlife cameras: looking through each lens, aim, zoom, shoot (craft from PhotoCraft)
+				case "photo": target = "strider"; lonCentre = sunLon - 45; break;
+				// special moments through the HD camera: a hunt, a kill, a stampede (dusk: the night hunters awake, still light)
+				case "moments": target = "gloamer"; lonCentre = sunLon + 95; break;
+				default:
+					// film_hunt:<predator>: that predator made hungry in its own hours (night hunters at dusk, still light), its chase filmed
+					if (id.StartsWith("film_hunt:", StringComparison.Ordinal))
+					{
+						target = id.Substring(10);
+						lonCentre = w.TestSpecies(target)?.Stats.Activity == Activity.Night ? sunLon + 95 : sunLon - 10;   // day: near noon (the pincerling's prey lives only in the polar tundra, where the sun stays low)
+						break;
+					}
+					// film_walk:<species>: one walking animal close up in its own hours, its body's shake measured (Parallax bumps)
+					if (id.StartsWith("film_walk:", StringComparison.Ordinal))
+					{
+						target = id.Substring(10);
+						lonCentre = w.TestSpecies(target)?.Stats.Activity == Activity.Night ? sunLon + 95 : sunLon - 50;
+						break;
+					}
+					// film_night:<species>: a herd asleep at midnight, wide and close, its states logged
+					if (id.StartsWith("film_night:", StringComparison.Ordinal)) { target = id.Substring(11); lonCentre = sunLon + 180; break; }
+					// inspect:<species> for creators: one species, framed close from several sides, with its gap and foot numbers
+					if (!id.StartsWith("inspect:", StringComparison.Ordinal)) throw new ArgumentException("unknown scene " + id);
+					target = id.Substring(8); lonCentre = sunLon - 55; break;
+			}
+			SpeciesDef sp = w.TestSpecies(target) ?? throw new InvalidOperationException(target + " is not loaded");
+			// a hunt needs its prey there too; a night hunter the sun 5 degrees under at that latitude (Kerbin has no tilt: far from
+			// the equator dusk lies further round, at 95 degrees from the sun it is still twilight there)
+			Func<double, double, bool> preyToo = id.StartsWith("film_hunt:", StringComparison.Ordinal) ? (la, lo) => sp.Prey.Any(p => w.TestSpecies(p) != null && w.TestDensity(w.TestSpecies(p), kerbin, la, lo) > 0) : (Func<double, double, bool>)null;
+			if (!Find(w, kerbin, sp, lonCentre, out double lat, out double lon, minLat, preyToo)) { Note(id + ": no spot for " + target + " found"); yield break; }
+			if ((preyToo != null || id.StartsWith("film_walk:", StringComparison.Ordinal)) && sp.Stats.Activity == Activity.Night)   // dusk: awake, still light
+				for (int k = 0; k < 2; k++)
+				{
+					double c = Math.Sin(-5 * Math.PI / 180) / Math.Cos(lat * Math.PI / 180);
+					if (Math.Abs(c) > 1 || !Find(w, kerbin, sp, sunLon + Math.Acos(c) * 180 / Math.PI, out lat, out lon, Math.Abs(lat), preyToo)) break;
+				}
+			if (id == "film_perch" || id == "film_roost" || id == "diag_stray") { lat = -0.220; lon = -74.808; }
+			if (id == "ksc") { lat = SpaceCenter.Instance.Latitude; lon = SpaceCenter.Instance.Longitude; }
+			bool water = sp.Stats.Medium == Medium.Water;
+			Note("== " + id + ": " + target + " habitat at " + lat.ToString("F2", ci) + ", " + lon.ToString("F2", ci) + " (" + ScienceUtil.GetExperimentBiome(kerbin, lat, lon) + ", ground " + kerbin.TerrainAltitude(lat, lon, true).ToString("F0", ci) + " m)");
+			// inspections need the species close by: thirty times the density (restored after the scene)
+			FaunaWorld.TestDensityScale = id.StartsWith("inspect:", StringComparison.Ordinal) || id.StartsWith("film_hunt:", StringComparison.Ordinal) || id.StartsWith("film_walk:", StringComparison.Ordinal) || id.StartsWith("film_night:", StringComparison.Ordinal) || id == "ksc" || id == "scare" || id == "photo" || id == "moments" || id == "hunt" || id == "film_gyrewing" || id == "film_plumebeak" || id == "film_sailcrest" || id == "film_emberkite" || id == "film_duskvane" ? 30 : id.StartsWith("film_", StringComparison.Ordinal) ? 6 : 1;
+			Hold(kerbin, lat, lon, water);
+			bool show = id.StartsWith("show_", StringComparison.Ordinal) || id.StartsWith("inspect:", StringComparison.Ordinal);
+			yield return Settle(w, show ? 15f : 6f);
+			Vessel v = FlightGlobals.ActiveVessel;
+			foreach (string line in w.TestHerds(v.GetWorldPos3D())) Note("  " + line);
+			Note("  " + w.TestGaps(300));
+			Note("  " + DrawnGround.Tree(kerbin, FlightGlobals.ActiveVessel.latitude, FlightGlobals.ActiveVessel.longitude));
+
+			// frame time with fauna and without (FaunaWorld.Update alone, then the whole frame incl. drawing and animation)
+			yield return Time2(id, "on");
+			FaunaWorld.TestOn = false;
+			yield return Time2(id, "off");
+			FaunaWorld.TestOn = true;
+			yield return new WaitForSecondsRealtime(2f);
+			Note("  motion: " + w.TestMotion());
+			if (id == "film_migration") { yield return MigrationFilm(id, w, kerbin, v); yield break; }
+			if (id == "film_roost") { yield return RoostFilm(id, w, kerbin, v); yield break; }
+			if (id == "diag_stray") { yield return DiagStray(id, w, kerbin, v); yield break; }
+			if (id == "ksc") { Note("  nearest land animal " + w.TestNearestAnimal(kerbin.GetWorldSurfacePosition(lat, lon, kerbin.TerrainAltitude(lat, lon, true))).ToString("F0", ci) + " m from the space centre (cleared: " + SpaceCenter.Instance.AreaRadius.ToString("F0", ci) + " m)"); yield return SettingsPage(w, v); yield break; }
+			if (id.StartsWith("film_", StringComparison.Ordinal)) { yield return FilmScene(id, target, w, kerbin, v); yield break; }
+			if (id == "trees") { yield return Trees(kerbin, v); yield break; }
+			if (id == "scare") { yield return Scare(w, kerbin, v); yield break; }
+			if (id == "photo") { yield return PhotoScene(w, kerbin, v); yield break; }
+			if (id == "moments") { yield return MomentsScene(w, kerbin, v); yield break; }
+			if (id == "hunt") { yield return Hunt(w, kerbin, v); yield break; }
+			if (id == "school") { yield return School(w, kerbin, v); yield break; }
+			if (show) { yield return Showcase(id, w, kerbin, v, id.StartsWith("inspect:", StringComparison.Ordinal) ? target : null); yield break; }
+
+			// photographs: up to three herds, nearest first, from 40 m with the craft between camera and herd
+			var done = new HashSet<string>();
+			for (int k = 0; k < 6 && done.Count < 3; k++)
+			{
+				if (!w.TestHerdCentre(k, v.GetWorldPos3D(), out string species, out Vector3d centre) || done.Contains(species)) continue;
+				done.Add(species);
+				Vector3d up = (centre - kerbin.position).normalized;
+				Vector3d away = Vector3d.Exclude(up, v.GetWorldPos3D() - centre).normalized;
+				if (away.sqrMagnitude < 0.5) away = Vector3d.Exclude(up, Vector3d.right).normalized;
+				Vector3d spot = centre + away * 40;
+				Hold(kerbin, kerbin.GetLatitude(spot), kerbin.GetLongitude(spot), water);
+				yield return new WaitForSecondsRealtime(4f);
+				w.TestHerdCentre(0, v.GetWorldPos3D(), out _, out centre, species);   // world positions shift with the floating origin
+				up = (centre - kerbin.position).normalized;
+				yield return Shot(id + "-" + species + "-near", centre, away * 16 + up * (water ? 1 : 3));
+				yield return Shot(id + "-" + species + "-wide", centre, away * 160 + up * 70);
+				foreach (string line in w.TestNear()) Note("    near " + line);
+			}
+		}
+
+		// what tree colliders the terrain mods give (Parallax builds them only round the craft): the tree models' own meshes, then hops
+		// of 500 m over the flock's habitat until tall colliders show up (count and reach of the colliders at each hop); then the nearest
+		// tall one: rays straight down on a 0.3 m grid, the hits whose surface faces up (a bird could stand there) and how high
+		IEnumerator Trees(CelestialBody kerbin, Vessel v)
+		{
+			foreach (string m in new[] { "oakTrunkLOD0", "pinetrunk0", "palmtreetrunk", "oakLeavesLOD1", "pineleaves1" })
+			{
+				GameObject g = GameDatabase.Instance.GetModelPrefab("Parallax_StockScatterTextures/Models/Kerbin/" + m);
+				Note("  model " + m + ": " + (g == null ? "not in GameDatabase" : string.Join(", ", g.GetComponentsInChildren<MeshFilter>(true).Select(f => f.name + " " + (f.sharedMesh != null ? f.sharedMesh.vertexCount + "v " + f.sharedMesh.bounds.size.ToString("F2") : "-")).ToArray())
+					+ (g != null ? "; colliders " + g.GetComponentsInChildren<MeshCollider>(true).Length : "")));
+			}
+			Collider tree = null; Vector3 up = Vector3.up, c = Vector3.zero;
+			// oaks grow 52-2000 m up outside deserts, badlands, tundra, ice and water: spots on a spiral round KSC (its own mask keeps
+			// trees off the centre) that could have them
+			for (int hop = 0, k = 0; hop < 16 && k < 400 && tree == null; k++)
+			{
+				double la = -0.1 + 0.02 * k * Math.Sin(k * 2.4), lo = -74.6 + 0.02 * k * Math.Cos(k * 2.4), alt = kerbin.TerrainAltitude(la, lo, true);
+				string biome = ScienceUtil.GetExperimentBiome(kerbin, la, lo);
+				if (k < 8 || alt < 60 || alt > 1900 || biome != "Grasslands" && biome != "Highlands" && biome != "Shores" && biome != "Mountains") continue;
+				hop++;
+				Hold(kerbin, la, lo, false);
+				yield return new WaitForSecondsRealtime(7f);
+				c = v.transform.position; up = (c - (Vector3)kerbin.position).normalized;
+				int n = 0, tall = 0; float reach = 0, treeD = float.MaxValue; var sizes = new Dictionary<string, int>();
+				foreach (Collider col in Physics.OverlapSphere(c, 3000f, ~0, QueryTriggerInteraction.Ignore))
+				{
+					if (!col.gameObject.name.StartsWith("Parallax", StringComparison.Ordinal)) continue;
+					float d = (col.bounds.center - c).magnitude, hgt = 2 * Vector3.Dot(col.bounds.extents, new Vector3(Mathf.Abs(up.x), Mathf.Abs(up.y), Mathf.Abs(up.z)));
+					var mc = col as MeshCollider; string key = (mc != null && mc.sharedMesh != null ? mc.sharedMesh.vertexCount + "v" : col.GetType().Name) + " ~" + Mathf.Round(hgt) + "m";
+					sizes[key] = sizes.TryGetValue(key, out int had) ? had + 1 : 1;
+					n++; reach = Mathf.Max(reach, d);
+					if (hgt > 4) { tall++; if (d < treeD) { treeD = d; tree = col; } }
+				}
+				Note("  hop " + hop + " at " + v.latitude.ToString("F3", ci) + ", " + v.longitude.ToString("F3", ci) + " (" + ScienceUtil.GetExperimentBiome(kerbin, v.latitude, v.longitude) + ", " + v.altitude.ToString("F0", ci) + " m): " + n + " Parallax colliders out to " + reach.ToString("F0", ci) + " m, " + tall + " over 4 m tall; " + string.Join(", ", sizes.OrderByDescending(s => s.Value).Take(8).Select(s => s.Value + "x " + s.Key).ToArray()));
+			}
+			if (tree == null) { Note("  trees: no tall Parallax collider found"); yield break; }
+			Bounds b = tree.bounds; var mt = tree as MeshCollider;
+			Vector3 baseP = b.center - up * Vector3.Dot(b.extents, new Vector3(Mathf.Abs(up.x), Mathf.Abs(up.y), Mathf.Abs(up.z)));
+			Vector3 e1 = Vector3.Cross(up, Vector3.right).normalized, e2 = Vector3.Cross(up, e1);
+			float r = Mathf.Max(b.extents.x, b.extents.z, b.extents.y), top = 2 * r;
+			int rays = 0, hits = 0, perch = 0; var hs = new List<float>();
+			for (float x = -r; x <= r; x += 0.3f)
+				for (float y = -r; y <= r; y += 0.3f)
+				{
+					rays++;
+					Vector3 o = baseP + e1 * x + e2 * y + up * top;
+					if (!tree.Raycast(new Ray(o, -up), out RaycastHit hit, 2 * top)) continue;
+					hits++;
+					if (Vector3.Dot(hit.normal, up) > 0.7f) { perch++; hs.Add(Vector3.Dot(hit.point - baseP, up)); }
+				}
+			hs.Sort();
+			Note("  tree " + tree.gameObject.name + " (" + (mt != null && mt.sharedMesh != null ? mt.sharedMesh.name + " " + mt.sharedMesh.vertexCount + "v" : "") + ", scale " + tree.transform.lossyScale.ToString("F2") + ", its up . radial " + Vector3.Dot(tree.transform.up, up).ToString("F3", ci) + ") at " + (b.center - c).magnitude.ToString("F0", ci) + " m, bounds " + b.size.ToString("F1") + ": " + rays + " rays, " + hits + " hit, " + perch + " on upward surfaces, heights above its base " +
+				(hs.Count > 0 ? hs[0].ToString("F1", ci) + " / " + hs[hs.Count / 4].ToString("F1", ci) + " / " + hs[hs.Count / 2].ToString("F1", ci) + " / " + hs[3 * hs.Count / 4].ToString("F1", ci) + " / " + hs[hs.Count - 1].ToString("F1", ci) + " m (min/q1/median/q3/max)" : "-"));
+			Vector3d tc = (Vector3d)b.center;
+			Vector3d side = Vector3d.Exclude(up, (Vector3d)c - tc).normalized;
+			yield return Shot("trees-nearest", tc, side * (1.5 * r + 10) + (Vector3d)up * 0.3 * r);
+			yield return Shot("trees-wide", tc, side * (6 * r + 30) + (Vector3d)up * 2 * r);
+		}
+
+		// up to five modelled species: one animal framed from eye level at a distance that suits its size (the sun behind the camera,
+		// a little to the side), then its herd from a rise
+		IEnumerator Showcase(string id, FaunaWorld w, CelestialBody kerbin, Vessel v, string only)
+		{
+			var done = new HashSet<string>();
+			for (int k = 0; k < 14 && done.Count < (only != null ? 1 : 5); k++)
+			{
+				if (!w.TestHerdCentre(k, v.GetWorldPos3D(), out string species, out Vector3d centre, only) || done.Contains(species) || !w.TestHasModel(species)) continue;
+				done.Add(species);
+				SpeciesDef sp = w.TestSpecies(species);
+				Vector3d up = (centre - kerbin.position).normalized;
+				Vector3d sun = Vector3d.Exclude(up, Planetarium.fetch.Sun.position - centre).normalized;
+				Vector3d away = (Vector3d)(Quaternion.AngleAxis(35f, (Vector3)up) * (Vector3)sun);
+				Vector3d spot = centre + away * 70;   // the craft stays out of the picture, behind the camera
+				Hold(kerbin, kerbin.GetLatitude(spot), kerbin.GetLongitude(spot), false);
+				yield return new WaitForSecondsRealtime(8f);
+				w.TestHerdCentre(0, v.GetWorldPos3D(), out _, out centre, species);
+				Vector3d one = w.TestNearestAnimal(species, centre + away * 30);
+				up = (one - kerbin.position).normalized;
+				double d = 2.2 * sp.Length + 1.2, hgt = Math.Max(1.4, sp.Height + 0.6);   // close, and over tall grass
+				// followed every frame: the floating origin moves world positions, and the animal walks
+				Func<Vector3d> animal = () => { one = w.TestNearestAnimal(species, one); return one + up * (0.5 * sp.Height); };
+				Func<Vector3d> herd = () => { w.TestHerdCentre(0, v.GetWorldPos3D(), out _, out Vector3d c, species); return c; };
+				yield return Shot(id + "-" + species + "-eye", animal, away * d + up * hgt);
+				yield return new WaitForEndOfFrame();   // after LateUpdate: the pose as drawn
+				Note("    " + species + " close up: " + w.TestGaps(80));
+				if (only != null) yield return Burst(id + "-" + species + "-motion", animal, away * d + up * hgt, 10, 0.12f);
+				if (only != null)   // the same animal frame by frame for 3 s, the camera on it (as in the burst), logged after the IK
+				{
+					FlightCamera.fetch.DeactivateUpdate();
+					double turned = 0, walked = 0, worst = 0; Vector3 n0 = Vector3.zero, at0 = Vector3.zero;
+					for (int f = 0; f < 180; f++)
+					{
+						Aim(animal(), away * d + up * hgt); yield return new WaitForEndOfFrame(); Note("    trace " + f + " dt " + Time.deltaTime.ToString("F3", ci) + ": " + w.TestTrace(species, one));
+						// the ground plane the feet stand on: it should turn only as the land does, not with each bump of the mesh
+						if (!w.TestPlane(species, one, out Vector3 n1, out Vector3 at1)) continue;
+						if (n0 != Vector3.zero) { double t = Vector3.Angle(n0, n1); turned += t; worst = Math.Max(worst, t); walked += (at1 - at0).magnitude; }
+						n0 = n1; at0 = at1;
+					}
+					Note("    " + species + " ground plane: turned " + turned.ToString("F1", ci) + " deg over " + walked.ToString("F1", ci) + " m (" + (turned / Math.Max(walked, 0.1)).ToString("F1", ci) + " deg/m), at most " + worst.ToString("F2", ci) + " deg in a frame");
+					FlightCamera.fetch.ActivateUpdate();
+				}
+				if (only != null)
+					foreach (float turn in new[] { 90f, 180f, 270f })
+						yield return Shot(id + "-" + species + "-side" + turn.ToString("F0", ci), animal, (Vector3d)(Quaternion.AngleAxis(turn, (Vector3)up) * (Vector3)(away * d)) + up * hgt);
+				yield return Shot(id + "-" + species + "-herd", herd, away * 30 + up * 7);
+			}
+		}
+
+		// a jet heard from 300 m by the nearest land herd, then a threat seen at 40 m: who looks up, who bolts, and do they run with
+		// their run clip. A burst follows the herd while it flees.
+		IEnumerator Scare(FaunaWorld w, CelestialBody kerbin, Vessel v)
+		{
+			if (!w.TestHerdCentre(0, v.GetWorldPos3D(), out string species, out Vector3d centre, "strider")) { Note("  scare: no strider herd"); yield break; }
+			Vector3d up = (centre - kerbin.position).normalized, away = Vector3d.Exclude(up, v.GetWorldPos3D() - centre).normalized;
+			Hold(kerbin, kerbin.GetLatitude(centre + away * 90), kerbin.GetLongitude(centre + away * 90), false);
+			yield return new WaitForSecondsRealtime(5f);
+			w.TestHerdCentre(0, v.GetWorldPos3D(), out _, out centre, species);
+			Note("  scare: before: " + w.TestStates(species, centre));
+			w.TestHear(kerbin, centre + away * 300, Noise.Jet(100));
+			yield return new WaitForSecondsRealtime(2f);
+			Note("  scare: 2 s after a 100 kN jet heard at 300 m: " + w.TestStates(species, centre));
+			yield return new WaitForSecondsRealtime(20f);
+			w.TestHerdCentre(0, v.GetWorldPos3D(), out _, out centre, species);
+			Note("  scare: 22 s later: " + w.TestStates(species, centre));
+			FaunaApi.Threaten(kerbin, centre + away * 40, 120, 30);
+			yield return new WaitForSecondsRealtime(1.5f);
+			Note("  scare: 1.5 s after a threat seen at 40 m: " + w.TestStates(species, centre) + "; " + w.TestMotion());
+			SpeciesDef sp = w.TestSpecies(species);
+			Func<Vector3d> herd = () => { w.TestHerdCentre(0, v.GetWorldPos3D(), out _, out Vector3d c, species); return c; };
+			yield return Burst("scare-" + species + "-flee", herd, away * 25 + up * 8, 10, 0.25f);
+			Note("  scare: fleeing: " + w.TestStates(species, herd()) + "; " + w.TestMotion());
+		}
+
+		// the wildlife cameras on the photo craft: for each, the craft 45 m from a strider herd with the camera's side facing it; through
+		// the lens the head turns onto the nearest animal, a shot at the widest zoom, zoom in, a shot; with the field camera the herd is
+		// then scared and shot again; leaving the view must give the flight camera back as it was. Filmed through the viewfinder.
+		IEnumerator PhotoScene(FaunaWorld w, CelestialBody kerbin, Vessel v)
+		{
+			holdUpright = true;
+			yield return new WaitForSecondsRealtime(1f);
+			var cams = v.FindPartModulesImplementing<ModuleFaunaCamera>();
+			Note("  photo: cameras on the craft: " + string.Join(", ", cams.Select(c => c.part.partInfo.name + (c.Ready ? "" : " (no head)")).ToArray()));
+			foreach (string name in new[] { "kfHDCamera", "kfFieldCamera" })
+			{
+				ModuleFaunaCamera c = cams.FirstOrDefault(m => m.part.partInfo.name == name);
+				if (c == null) { Note("  photo: no " + name); continue; }
+				if (!w.TestHerdCentre(0, v.GetWorldPos3D(), out string species, out Vector3d centre, "strider")) { Note("  photo: no strider herd"); yield break; }
+				Vector3d up = (centre - kerbin.position).normalized, outward = Vector3d.Exclude(up, (Vector3d)c.part.transform.forward).normalized;
+				Hold(kerbin, kerbin.GetLatitude(centre - outward * 45), kerbin.GetLongitude(centre - outward * 45), false, 3.5);   // the lenses over the tall grass
+				yield return new WaitForSecondsRealtime(6f);
+				w.TestHerdCentre(0, v.GetWorldPos3D(), out _, out centre, species);
+				SpeciesDef sp = w.TestSpecies(species);
+				Vector3d one = w.TestNearestAnimal(species, centre - outward * 15);
+				Func<Vector3d> animal = () => { one = w.TestNearestAnimal(species, one); return one + up * (0.5 * sp.Height); };
+				FlightCamera fc = FlightCamera.fetch;
+				Vector3 pos0 = fc.transform.localPosition; float fov0 = fc.FieldOfView;
+				FieldCameraView.Toggle(c);
+				filming = true;
+				StartCoroutine(ViewFilm("photo-" + name));
+				yield return null; yield return null; yield return null;
+				Note("  photo " + name + ": view on " + (FieldCameraView.Active == c) + ", flight camera " + (c.Eye(out Vector3 eye, out _) ? (fc.transform.position - eye).magnitude.ToString("F3", ci) : "-") + " m from the lens, the "
+					+ species + " " + (animal() - (Vector3d)eye).magnitude.ToString("F0", ci) + " m off");
+				for (float t = 0; t < 4f; t += Time.deltaTime) { Point(c, animal()); yield return null; }
+				Snap(c, "widest zoom");
+				yield return Results(c, animal);
+				while (c.Zoom.In())
+					for (float t = 0; t < 1.2f; t += Time.deltaTime) { Point(c, animal()); yield return null; }
+				for (float t = 0; t < 1f; t += Time.deltaTime) { Point(c, animal()); yield return null; }
+				Snap(c, "zoomed in");
+				yield return Results(c, animal);
+				if (name == "kfFieldCamera")
+				{
+					FaunaApi.Threaten(kerbin, v.GetWorldPos3D(), 120, 30);
+					for (float t = 0; t < 1.5f; t += Time.deltaTime) { Point(c, animal()); yield return null; }
+					Snap(c, "after a scare");
+					yield return Results(c, animal);
+					for (float t = 0; t < 2f; t += Time.deltaTime) { Point(c, animal()); yield return null; }
+				}
+				FieldCameraView.Toggle(c);   // leave
+				yield return null; yield return null;
+				filming = false;
+				yield return null;
+				Note("  photo " + name + ": left the view: view on " + (FieldCameraView.Active != null) + ", flight camera " + (fc.transform.localPosition - pos0).magnitude.ToString("F3", ci)
+					+ " m from where it was, field of view " + fc.FieldOfView.ToString("F1", ci) + " (was " + fov0.ToString("F1", ci) + ")");
+				yield return new WaitForSecondsRealtime(1f);
+			}
+			// science: the field camera's photo handed in first, then what the HD camera's photo of the same animal still pays
+			ScienceData f = cams.First(m => m.part.partInfo.name == "kfFieldCamera").GetData().FirstOrDefault(), hd = cams.First(m => m.part.partInfo.name == "kfHDCamera").GetData().FirstOrDefault();
+			ScienceSubject subj = f != null ? ResearchAndDevelopment.GetSubjectByID(f.subjectID) : null;
+			if (subj != null && hd != null && hd.subjectID == f.subjectID)
+			{
+				float before = ResearchAndDevelopment.GetScienceValue(hd.dataAmount, subj), got = ResearchAndDevelopment.Instance.SubmitScienceData(f.dataAmount, subj);
+				Note("  photo science: " + subj.id + " worth " + subj.scienceCap.ToString("F1", ci) + "; the HD photo alone " + before.ToString("F1", ci) + ", the field photo handed in " + got.ToString("F1", ci)
+					+ ", the HD photo after it " + ResearchAndDevelopment.GetScienceValue(hd.dataAmount, subj).ToString("F1", ci));
+			}
+			else Note("  photo science: no common subject (field " + (f?.subjectID ?? "none") + ", HD " + (hd?.subjectID ?? "none") + ")");
+			FaunaParams fp = HighLogic.CurrentGame.Parameters.CustomParams<FaunaParams>();
+			fp.cameraExit = CameraKey.End;
+			int keys = 0; foreach (CameraKey k in Enum.GetValues(typeof(CameraKey))) { fp.cameraExit = k; if (FaunaParams.CameraExitKey().ToString() == k.ToString()) keys++; }
+			fp.cameraExit = CameraKey.End;
+			Note("  photo exit key: set to End, read back " + FaunaParams.CameraExitKey() + "; " + keys + " of " + Enum.GetValues(typeof(CameraKey)).Length + " choices are Unity keys");
+			fp.cameraExit = CameraKey.Tab;
+
+			// the HD camera's fragile lens, cracked by hand (the rule itself is checked offline): the view refuses
+			ModuleFaunaCamera hdCam = cams.First(m => m.part.partInfo.name == "kfHDCamera");
+			hdCam.Crack("test");
+			hdCam.View();
+			yield return null;
+			Note("  HD lens cracked: view on " + (FieldCameraView.Active != null) + ", ready " + hdCam.Ready + ", lens '" + hdCam.lens + "', fragile setting " + FaunaParams.FragileHD());
+
+			// in person: the pod set down 35 m from the nearest strider; Jeb steps out with the digital camera (held 2.5 m up, over the
+			// grass), photographs the nearest strider, boards again
+			yield return WaitFor(() => !w.TestStates("strider", v.GetWorldPos3D()).Contains("Flee"), 60f, "the striders calm after the field camera's scare");
+			w.TestHerdCentre(0, v.GetWorldPos3D(), out string sp0, out Vector3d c0, "strider");
+			Vector3d near0 = w.TestNearestAnimal(sp0, v.GetWorldPos3D()), up0 = (near0 - kerbin.position).normalized, back0 = Vector3d.Exclude(up0, v.GetWorldPos3D() - near0).normalized;
+			Hold(kerbin, kerbin.GetLatitude(near0 + back0 * 35), kerbin.GetLongitude(near0 + back0 * 35), false);
+			yield return new WaitForSecondsRealtime(8f);
+			KerbalEVA eva = FlightEVA.fetch.spawnEVA(v.GetVesselCrew()[0], v.rootPart, v.rootPart.airlock, true);
+			yield return WaitFor(() => FlightGlobals.ActiveVessel != null && FlightGlobals.ActiveVessel.isEVA, 30f, "EVA");
+			Vessel kv = FlightGlobals.ActiveVessel;
+			Hold(kerbin, kv.latitude, kv.longitude, false, 2.5);
+			ModuleInventoryPart inv = kv.rootPart.FindModuleImplementing<ModuleInventoryPart>();
+			bool stored = inv != null && inv.StoreCargoPartAtSlot("kfDigitalCamera", 0);
+			yield return new WaitForSecondsRealtime(10f);   // climbing out scared the herd 35 m off (8 s): let it settle
+			ModuleFaunaEyeCamera ec = kv.FindPartModuleImplementing<ModuleFaunaEyeCamera>();
+			Note("  digital camera: Kerbal " + kv.vesselName + " on EVA (" + (eva != null) + "), camera in the inventory " + stored + ", eye camera module " + (ec != null) + ", \"Camera view\" shown " + (ec != null && ec.Events["View"].active));
+			if (ec == null) yield break;
+			w.TestHerdCentre(0, kv.GetWorldPos3D(), out string sp2, out Vector3d c2, "strider");
+			Vector3d mine = w.TestNearestAnimal(sp2, kv.GetWorldPos3D());
+			Vector3d upK = (kv.GetWorldPos3D() - kerbin.position).normalized;
+			Func<Vector3d> beast = () => { mine = w.TestNearestAnimal(sp2, mine); return mine + upK * (0.5 * w.TestSpecies(sp2).Height); };
+			Vector3d podAt = kv.GetWorldPos3D(), toward = Vector3d.Exclude(upK, kv.GetWorldPos3D() - mine).normalized;   // the herd wanders off: Jeb walks up to 30 m first
+			Hold(kerbin, kerbin.GetLatitude(mine + toward * 30), kerbin.GetLongitude(mine + toward * 30), false, 3.5);   // eye over the highland grass, as the craft cameras
+			yield return new WaitForSecondsRealtime(1f);
+			ec.View();
+			filming = true;
+			StartCoroutine(ViewFilm("photo-digital"));
+			yield return null; yield return null;
+			Note("  digital camera: the " + sp2 + " herd " + w.TestStates(sp2, mine));
+			Note("  digital camera: view on " + (FieldCameraView.Active == ec) + ", the " + sp2 + " " + (beast() - kv.GetWorldPos3D()).magnitude.ToString("F0", ci) + " m off");
+			for (float t = 0; t < 1.5f; t += Time.deltaTime) { PointEye(ec, beast()); yield return null; }
+			Note("    aim: " + FieldCameraView.TestAim());
+			if (ec.Eye(out Vector3 e1, out _))
+			{
+				string over = Physics.Raycast(e1, -(Vector3)upK, out RaycastHit hit, 50f, 1 << 15) ? hit.distance.ToString("F2", ci) + " m" : "no ground below";
+				Note("    eye " + over + " over the drawn ground (held there), flight camera " + (FlightCamera.fetch.transform.position - e1).magnitude.ToString("F2", ci) + " m from it");
+			}
+			Snap(ec, "widest zoom");
+			while (ec.Zoom.In())
+				for (float t = 0; t < 1.2f; t += Time.deltaTime) { PointEye(ec, beast()); yield return null; }
+			for (float t = 0; t < 1f; t += Time.deltaTime) { PointEye(ec, beast()); yield return null; }
+			Snap(ec, "zoomed in");
+			yield return Results(ec, beast);
+			FieldCameraView.Toggle(ec);
+			yield return null;
+			filming = false;
+			Hold(kerbin, kerbin.GetLatitude(podAt), kerbin.GetLongitude(podAt), false, 2.5);
+			yield return new WaitForSecondsRealtime(1f);
+			kv.evaController.BoardPart(v.rootPart);
+			yield return new WaitForSecondsRealtime(3f);
+			ModuleScienceContainer box = v.rootPart.FindModuleImplementing<ModuleScienceContainer>();
+			Note("  digital camera: Jeb back in the pod " + (FlightGlobals.ActiveVessel == v) + "; the pod holds " + (box != null ? string.Join(", ", box.GetData().Select(d => d.title + " (data " + d.dataAmount.ToString("F2", ci) + ")").ToArray()) : "no container"));
+		}
+
+		// the Kerbal's eyes turned toward a world point: yaw from north and pitch above the horizon (ModuleFaunaEyeCamera.Eye)
+		static void PointEye(ModuleFaunaEyeCamera c, Vector3d at)
+		{
+			if (!c.Eye(out Vector3 eye, out _)) return;
+			Vector3 up = (eye - (Vector3)c.vessel.mainBody.position).normalized, d = (Vector3)(at - (Vector3d)eye), flat = Vector3.ProjectOnPlane(d, up);
+			Vector3 north = Vector3.ProjectOnPlane(c.vessel.mainBody.transform.up, up);
+			c.Pan.Push(Mathf.DeltaAngle(c.Pan.Target, Vector3.SignedAngle(north, flat, up)));
+			c.Tilt.Push(Mathf.Atan2(Vector3.Dot(d, up), flat.magnitude) * Mathf.Rad2Deg - c.Tilt.Target);
+		}
+
+		// 2.5 s of the results dialog on screen (the head still on the animal), then what the camera holds; the dialogs closed
+		// the HD camera on hungry predators at dusk: a stalk or chase (hunt), a predator eating (kill), then the herds round the craft
+		// scared (stampede); each from 35 m with the craft held beside it, zoomed in until the animal fills about a third of the frame
+		IEnumerator MomentsScene(FaunaWorld w, CelestialBody kerbin, Vessel v)
+		{
+			holdUpright = true;
+			ModuleFaunaCamera c = v.FindPartModulesImplementing<ModuleFaunaCamera>().First(m => m.part.partInfo.name == "kfHDCamera");
+			Note("  moments: " + w.TestMakeHungry() + " predator herds made hungry");
+			string[] names = { "hunt", "kill", "stampede" };
+			AnimalState[] states = { AnimalState.Stalk, AnimalState.Eat, AnimalState.Flee };
+			for (int k = 0; k < names.Length; k++)
+			{
+				Func<Vector3d> at = null;
+				if (k == 2) FaunaApi.Threaten(kerbin, v.GetWorldPos3D(), 400, 30);   // every herd within 400 m bolts
+				float until = Time.realtimeSinceStartup + 240f;
+				while (Time.realtimeSinceStartup < until && !w.TestChaser(out at, states[k], k == 2 ? Photo.StampedeMin : 1, k == 2) && !(k == 0 && w.TestChaser(out at))) yield return new WaitForSecondsRealtime(0.25f);
+				if (at == null) { Note("  moments " + names[k] + ": none within 240 s"); continue; }
+				Vector3d p = at(), up = (p - kerbin.position).normalized, outward = Vector3d.Exclude(up, (Vector3d)c.part.transform.forward).normalized;
+				Hold(kerbin, kerbin.GetLatitude(p - outward * 35), kerbin.GetLongitude(p - outward * 35), false, 8);   // as on a mast: over the grassland's tall grass, which hides a crouching predator from 3.5 m
+				yield return new WaitForSecondsRealtime(1f);
+				Func<Vector3d> aim = () => at() + up * 0.6;
+				FieldCameraView.Toggle(c);
+				filming = true;
+				StartCoroutine(ViewFilm("moments-" + names[k]));
+				for (float t = 0; t < 2f; t += Time.deltaTime) { Point(c, aim()); yield return null; }
+				Func<double> frac = () => 1.2 / (2 * (aim() - (Vector3d)c.part.transform.position).magnitude * Math.Tan(c.Zoom.Fov * 0.5 * Math.PI / 180));
+				while (frac() < 0.35 && c.Zoom.In())
+					for (float t = 0; t < 1.2f; t += Time.deltaTime) { Point(c, aim()); yield return null; }
+				Snap(c, names[k]);
+				Note("    moment caught: " + FieldCameraView.LastMoment);
+				yield return Results(c, aim);
+				FieldCameraView.Toggle(c);
+				yield return null; yield return null;
+				filming = false;
+				yield return null;
+			}
+			Note("  moments in the Bestiary: " + string.Join(", ", Bestiary.Moments.ToArray()));
+		}
+
+		IEnumerator Results(ModuleFaunaCamera c, Func<Vector3d> animal)
+		{
+			for (float t = 0; t < 2.5f; t += Time.deltaTime) { Point(c, animal()); yield return null; }
+			PopupDialog[] open = FindObjectsOfType<PopupDialog>().Where(d => d.dialogToDisplay != null && d.dialogToDisplay.name.StartsWith("kfPhotoResult", StringComparison.Ordinal)).ToArray();
+			Note("    results dialogs open " + open.Length + "; the camera holds " + string.Join(", ", c.GetData().Select(d => d.title + " (data " + d.dataAmount.ToString("F2", ci)
+				+ ", worth " + (ResearchAndDevelopment.GetSubjectByID(d.subjectID) is ScienceSubject su ? ResearchAndDevelopment.GetScienceValue(d.dataAmount, su).ToString("F1", ci) : "?") + ")").ToArray()));
+			foreach (PopupDialog d in open) d.Dismiss();
+		}
+
+		// the head turned toward a world point: pan about the part's up from its +Z toward +X, elevation above the part's horizontal
+		static void Point(ModuleFaunaCamera c, Vector3d at)
+		{
+			Vector3 d = c.part.transform.InverseTransformDirection((Vector3)(at - (Vector3d)c.part.transform.position));
+			c.Pan.Push(Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg - c.Pan.Target);
+			c.Tilt.Push(Mathf.Atan2(d.y, new Vector2(d.x, d.z).magnitude) * Mathf.Rad2Deg - c.Tilt.Target);
+		}
+
+		void Snap(ModuleFaunaCamera c, string what)
+		{
+			FieldCameraView.TestShoot();
+			PhotoCandidate s = FieldCameraView.LastShot;
+			Note("    shot at " + what + " (" + c.Zoom.Power.ToString("F1", ci) + "x, AZ " + c.Pan.Value.ToString("F0", ci) + ", EL " + c.Tilt.Value.ToString("F0", ci) + "): " + FieldCameraView.LastLine
+				+ (FieldCameraView.LastSpecies != null ? ", " + (s.HeightFrac * 100).ToString("F0", ci) + " % of the frame at " + s.Distance.ToString("F0", ci) + " m" : ""));
+		}
+
+		bool filming, holdUpright;
+
+		// the screen as the player sees it through the lens (viewfinder, KSP's UI, the results dialog) at a 30 fps game step while `filming`
+		// after the photo scene: what the flight met and photographed, saved and loaded at the space centre; the R&D building opened,
+		// its Bestiary button pressed, the cards filmed while scrolling through Kerbin's
+		IEnumerator BestiaryScene()
+		{
+			Func<string> entries = () => Bestiary.Entries.Count + " species: " + string.Join("; ", Bestiary.Entries.Select(kv => kv.Key + " (met " + string.Join("/", kv.Value.Met.ToArray()) + (kv.Value.Camera ? ", camera" : "") + (kv.Value.InPerson ? ", in person" : "") + ")").ToArray());
+			Note("  in flight: " + entries());
+			holding = false;
+			ProtoScenarioModule saved = HighLogic.CurrentGame.Updated().scenarios.Find(m => m.moduleName == nameof(FaunaScenario));
+			Note("  saved: " + (saved == null ? "no FaunaScenario" : saved.GetData().GetNodes("BESTIARY").Length + " BESTIARY nodes"));
+			GamePersistence.SaveGame(HighLogic.CurrentGame, "persistent", HighLogic.SaveFolder, SaveMode.OVERWRITE);   // as the stock "Space Center" button: the space centre loads persistent.sfs
+			HighLogic.LoadScene(GameScenes.SPACECENTER);   // FaunaScenario.OnLoad clears and refills the list from the save
+			yield return WaitFor(() => HighLogic.LoadedScene == GameScenes.SPACECENTER, 300f, "space center");
+			yield return new WaitForSecondsRealtime(5f);
+			Note("  at the space centre, from the save: " + entries());
+			RnDBuilding rd = FindObjectOfType<RnDBuilding>();
+			rd.GetType().GetMethod("OnClicked", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).Invoke(rd, null);
+			long openMs = 0;
+			yield return WaitFor(() => { var sw = System.Diagnostics.Stopwatch.StartNew(); bool ok = Bestiary.TestOpen(); openMs = sw.ElapsedMilliseconds; return ok; }, 30f, "the Bestiary button in R&D");
+			Note("  R&D open, Bestiary opened from its button in " + openMs + " ms (models loaded and cards rendered)");
+			yield return new WaitForSecondsRealtime(2f);
+			UnityEngine.UI.ScrollRect sr = Bestiary.TestScroll();
+			Note("  scroll list " + (sr != null ? "found, content " + sr.content.rect.height.ToString("F0", ci) + " px high" : "missing"));
+			string dir = Path.Combine(Path.Combine(outDir, "film"), "bestiary");
+			Directory.CreateDirectory(dir);
+			int fh = 1280 * Screen.height / Screen.width / 2 * 2;
+			var rt = new RenderTexture(1280, fh, 0);
+			var small = new Texture2D(1280, fh, TextureFormat.RGB24, false);
+			Time.captureFramerate = 30;
+			for (int f = 0; f < 420; f++)
+			{
+				if (sr != null) sr.verticalNormalizedPosition = 1f - Mathf.Clamp01((f - 60) / 330f);
+				yield return new WaitForEndOfFrame();
+				Grab(dir, f, rt, small);
+				if (f == 40) ScreenCapture.CaptureScreenshot(Path.Combine(outDir, "bestiary.png"));
+			}
+			Time.captureFramerate = 0;
+			rt.Release(); Destroy(small);
+			Note("  film bestiary: 420 frames");
+			// every species' card picture and silhouette, 9 to a row, for checking the framing (cards.png)
+			List<SpeciesDef> all = FaunaWorld.SpeciesOn(FlightGlobals.GetHomeBody());
+			int cols = 9, rows = (all.Count + cols - 1) / cols * 2;
+			var sheet = new Texture2D(cols * 160, rows * 110, TextureFormat.RGB24, false);
+			for (int i = 0; i < all.Count; i++)
+			{
+				FaunaWorld.CardPicture(all[i], 160, 110, out Texture2D pic, out Texture2D sil);
+				int x = i % cols * 160, y = (rows - 1 - i / cols * 2) * 110;
+				sheet.SetPixels(x, y, 160, 110, pic.GetPixels()); sheet.SetPixels(x, y - 110, 160, 110, sil.GetPixels());
+				Destroy(pic); Destroy(sil);
+			}
+			sheet.Apply();
+			File.WriteAllBytes(Path.Combine(outDir, "cards.png"), sheet.EncodeToPNG());
+			Note("  cards.png: " + all.Count + " species (" + string.Join(", ", all.Select(sp => sp.Name).ToArray()) + "), picture above its silhouette");
+		}
+
+		IEnumerator ViewFilm(string name)
+		{
+			string dir = Path.Combine(Path.Combine(outDir, "film"), name);
+			Directory.CreateDirectory(dir);
+			int h = 1280 * Screen.height / Screen.width / 2 * 2, k = 0;
+			var rt = new RenderTexture(1280, h, 0);
+			var small = new Texture2D(1280, h, TextureFormat.RGB24, false);
+			Time.captureFramerate = 30;
+			while (filming) { yield return new WaitForEndOfFrame(); Grab(dir, k++, rt, small); }
+			Time.captureFramerate = 0;
+			rt.Release(); Destroy(small);
+			Note("  film " + name + ": " + k + " frames");
+		}
+
+		// the nearest GPU school: its numbers with the Kerbal 40 m off; pictures under water (side, close, wide); then the Kerbal swims
+		// right above it: fish within 8 m of the Kerbal before and after, and a burst of the school making room
+		IEnumerator School(FaunaWorld w, CelestialBody kerbin, Vessel v)
+		{
+			Note("  school: " + w.TestSchool(v.GetWorldPos3D(), v.GetWorldPos3D(), out Vector3d centre));
+			Vector3d up = (centre - kerbin.position).normalized, side = Vector3d.Exclude(up, Vector3d.Cross(up, Vector3d.right)).normalized;
+			Vector3d surface = kerbin.GetWorldSurfacePosition(kerbin.GetLatitude(centre), kerbin.GetLongitude(centre), 0);
+			Hold(kerbin, kerbin.GetLatitude(surface + side * 40), kerbin.GetLongitude(surface + side * 40), true);
+			yield return new WaitForSecondsRealtime(8f);
+			Func<Vector3d> school = () => { w.TestSchool(v.GetWorldPos3D(), v.GetWorldPos3D(), out Vector3d c); return c; };
+			centre = school();
+			surface = kerbin.GetWorldSurfacePosition(kerbin.GetLatitude(centre), kerbin.GetLongitude(centre), 0);
+			Note("  school, Kerbal 40 m off: " + w.TestSchool(v.GetWorldPos3D(), surface, out centre));
+			yield return Shot("school-side", school, side * 30);
+			Note("  school, seen from 30 m: " + w.TestSchool(v.GetWorldPos3D(), surface, out centre));
+			yield return Shot("school-close", school, side * 10 + up * 2);
+			yield return Shot("school-wide", school, side * 70 + up * 6);
+			yield return Shot("school-away", school, -side * 5);   // looking away from it: next to nothing drawn
+			Note("  school, camera turned away: " + w.TestSchool(v.GetWorldPos3D(), surface, out centre));
+			Hold(kerbin, kerbin.GetLatitude(surface), kerbin.GetLongitude(surface), true);   // the Kerbal right above the school
+			yield return Burst("school-scare", school, side * 30 + up * 2, 10, 0.25f);
+			Note("  school, Kerbal right above it for 3 s: " + w.TestSchool(v.GetWorldPos3D(), v.GetWorldPos3D(), out centre));
+		}
+
+		// predators made hungry at night, watched for 150 s: time spent stalking and chasing, kills (FaunaApi.Eaten), a chase burst
+		IEnumerator Hunt(FaunaWorld w, CelestialBody kerbin, Vessel v)
+		{
+			int kills = 0; string last = "";
+			Action<string, string, Vector3d> eaten = (prey, pred, at) => { kills++; last = pred + " took a " + prey; };
+			FaunaApi.Eaten += eaten;
+			Note("  hunt: " + w.TestMakeHungry() + " predator herds made hungry");
+			float stalk = 0, chase = 0, end = Time.realtimeSinceStartup + 150f;
+			bool shot = false;
+			while (Time.realtimeSinceStartup < end)
+			{
+				int st = w.TestCount(AnimalState.Stalk), ch = w.TestCount(AnimalState.Chase);
+				stalk += st > 0 ? 0.5f : 0; chase += ch > 0 ? 0.5f : 0;
+				if (ch > 0 && !shot && w.TestChaser(out Func<Vector3d> at))
+				{
+					shot = true;
+					Vector3d up = (at() - kerbin.position).normalized;
+					Vector3d side = Vector3d.Exclude(up, Vector3d.Cross(up, Vector3d.right)).normalized;
+					yield return Burst("hunt-chase", at, side * 18 + up * 6, 10, 0.2f);
+				}
+				yield return new WaitForSecondsRealtime(0.5f);
+			}
+			FaunaApi.Eaten -= eaten;
+			Note("  hunt: over 150 s, stalking " + stalk.ToString("F0", ci) + " s, chasing " + chase.ToString("F0", ci) + " s, kills " + kills + (last != "" ? " (last: " + last + ")" : "") + "; " + w.TestMotion());
+		}
+
+		IEnumerator FilmScene(string id, string species, FaunaWorld w, CelestialBody kerbin, Vessel v)
+		{
+			if (id == "film_hunt" || id.StartsWith("film_hunt:", StringComparison.Ordinal))
+			{
+				string who = id == "film_hunt" ? null : species;   // film_hunt: any predator; film_hunt:<x>: that one
+				SpeciesDef hunter = w.TestSpecies(species);
+				Vector3d preyAt = Vector3d.zero; string preyName = null;
+				if (who != null)
+				{
+					// the test puts two of the hunter 40 m from the nearest herd of its prey: a hunt within minutes, not whenever they meet
+					double best = double.MaxValue;
+					foreach (string p in hunter.Prey)
+						if (w.TestSpecies(p) is SpeciesDef ps && Ecosystem.Hunts(hunter, ps) && w.TestHerdCentre(0, v.GetWorldPos3D(), out _, out Vector3d c, p) && (c - v.GetWorldPos3D()).magnitude < best) { best = (c - v.GetWorldPos3D()).magnitude; preyAt = c; preyName = p; }
+					if (preyName == null) { Note("  " + id + ": none of its prey (" + string.Join(", ", hunter.Prey) + ") near"); yield break; }
+					Vector3d upP = (preyAt - kerbin.position).normalized;
+					w.TestSpawn(species, preyAt + Vector3d.Exclude(upP, Vector3d.right).normalized * 40, 2);
+					Note("  " + id + ": two placed 40 m from a " + preyName + " herd " + best.ToString("F0", ci) + " m from the craft");
+				}
+				w.TestMakeHungry();
+				float until = Time.realtimeSinceStartup + 240f, from = Time.realtimeSinceStartup, nextLog = from + 30;
+				Func<Vector3d> chaser = null;
+				while (Time.realtimeSinceStartup < until && !w.TestChaser(out chaser, species: who))
+				{
+					if (who != null && Time.realtimeSinceStartup > nextLog) { nextLog += 30; Note("    " + (Time.realtimeSinceStartup - from).ToString("F0", ci) + " s: " + w.TestStates(species, preyAt)); }
+					yield return new WaitForSecondsRealtime(0.25f);
+				}
+				if (chaser == null) { Note("  " + id + ": no chase within 240 s; stalking now " + w.TestCount(AnimalState.Stalk) + ", chasing " + w.TestCount(AnimalState.Chase)); yield break; }
+				Note("  " + id + ": a chase after " + (Time.realtimeSinceStartup - from).ToString("F0", ci) + " s");
+				int kills = 0; string last = "";
+				Action<string, string, Vector3d> eaten = (prey, pred, at) => { if (who == null || pred == hunter.Title) { kills++; last = prey; } };   // the predator comes by its title
+				FaunaApi.Eaten += eaten;
+				Vector3d up0 = (chaser() - kerbin.position).normalized;
+				Vector3d side = Vector3d.Exclude(up0, Vector3d.Cross(up0, Vector3d.right)).normalized;
+				SpeciesDef sp0 = w.TestSpecies(species);
+				// close by its size, and from above (the grass and flowers in front hid it at 3 m): 4 lengths off, looking down
+				double back = Math.Max(3, 4 * sp0.Length), high = Math.Max(2.5, Math.Min(4.5, 1.2 * back));
+				// the hunter and the nearest animal it hunts both in the frame: aimed between them, as far back as their gap needs
+				double apart = 0;
+				Func<Vector3d> both = () =>
+				{
+					Vector3d a = chaser();
+					apart = w.TestNearestPrey(sp0, a, out Vector3d q);
+					if (apart > 40) { apart = 0; return a; }
+					return (a + q) * 0.5;
+				};
+				both();
+				double frame = Math.Max(back, 1.6 * apart);
+				yield return Film(id.Replace(':', '-'), both, t => { frame += (Math.Max(back, 1.6 * apart) - frame) * 0.05; return side * frame + up0 * Math.Max(high, 0.45 * frame); }, 45f);
+				FaunaApi.Eaten -= eaten;
+				Note("  " + id + " after the film: " + w.TestStates(species, chaser()) + "; kills during it " + kills + (last != "" ? " (a " + last + ")" : ""));
+				yield break;
+			}
+			if (!w.TestHerdCentre(0, v.GetWorldPos3D(), out _, out Vector3d centre, species)) { Note("  " + id + ": no " + species + " herd"); yield break; }
+			Vector3d up = (centre - kerbin.position).normalized;
+			Vector3d sun = Vector3d.Exclude(up, Planetarium.fetch.Sun.position - centre).normalized;
+			Hold(kerbin, kerbin.GetLatitude(centre + sun * 120), kerbin.GetLongitude(centre + sun * 120), id == "film_fish" || id == "film_school");
+			yield return new WaitForSecondsRealtime(8f);
+			w.TestHerdCentre(0, v.GetWorldPos3D(), out _, out centre, species);
+			SpeciesDef sp = w.TestSpecies(species);
+			Vector3d one = w.TestNearestAnimal(species, centre);
+			up = (one - kerbin.position).normalized;
+			Func<Vector3d> animal = () => { one = w.TestNearestAnimal(species, one); return one + up * (0.45 * sp.Height); };
+			Func<Vector3d> herd = () => { w.TestHerdCentre(0, v.GetWorldPos3D(), out _, out Vector3d c, species); return c + up * 0.8; };
+			// the camera on the sun's side, circling slowly (a few degrees a second): light on the animals, the ground moving past
+			Func<double, Vector3d> orbit(double dist, double height, double degPerSec) => t => (Vector3d)(Quaternion.AngleAxis((float)(-30 + degPerSec * t), (Vector3)up) * (Vector3)sun) * dist + up * height;
+			// every shot follows one animal (a herd's centre is often empty ground); herd shots from further back, the others behind it
+			double near = 2.2 * sp.Length + 1.5, eye = Math.Max(1.4, sp.Height + 0.4);
+			switch (id)
+			{
+				case "film_scare":
+					yield return Film(id + "-calm", animal, orbit(14, 3, 2), 4f);
+					FaunaApi.Threaten(kerbin, one + sun * 30, 150, 30);   // seen from the camera's side: the herd bolts away past the camera
+					yield return Film(id, animal, orbit(14, 3, 1), 10f);
+					break;
+				case "film_fish":
+					// a GPU school (the herd's own fish aren't drawn): its centre from 25 m at its depth, circling; else one fish
+					if (w.TestSchool(v.GetWorldPos3D(), v.GetWorldPos3D(), out _) != "no GPU school")
+					{
+						Func<Vector3d> school = Smooth(() => { w.TestSchool(v.GetWorldPos3D(), v.GetWorldPos3D(), out Vector3d c); return c; });
+						yield return Film(id, school, orbit(25, 0, 4), 10f);
+						yield return Film(id + "-still", school, orbit(30, 0, 0), 10f, true);
+					}
+					else yield return Film(id, animal, orbit(4, 0.8, 6), 10f);
+					break;
+				case "film_school":
+				{
+					// the school wide (45 m, circling slowly) for 20 s: swirling, splitting, joining; then the Kerbal swims in over it
+					Func<Vector3d> school = Smooth(() => { w.TestSchool(v.GetWorldPos3D(), v.GetWorldPos3D(), out Vector3d c); return c; });
+					yield return Film(id, school, orbit(45, 3, 2), 20f);
+					yield return Film(id + "-still", school, orbit(45, 3, 0), 15f, true);
+					yield return Film(id + "-close", school, orbit(6, 0, 6), 10f);   // among the fish: the near ones drawn as the lumenfin model, their roll in turns
+					// a hungry pack of three clapclaps put 40 m off: the school scatters round them, splits and joins again
+					int kills = 0;
+					Action<string, string, Vector3d> eaten = (prey, pred, at) => { if (prey == "lumenfin") kills++; };
+					FaunaApi.Eaten += eaten;
+					Vector3d sc = school();
+					Vector3d off = Vector3d.Exclude((sc - kerbin.position).normalized, Vector3d.right).normalized * 15;   // close: its fish the nearest prey (other schools nearby have logic fish too)
+					Note("  " + id + ": predators placed " + (w.TestSpawn("clapclap", sc + off, 3) ? "" : "NOT ") + "(3 clapclaps, 15 m off); " + w.TestMakeHungry() + " predator herds made hungry");
+					// filmed from the moment the pack is placed (it stalks, charges within seconds, takes a fish): the nearest clapclap from
+					// 10 m off its side, its state noted every second of film time; then the school; then where the pack is
+					Vector3d p0 = w.TestNearestAnimal("clapclap", school());
+					Func<Vector3d> predator = () => { p0 = w.TestNearestAnimal("clapclap", p0); return p0; };
+					Vector3d pup = (p0 - kerbin.position).normalized;
+					var states = new List<string>();
+					Func<double, Vector3d> beside = t =>
+					{
+						if (states.Count < t) states.Add(((int)t) + " s " + w.TestStates("clapclap", p0) + " " + (p0 - school()).magnitude.ToString("F0", ci) + " m from the school");
+						return Vector3d.Exclude(pup, Vector3d.Cross(pup, Vector3d.right)).normalized * 10 + pup * 2;
+					};
+					yield return Film(id + "-predator", predator, beside, 20f);
+					foreach (string line in states) Note("    pack " + line);
+					yield return Film(id + "-hunt", school, orbit(40, 3, 3), 15f);
+					Vector3d c = school(), pr = w.TestNearestAnimal("clapclap", c);
+					Note("    snaps at school fish: " + FaunaWorld.SchoolCatches + " caught (a fish at the jaws), " + FaunaWorld.SchoolMisses + " missed (it had dodged), " + FaunaWorld.SchoolUnseen + " taken by the logic alone (school out of sight)");
+					foreach (string m in FaunaWorld.MissInfo) Note("      miss: " + m);
+					Note("    pack after the films: nearest clapclap " + (pr - c).magnitude.ToString("F0", ci) + " m from the school centre; " + w.TestStates("clapclap", pr) + "; school: " + w.TestSchool(v.GetWorldPos3D(), pr, out _));
+					FaunaApi.Eaten -= eaten;
+					Note("  " + id + ": after 40 s with the pack, " + kills + " lumenfin taken; " + w.TestSchool(v.GetWorldPos3D(), v.GetWorldPos3D(), out _));
+					Vector3d c0 = school();
+					Hold(kerbin, kerbin.GetLatitude(c0), kerbin.GetLongitude(c0), true);
+					yield return Film(id + "-scare", school, orbit(30, 3, 2), 10f);
+					Note("  " + id + ": " + w.TestSchool(v.GetWorldPos3D(), v.GetWorldPos3D(), out _));
+					break;
+				}
+				case "film_gloamer": yield return Film(id, animal, orbit(near, 1.6, 5), 8f); break;
+				case "film_flock":
+				{
+					// the GPU flock: on the ground (sent down first if it is up), the craft moved in next to it (up it goes), in the air,
+					// sent down again with the craft 150 m off (the landing filmed from a fixed camera at its patch)
+					Func<Vector3d> flock = Smooth(() => { w.TestFlock(v.GetWorldPos3D(), out Vector3d c, out _); return c; });
+					string st = w.TestFlock(v.GetWorldPos3D(), out _, out Vector3d patch);
+					Note("    " + st);
+					if (st == "no GPU flock") break;
+					if (!st.Contains(": Landed"))
+					{
+						w.TestFlock(v.GetWorldPos3D(), out _, out patch, true);
+						yield return Film(id + "-landing0", () => patch, orbit(30, 6, 0), 20f, true);
+						Note("    " + w.TestFlock(v.GetWorldPos3D(), out _, out patch));
+					}
+					yield return Film(id + "-ground", () => patch, orbit(9, 1.5, 3), 8f);
+					yield return Film(id + "-ground-close", () => patch, orbit(4, 2.5, 4), 6f);   // eye 2.5 m: over the dry grass
+					Note("    on the ground: " + w.TestFlock(v.GetWorldPos3D(), out _, out patch));
+					Vector3d upP = (patch - kerbin.position).normalized, sunP = Vector3d.Exclude(upP, Planetarium.fetch.Sun.position - patch).normalized;
+					Vector3d near0 = patch + sunP * 25;
+					Hold(kerbin, kerbin.GetLatitude(near0), kerbin.GetLongitude(near0), false);   // the craft 25 m from the patch's centre
+					yield return Film(id + "-takeoff", () => patch, orbit(28, 3, 0), 8f, true);
+					Note("    the craft 25 m off: " + w.TestFlock(v.GetWorldPos3D(), out _, out patch));
+					yield return Film(id + "-flying", flock, orbit(40, 6, 4), 15f);
+					Note("    flying: " + w.TestFlock(v.GetWorldPos3D(), out _, out patch));
+					Vector3d away = patch + sunP * 150;
+					Hold(kerbin, kerbin.GetLatitude(away), kerbin.GetLongitude(away), false);
+					yield return new WaitForSecondsRealtime(3f);
+					w.TestFlock(v.GetWorldPos3D(), out _, out patch, true);
+					Note("    sent down: " + w.TestFlock(v.GetWorldPos3D(), out _, out patch));
+					yield return Film(id + "-landing", () => patch, orbit(30, 5, 0), 20f, true);
+					Note("    after landing: " + w.TestFlock(v.GetWorldPos3D(), out _, out patch));
+					yield return Film(id + "-landed", () => patch, orbit(7, 1.2, 3), 6f);
+					break;
+				}
+				case "film_perch":
+				{
+					// the GPU flock sent down into the wood round it (a few birds to a tree), then the craft flies over the trees at 20 m and
+					// 60 m/s: every tree empties, and the birds from all of them join up into one flock
+					Func<Vector3d> flock = Smooth(() => { w.TestFlock(v.GetWorldPos3D(), out Vector3d c, out _); return c; });
+					string st = w.TestFlock(v.GetWorldPos3D(), out _, out Vector3d patch);
+					Note("    " + st);
+					if (st == "no GPU flock") break;
+					if (st.Contains(": Landed")) { Vector3d off = patch + sun * 150; Hold(kerbin, kerbin.GetLatitude(patch + sun * 20), kerbin.GetLongitude(patch + sun * 20), false); yield return new WaitForSecondsRealtime(6f); Hold(kerbin, kerbin.GetLatitude(off), kerbin.GetLongitude(off), false); yield return new WaitForSecondsRealtime(20f); }   // scared up first
+					w.TestFlock(v.GetWorldPos3D(), out _, out patch, true);
+					Note("    sent down: " + w.TestFlock(v.GetWorldPos3D(), out _, out patch));
+					Vector3d upP = (patch - kerbin.position).normalized;
+					yield return Film(id + "-landing", () => patch + upP * 8, orbit(80, 40, 0), 20f, true);   // the camera above the crowns (from 18 m up it was inside them)
+					Note("    after landing: " + w.TestFlock(v.GetWorldPos3D(), out _, out patch));
+					yield return Film(id + "-perched", () => w.TestPerchedBird(patch), orbit(6, 1, 6), 8f);
+					// the fly-by: from 400 m off across the wood's centre, filmed from the side
+					Vector3d across = Vector3d.Cross(upP, sun).normalized, from = patch - across * 400, to = patch + across * 400;
+					// the 800 m pass would cross KSP's 500 m floating-origin threshold: the shift put two frames of the film in the wrong place
+					float originSqr = FloatingOrigin.fetch.thresholdSqr;
+					FloatingOrigin.fetch.thresholdSqr = 2000f * 2000f;
+					StartCoroutine(FlyBy(kerbin, from, to, 800 / 60.0, 20));
+					foreach (float at in new[] { 4f, 6f, 8f, 10f, 13f }) StartCoroutine(NoteLater(at, () => "    " + at.ToString("F0", ci) + " s into the fly-by: " + w.TestFlock(v.GetWorldPos3D(), out _, out _)));
+					yield return Film(id + "-flyby", () => patch + upP * 10, orbit(100, 40, 0), 14f, true);
+					yield return Film(id + "-regroup", flock, orbit(70, -20, 4), 12f);   // from under the flock: it against the sky, the crowns below it
+					FloatingOrigin.fetch.thresholdSqr = originSqr;
+					Note("    after: " + w.TestFlock(v.GetWorldPos3D(), out _, out patch));
+					break;
+				}
+				case "film_dunewing": case "film_plumebeak": case "film_gyrewing": case "film_sailcrest": case "film_emberkite": case "film_duskvane":
+				{
+					// a big bird: on the ground (or as it is), then scared from the camera's side: take-off, and its flight followed
+					double back = Math.Max(near * 1.5, 6 * sp.Length);
+					shake = species;
+					yield return Film(id + "-ground", animal, orbit(back, eye, 3), 6f);
+					Note("    " + w.TestJitterReport());
+					Note("    " + w.TestTrace(species, one));
+					FaunaApi.Threaten(kerbin, one + sun * 30, 150, 30);
+					yield return Film(id + "-takeoff", animal, orbit(back * 1.5, eye, 2), 8f);
+					Note("    " + w.TestJitterReport());
+					Note("    " + w.TestTrace(species, one));
+					yield return Film(id + "-flight", animal, orbit(back * 2, 2, 6), 12f);
+					Note("    " + w.TestJitterReport()); shake = null;
+					Note("    " + w.TestTrace(species, one));
+					break;
+				}
+				case "film_strider": case "film_filin":
+					yield return Film(id + "-herd", animal, orbit(14, 3, 3), 7f);
+					yield return Film(id, animal, orbit(near, eye, 5), 8f);
+					yield return Film(id + "-still", animal, orbit(9, eye, 0), 6f, true);   // fixed camera: it walks past
+					break;
+				default:
+					if (id.StartsWith("film_night:", StringComparison.Ordinal))
+					{
+						// wide from 80 m (the far animals lie too, no glowing specks), then close (lain down, held, no head bob)
+						for (int k = 0; k <= 4; k++)   // bedding down: every 30 s for 2 min, then filmed
+						{
+							Note("    " + species + " at night, " + (k * 30) + " s: " + w.TestStates(species, centre));
+							if (k < 4) yield return new WaitForSecondsRealtime(30f);
+						}
+						yield return Film(id.Replace(':', '-') + "-wide", herd, orbit(80, 12, 2), 10f);
+						yield return Film(id.Replace(':', '-') + "-close", animal, orbit(near, eye, 3), 12f);
+						Note("    " + species + " at night, after the films: " + w.TestStates(species, one));
+						break;
+					}
+					if (id.StartsWith("film_walk:", StringComparison.Ordinal))
+					{
+						if (w.TestChaser(out Func<Vector3d> walker, AnimalState.Walk, species: species)) one = walker();
+						shake = species;
+						yield return Film(id.Replace(':', '-'), animal, orbit(near, Math.Max(eye, Math.Min(0.8 * near, 3)), 4), 10f);   // small ones from higher: down into the grass
+						Note("    " + species + " walking: " + w.TestJitterReport()); shake = null;
+						break;
+					}
+					yield return Film(id, animal, orbit(near, eye, 5), 8f); break;
+			}
+		}
+
+		// a roost of 4000 flitters (TestRoost) let down into the wood by KSC, the craft 350 m off (out of the landing patch's reach) on the sun's side: the swarm pouring
+		// into the crowns; the birds sitting, now and then one hopping to another tree; then the craft creeping in at 6 m/s: the few in its
+		// reach go first, the alarm runs through the wood and the whole roost rises; the swarm from under it, then from above with its shadow
+		IEnumerator RoostFilm(string id, FaunaWorld w, CelestialBody body, Vessel v)
+		{
+			Func<Vector3d> fixedAt(Vector3d p) { Vector3 l = body.transform.InverseTransformPoint(p); return () => body.transform.TransformPoint(l); }
+			Vector3d wood0 = v.GetWorldPos3D(), up = (wood0 - body.position).normalized;
+			Func<Vector3d> wood = fixedAt(wood0);
+			Vector3d sun = Vector3d.Exclude(up, Planetarium.fetch.Sun.position - wood0).normalized, across = Vector3d.Cross(up, sun).normalized;
+			float originSqr = FloatingOrigin.fetch.thresholdSqr;
+			FloatingOrigin.fetch.thresholdSqr = 2000f * 2000f;   // no origin shift while the craft moves (a shifted frame lands in the wrong place)
+			Func<Vector3d> craftAt = fixedAt(wood0 + sun * 350);
+			Hold(body, body.GetLatitude(craftAt()), body.GetLongitude(craftAt()), false);
+			yield return new WaitForSecondsRealtime(4f);   // Parallax's tree colliders round the craft's new spot
+			Note("  " + w.TestRoost("flitter", wood(), 4000));
+			yield return new WaitForSecondsRealtime(3f);
+			w.TestFlock(wood(), out _, out Vector3d patch0, true);
+			Note("    sent down: " + w.TestFlock(wood(), out _, out patch0));
+			Func<Vector3d> patch = fixedAt(patch0);
+			Func<Vector3d> flock = Smooth(() => { w.TestFlock(patch(), out Vector3d c, out _); return c; });
+			yield return Film(id + "-arrive", flock, t => sun * 120 + across * 40 + up * 10, 25f);   // from far off at about its height: the swarm against the sky, then down into the crowns
+			for (int k = 0; k < 40 && !w.TestFlock(patch(), out _, out _).Contains(": Landed"); k++) yield return new WaitForSeconds(1f);
+			Note("    settled: " + w.TestFlock(patch(), out _, out _, false, 600));   // kept down for the craft (its own time to go is 30-90 s)
+			// birds on a crown (a 0.4 m bird, olive on the bark: close up or it is a leaf): 6 m off, then 2.5 m off another
+			Func<Vector3d> sitter = fixedAt(w.TestPerchedBird(patch() + sun * 40 + up * 40));   // high on a crown at the wood's sunny edge: in view, not under the leaves
+			yield return Film(id + "-roost", sitter, t => sun * 5 + across * 2 + up * 2, 12f, true);
+			Func<Vector3d> close = fixedAt(w.TestPerchedBird(patch() - sun * 30 + up * 40));
+			yield return Film(id + "-roost-close", close, t => sun * 2.2 + across * 0.8 + up * 0.9, 10f, true);
+			Note("    after the roost shots: " + w.TestFlock(patch(), out _, out _));
+			// the craft in at 6 m/s, 2 m over the ground, from 350 m off to the patch's centre; the wood filmed from its side and above, all of it in view
+			StartCoroutine(FlyBy(body, craftAt(), patch(), (craftAt() - patch()).magnitude / 6.0, 2));
+			foreach (float at in new[] { 20f, 30f, 35f, 40f, 45f, 50f, 55f }) StartCoroutine(NoteLater(at, () => "    " + at.ToString("F0", ci) + " s into the approach: " + w.TestFlock(patch(), out _, out _)));
+			yield return Film(id + "-flush", () => patch() + up * 32, t => (sun * 0.5 + across * 0.87) * 170 + up * 6, 58f, true);   // at the treetops: crowns below, sky above, the birds rising into it
+			yield return Film(id + "-rise", flock, t => (Vector3d)(Quaternion.AngleAxis((float)(3 * t), (Vector3)up) * (Vector3)sun) * 150 - up * 10, 15f);
+			yield return Film(id + "-shadow", flock, t => sun * 80 + across * 25 + up * 45, 12f);   // from the sun's side, a little above: the swarm with its shadow on the ground beyond it
+			Note("    after: " + w.TestFlock(patch(), out _, out _));
+			FloatingOrigin.fetch.thresholdSqr = originSqr;
+		}
+
+		// the lone dark model at a flock's centre (KSP 2026-12-07): the centre of a 4000-bird roost in the air filmed from 60 m with
+		// the flock's shadow draws off in turn, and what is drawn within 40 m of it named
+		// the save's settings page (FaunaParams): off empties the scene, on brings the herds back; also after KSP swaps in a new
+		// parameter set (what closing the Difficulty Options in flight does)
+		// the field-science camera parts as KSP loaded them, each rendered alone (front, back, head panned 60 and tilted 25 degrees up)
+		// into parts.png, numbers into the summary; the Unkerbal Things parts check (EntityTracker.TestParts.cs), shortened
+		IEnumerator PartsShow()
+		{
+			const int T = 512;
+			string[] names = { "kfFieldCamera", "kfHDCamera" };
+			Vector3 stage = new Vector3(0f, 9000f, 0f);
+			var cam = new GameObject("KF parts camera").AddComponent<Camera>();
+			cam.enabled = false; cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = new Color(0.20f, 0.22f, 0.25f); cam.fieldOfView = 30f; cam.cullingMask = 1;
+			var key = new GameObject("KF parts light").AddComponent<Light>();
+			key.type = LightType.Directional; key.intensity = 1.1f; key.cullingMask = 1;
+			var rt = new RenderTexture(T, T, 24);
+			var sheet = new Texture2D(names.Length * T, 3 * T, TextureFormat.RGB24, false);
+			for (int p = 0; p < names.Length; p++)
+			{
+				AvailablePart ap = PartLoader.getPartInfoByName(names[p]);
+				Transform src = ap?.partPrefab?.transform.Find("model");
+				if (src == null) { Note("  " + names[p] + ": NOT LOADED"); continue; }
+				GameObject go = Instantiate(src.gameObject, stage, Quaternion.identity);
+				foreach (Transform t in go.GetComponentsInChildren<Transform>(true)) { t.gameObject.layer = 0; t.gameObject.SetActive(true); }
+				yield return null;
+				Renderer[] rs = go.GetComponentsInChildren<Renderer>(true);
+				Bounds b = rs[0].bounds;
+				foreach (Renderer r in rs) b.Encapsulate(r.bounds);
+				Note("  " + names[p] + ": " + ap.partPrefab.mass.ToString("F3", ci) + " t, srfAttach " + ap.partPrefab.attachRules.srfAttach + ", size " + (b.size * 100).ToString("F0") + " cm, lowest z " + (b.min.z - stage.z).ToString("F3", ci)
+					+ ", " + string.Join(", ", rs.Select(r => r.name + " " + (r.sharedMaterial?.shader?.name ?? "none") + " " + (r.sharedMaterial?.mainTexture?.name ?? "NO TEXTURE")).ToArray())
+					+ ", colliders " + go.GetComponentsInChildren<Collider>(true).Length);
+				Transform pan = go.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == "pan"), tilt = go.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == "tilt");
+				float dist = b.extents.magnitude / Mathf.Tan(15f * Mathf.Deg2Rad) * 1.15f;
+				Vector3[] dirs = { new Vector3(0.6f, 0.45f, 1f), new Vector3(-0.7f, 0.4f, -1f), new Vector3(0.6f, 0.45f, 1f) };
+				for (int view = 0; view < 3; view++)
+				{
+					if (view == 2 && pan != null && tilt != null)
+					{
+						// the head as the camera module will turn it: pan about the part's up (Unity y) at the pan pivot, tilt about the head's x
+						Quaternion q = Quaternion.AngleAxis(60f, Vector3.up);
+						pan.localRotation = q * pan.localRotation;
+						tilt.localPosition = pan.localPosition + q * (tilt.localPosition - pan.localPosition);
+						tilt.localRotation = q * Quaternion.AngleAxis(-25f, Vector3.right) * tilt.localRotation;
+						yield return null;
+					}
+					Vector3 d = dirs[view].normalized;
+					cam.transform.position = b.center + d * dist; cam.transform.LookAt(b.center, Vector3.up);
+					cam.nearClipPlane = dist * 0.02f; cam.farClipPlane = dist * 6f;
+					key.transform.rotation = Quaternion.LookRotation(cam.transform.forward + cam.transform.right * 0.5f - cam.transform.up * 0.6f);
+					cam.targetTexture = rt; cam.Render();
+					RenderTexture.active = rt;
+					sheet.ReadPixels(new Rect(0, 0, T, T), p * T, (2 - view) * T);
+					RenderTexture.active = null; cam.targetTexture = null;
+				}
+				Destroy(go);
+				yield return null;
+			}
+			File.WriteAllBytes(Path.Combine(outDir, "parts.png"), sheet.EncodeToPNG());
+			Destroy(cam.gameObject); Destroy(key.gameObject); rt.Release();
+		}
+
+		IEnumerator SettingsPage(FaunaWorld w, Vessel v)
+		{
+			var p = HighLogic.CurrentGame.Parameters.CustomParams<FaunaParams>();
+			int Herds() => w.TestHerds(v.GetWorldPos3D()).Count(l => l.Contains(" alive ("));   // its last lines are ground checks, not herds
+			int before = Herds();
+			p.enabled = false;
+			yield return new WaitForSecondsRealtime(2f);
+			int off = Herds();
+			var saved = new ConfigNode(); HighLogic.CurrentGame.Parameters.Save(saved);
+			var copy = new GameParameters(saved);
+			copy.CustomParams<FaunaParams>().enabled = true;
+			HighLogic.CurrentGame.Parameters = copy;
+			yield return new WaitForSecondsRealtime(3f);
+			Note("  settings page: " + before + " herds, switched off " + off + ", on again (new parameter set) " + Herds());
+		}
+
+		IEnumerator DiagStray(string id, FaunaWorld w, CelestialBody body, Vessel v)
+		{
+			Vector3d wood = v.GetWorldPos3D(), up = (wood - body.position).normalized;
+			Vector3d sun = Vector3d.Exclude(up, Planetarium.fetch.Sun.position - wood).normalized;
+			Hold(body, body.GetLatitude(wood + sun * 350), body.GetLongitude(wood + sun * 350), false);
+			yield return new WaitForSecondsRealtime(4f);
+			Note("  " + w.TestRoost("flitter", wood, 4000));
+			yield return new WaitForSecondsRealtime(8f);
+			Func<Vector3d> flock = Smooth(() => { w.TestFlock(wood, out Vector3d c, out _); return c; });
+			string[] names = { "both", "nosharp", "nosoft", "none" };
+			for (int k = 0; k < 4; k++)
+			{
+				FaunaWorld.TestShadows(k % 2 == 0, k < 2);
+				yield return Film(id + "-" + names[k], flock, t => sun * 60 - up * 5, 2f);
+				Note("    " + names[k] + ": " + w.TestStray(flock()));
+			}
+			FaunaWorld.TestShadows(true, true);
+		}
+
+		// a migration (FaunaWorld.Migration.cs) sent past the craft, its first flock 350 m off, its track 150 m to one side: filmed from
+		// the ground by the craft as the first flock passes, then from 120 m up as the second comes. Then the craft 4 km off (every
+		// flock a point again) and back (flocks again)
+		IEnumerator MigrationFilm(string id, FaunaWorld w, CelestialBody body, Vessel v)
+		{
+			Note("  " + w.TestMigrate("flitter", v.GetWorldPos3D(), 350, 150));
+			yield return new WaitForSecondsRealtime(3f);
+			Note("    " + w.TestSwarm(v.GetWorldPos3D(), false));
+			yield return Time2(id, "swarm");
+			Note("    " + w.TestSwarm(v.GetWorldPos3D(), true));
+			Vector3d craft = v.GetWorldPos3D(), up = (craft - body.position).normalized, aim = craft;
+			Func<Vector3d> fixedAt(Vector3d p) { Vector3 l = body.transform.InverseTransformPoint(p); return () => body.transform.TransformPoint(l); }
+			Func<Vector3d> eye = fixedAt(craft + up * 2), high = fixedAt(craft + up * 120);
+			Func<Vector3d> first = Smooth(() => w.TestSwarmFlock(0, v.GetWorldPos3D())), second = Smooth(() => w.TestSwarmFlock(1, v.GetWorldPos3D()));
+			yield return Film(id + "-pass", () => aim = first(), t => eye() - aim, 40f);
+			Note("    " + w.TestSwarm(v.GetWorldPos3D(), true));
+			yield return Film(id + "-high", () => aim = second(), t => high() - aim, 30f);
+			Note("    " + w.TestSwarm(v.GetWorldPos3D(), true));
+			double lat = body.GetLatitude(craft), lon = body.GetLongitude(craft);
+			Vector3d away = craft + Vector3d.Exclude(up, Vector3d.right).normalized * 4000;
+			Hold(body, body.GetLatitude(away), body.GetLongitude(away), false);
+			yield return new WaitForSecondsRealtime(8f);
+			Note("    the craft 4 km off: " + w.TestSwarm(v.GetWorldPos3D(), false));
+			Hold(body, lat, lon, false);
+			yield return new WaitForSecondsRealtime(8f);
+			Note("    back: " + w.TestSwarm(v.GetWorldPos3D(), false));
+		}
+
+		// a target followed smoothly (about a quarter second behind): the school's centre only changes when the school steps (25 Hz)
+		static Func<Vector3d> Smooth(Func<Vector3d> f)
+		{
+			CelestialBody body = FlightGlobals.currentMainBody;
+			Vector3 cur = body.transform.InverseTransformPoint(f());
+			return () => { cur = Vector3.Lerp(cur, body.transform.InverseTransformPoint(f()), 0.12f); return body.transform.TransformPoint(cur); };
+		}
+
+		string shake;   // a species: Film logs its nearest near model's shake every frame (TestJitter)
+
+		// frames at a fixed 30 fps game step (Time.captureFramerate: the world advances 1/30 s per frame however long saving takes),
+		// 1280 px wide JPEGs into outDir/film/<name>/, the UI hidden, the camera placed by hand each frame.
+		// still: the camera stays where it starts (held in the planet's frame), looking at where the target was: nothing the camera
+		// does can show up as jitter of the animals
+		IEnumerator Film(string name, Func<Vector3d> at, Func<double, Vector3d> camOffset, float seconds, bool still = false)
+		{
+			CelestialBody body = FlightGlobals.currentMainBody;
+			Vector3 lookLocal = body.transform.InverseTransformPoint(at()), camLocal = body.transform.InverseTransformPoint(at() + camOffset(0));
+			if (still)
+			{
+				at = () => body.transform.TransformPoint(lookLocal);
+				camOffset = t => body.transform.TransformPoint(camLocal) - body.transform.TransformPoint(lookLocal);
+			}
+			string dir = Path.Combine(Path.Combine(outDir, "film"), name);
+			Directory.CreateDirectory(dir);
+			FlightCamera.fetch.DeactivateUpdate();
+			// KSP hangs the camera under the active vessel: a moving craft (the fly-by) would drag it between Aim and the render
+			Transform camParent = FlightCamera.fetch.transform.parent;
+			FlightCamera.fetch.transform.parent = null;
+			float fov = FlightCamera.fetch.FieldOfView;
+			FlightCamera.fetch.SetFoV(35f);   // a longer lens than KSP's 60 degrees: the animal fills more of the frame
+			GameEvents.onHideUI.Fire();
+			for (int i = 0; i < 30; i++) { Aim(at(), camOffset(0)); yield return null; }   // settle: streaming, the UI gone
+			int h = 1280 * Screen.height / Screen.width / 2 * 2;
+			var rt = new RenderTexture(1280, h, 0);
+			var small = new Texture2D(1280, h, TextureFormat.RGB24, false);
+			Time.captureFramerate = 30;
+			int frames = (int)(seconds * 30);
+			for (int k = 0; k < frames; k++)
+			{
+				Aim(at(), camOffset(k / 30.0));
+				yield return new WaitForEndOfFrame();
+				if (shake != null) FaunaWorld.Instance?.TestJitter(shake, at());
+				Grab(dir, k, rt, small);
+			}
+			Time.captureFramerate = 0;
+			FlightCamera.fetch.SetFoV(fov);
+			rt.Release(); Destroy(small);
+			GameEvents.onShowUI.Fire();
+			FlightCamera.fetch.transform.parent = camParent;
+			FlightCamera.fetch.ActivateUpdate();
+			Note("  film " + name + ": " + frames + " frames");
+		}
+
+		// the screen as drawn (IMGUI included) scaled to 1280 px, as dir/<k>.jpg; call after WaitForEndOfFrame
+		void Grab(string dir, int k, RenderTexture rt, Texture2D small)
+		{
+			Texture2D full = ScreenCapture.CaptureScreenshotAsTexture();
+			RenderTexture prev = RenderTexture.active;   // before the Blit: it makes rt the active target
+			Graphics.Blit(full, rt);
+			RenderTexture.active = rt;
+			small.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
+			RenderTexture.active = prev;
+			Destroy(full);
+			File.WriteAllBytes(Path.Combine(dir, k.ToString("0000") + ".jpg"), small.EncodeToJPG(92));
+		}
+
+		// the Kerbal 1 pod alone with both wildlife cameras radially on its sides: the field camera at +X, the HD camera at -X,
+		// each looking out (part +Z) with the pod's up as its up. Written to outDir/photo.craft
+		string PhotoCraft(string stock)
+		{
+			ConfigNode src = ConfigNode.Load(stock), ship = new ConfigNode();
+			foreach (ConfigNode.Value val in src.values) ship.AddValue(val.name, val.value);
+			ConfigNode pod = src.GetNodes("PART")[0].CreateCopy();
+			pod.RemoveValues("link"); pod.RemoveValues("attN");
+			string podId = pod.GetValue("part");
+			ship.AddNode(pod);
+			foreach (int side in new[] { 1, -1 })
+			{
+				string name = side > 0 ? "kfFieldCamera_1" : "kfHDCamera_2";
+				pod.AddValue("link", name);
+				var p = new ConfigNode("PART");
+				p.AddValue("part", name);
+				p.AddValue("partName", "Part");
+				p.AddValue("pos", (side * 0.55f).ToString(ci) + ",14.85,0");
+				p.AddValue("attPos", "0,0,0"); p.AddValue("attPos0", (side * 0.55f).ToString(ci) + ",-0.15,0");
+				string rot = "0," + (side * 0.7071068f).ToString(ci) + ",0,0.7071068";   // +Z out along +X or -X
+				p.AddValue("rot", rot); p.AddValue("attRot", "0,0,0,1"); p.AddValue("attRot0", rot);
+				p.AddValue("mir", "1,1,1"); p.AddValue("symMethod", "Radial");
+				foreach (string k in new[] { "istg", "sidx", "sqor", "sepI" }) p.AddValue(k, "-1");
+				p.AddValue("dstg", "0"); p.AddValue("resPri", "0");
+				p.AddValue("attm", "1"); p.AddValue("srfN", "srfAttach," + podId);
+				ship.AddNode(p);
+			}
+			string path = Path.Combine(outDir, "photo.craft");
+			ship.Save(path);
+			return path;
+		}
+
+		// at least `min` s for the terrain to build, then until the herds near the craft stop appearing (3 s unchanged, 40 s at most)
+		IEnumerator Settle(FaunaWorld w, float min)
+		{
+			yield return new WaitForSecondsRealtime(min);
+			int last = -1; float since = 0f, end = Time.realtimeSinceStartup + 40f;
+			while (since < 3f && Time.realtimeSinceStartup < end)
+			{
+				int n = w.TestHerds(FlightGlobals.ActiveVessel.GetWorldPos3D()).Count;
+				if (n != last) { last = n; since = 0f; }
+				yield return new WaitForSecondsRealtime(0.5f);
+				since += 0.5f;
+			}
+		}
+
+		bool Find(FaunaWorld w, CelestialBody b, SpeciesDef sp, double lonCentre, out double lat, out double lon, double minLat = 0, Func<double, double, bool> also = null)
+		{
+			// nearest to the wanted longitude first, low latitudes first
+			for (double dlon = 0; dlon <= 180; dlon += 0.5)   // far off the wanted hour only if nothing nearer
+				foreach (double sgn in new[] { 1.0, -1.0 })
+					for (double la = minLat; la <= 80; la += 0.5)   // up to the tundra and ice
+						foreach (double ls in new[] { 1.0, -1.0 })
+						{
+							lat = la * ls; lon = lonCentre + dlon * sgn;
+							if (w.TestDensity(sp, b, lat, lon) > 0 && w.TestDensity(sp, b, lat + 0.02, lon) > 0 && w.TestDensity(sp, b, lat, lon + 0.02) > 0 && (also == null || also(lat, lon))) return true;
+						}
+			lat = lon = 0;
+			return false;
+		}
+
+		void Hold(CelestialBody b, double lat, double lon, bool water, double above = 1.5)
+		{
+			holdLat = lat; holdLon = lon; holdSplashed = water;
+			holdAlt = water ? 0 : b.TerrainAltitude(lat, lon, true) + above;
+			holding = true;
+		}
+
+		// the craft moved along a straight line from `from` to `to` (world, now) at a height over the ground, in `seconds` (game time)
+		IEnumerator FlyBy(CelestialBody b, Vector3d from, Vector3d to, double seconds, double height)
+		{
+			double la0 = b.GetLatitude(from), lo0 = b.GetLongitude(from), la1 = b.GetLatitude(to), lo1 = b.GetLongitude(to);
+			for (float t = 0; t <= seconds; t += Time.deltaTime) { double u = t / seconds; Hold(b, la0 + (la1 - la0) * u, lo0 + (lo1 - lo0) * u, false, height); yield return null; }
+		}
+		IEnumerator NoteLater(float seconds, Func<string> line) { yield return new WaitForSeconds(seconds); Note(line()); }   // game time: films step it
+
+		void Update() => KeepHold();
+		void FixedUpdate() => KeepHold();
+
+		// on rails as landed (or splashed): exactly at lat/lon/alt, cannot fall over (same as Unkerbal Things' test driver)
+		void KeepHold()
+		{
+			if (!holding || !FlightGlobals.ready || FlightGlobals.ActiveVessel == null) return;
+			Vessel v = FlightGlobals.ActiveVessel;
+			OrbitPhysicsManager.HoldVesselUnpack(10);
+			if (!v.packed) v.GoOnRails();
+			v.Landed = !holdSplashed; v.Splashed = holdSplashed;
+			v.situation = holdSplashed ? Vessel.Situations.SPLASHED : Vessel.Situations.LANDED;
+			v.heightFromTerrain = 1.5f;
+			v.latitude = holdLat; v.longitude = holdLon; v.altitude = holdAlt;
+			if (holdUpright)   // stood up to the local vertical, its heading kept (else it keeps the launch pad's tilt to the planet wherever it is held)
+			{
+				CelestialBody b = v.mainBody;
+				Vector3 up = (b.GetWorldSurfacePosition(holdLat, holdLon, holdAlt) - b.position).normalized;
+				v.srfRelRotation = Quaternion.Inverse(b.bodyTransform.rotation) * Quaternion.FromToRotation(v.transform.up, up) * v.transform.rotation;
+			}
+		}
+
+		IEnumerator Time2(string id, string tag)
+		{
+			yield return new WaitForSecondsRealtime(2f);
+			long t0 = FaunaWorld.UpdateClock.ElapsedTicks;
+			long[] c0 = FaunaWorld.Clock.Select(c => c.ElapsedTicks).ToArray();
+			var dts = new List<float>();
+			for (int i = 0; i < 300; i++) { yield return null; dts.Add(Time.unscaledDeltaTime * 1000f); }
+			Func<long, double> ms = t => t * 1000.0 / System.Diagnostics.Stopwatch.Frequency / 300;
+			double logic = ms(FaunaWorld.UpdateClock.ElapsedTicks - t0);
+			string parts = string.Join(", ", new[] { "cells", "logic", "ground", "draw+ik" }.Select((n, k) => n + " " + ms(FaunaWorld.Clock[k].ElapsedTicks - c0[k]).ToString("F3", ci)).ToArray());
+			dts.Sort();
+			Note("  frame time fauna " + tag + ": mean " + dts.Average().ToString("F2", ci) + " ms, median " + dts[150].ToString("F2", ci) + " ms, p95 " + dts[284].ToString("F2", ci) + " ms; FaunaWorld.Update " + logic.ToString("F3", ci) + " ms/frame (" + parts + ")");
+		}
+
+		// the flight camera paused and placed by hand each frame: at the target + camOffset (kept a metre above the drawn ground),
+		// looking at the target. KSP's own camera smooths and clamps towards its target, which left animals at the edge of frame.
+		void Aim(Vector3d at, Vector3d camOffset)
+		{
+			CelestialBody b = FlightGlobals.GetHomeBody();
+			Vector3d cam = at + camOffset;
+			double la = b.GetLatitude(cam), lo = b.GetLongitude(cam);
+			if (DrawnGround.Sample(b, la, lo, out double g, out _) && b.GetAltitude(cam) < g + 1.0) cam = b.GetWorldSurfacePosition(la, lo, g + 1.0);
+			Transform t = FlightCamera.fetch.transform;
+			t.position = (Vector3)cam;
+			t.rotation = Quaternion.LookRotation((Vector3)(at - cam), (Vector3)(cam - b.position).normalized);
+		}
+
+		IEnumerator Shot(string name, Vector3d at, Vector3d camOffset) => Shot(name, () => at, camOffset);
+
+		IEnumerator Shot(string name, Func<Vector3d> at, Vector3d camOffset)
+		{
+			FlightCamera.fetch.DeactivateUpdate();
+			GameEvents.onHideUI.Fire();
+			for (int i = 0; i < 60; i++) { Aim(at(), camOffset); yield return null; }
+			ScreenCapture.CaptureScreenshot(Path.Combine(outDir, name.Replace(":", "_") + ".png"));   // "inspect:x" would be an NTFS stream, not a file
+			for (int i = 0; i < 20; i++) { Aim(at(), camOffset); yield return null; }
+			GameEvents.onShowUI.Fire();
+			FlightCamera.fetch.ActivateUpdate();
+		}
+
+		// frames a short time apart from a camera following the animal: how the feet move (planting, IK) shows only in motion
+		IEnumerator Burst(string name, Func<Vector3d> at, Vector3d camOffset, int frames, float every)
+		{
+			FlightCamera.fetch.DeactivateUpdate();
+			GameEvents.onHideUI.Fire();
+			float next = 0f; int k = 0;
+			for (int i = 0; i < 4000 && k < frames; i++)
+			{
+				Aim(at(), camOffset);
+				if (i > 30 && Time.time >= next) { ScreenCapture.CaptureScreenshot(Path.Combine(outDir, name.Replace(":", "_") + "-" + (k++).ToString("00") + ".png")); next = Time.time + every; }
+				yield return null;
+			}
+			for (int i = 0; i < 20; i++) { Aim(at(), camOffset); yield return null; }
+			GameEvents.onShowUI.Fire();
+			FlightCamera.fetch.ActivateUpdate();
+		}
+	}
+
+	public sealed partial class FaunaWorld
+	{
+		internal static bool TestOn
+		{
+			set
+			{
+				faunaOn = value;
+				if (!value && Instance != null) foreach (LiveHerd h in Instance.herds) Instance.ReleaseNear(h);
+			}
+		}
+
+		internal static void TestShadows(bool sharp, bool soft) { birdShadows = sharp; swarmShadows = soft; }   // Tick hands them to BirdFlock
+		internal static double TestDensityScale { set { densityScale = value; Instance?.empty.Clear(); } }   // cells found empty are tried again
+
+		internal string TestCatalogue() => catalogue.Species.Count + " species: " + string.Join(", ", catalogue.Species.Select(s => s.Name + (visuals[s].prefab != null ? "" : " (placeholder)")).ToArray());
+
+		internal bool TestHasModel(string name) => visuals[TestSpecies(name)].prefab != null;
+
+		internal Vector3d TestNearestAnimal(string species, Vector3d to)
+		{
+			Vector3d best = to; double bd = double.MaxValue;
+			foreach (LiveHerd h in herds)
+				if (h.sp.Name == species)
+					for (int i = 0; i < h.herd.A.Length; i++)
+						if (h.herd.A[i].Alive) { Vector3d p = AnimalWorld(h, i); double dd = (p - to).sqrMagnitude; if (dd < bd) { bd = dd; best = p; } }
+			return best;
+		}
+
+		// the GPU school nearest `from`: its centre (world), and a line of numbers: fish alive, depth band, spread, what the last frame
+		// drew (full / simple fish), and how many fish are within 8 m of `probe`
+		internal string TestSchool(Vector3d from, Vector3d probe, out Vector3d centre)
+		{
+			LiveHerd best = null; double bd = double.MaxValue;
+			foreach (LiveHerd h in herds)
+				if (h.school != null) { double d = (SchoolFrame(h).MultiplyPoint3x4(h.school.Centre) - (Vector3)from).magnitude; if (d < bd) { bd = d; best = h; } }
+			centre = from;
+			if (best == null) return "no GPU school";
+			Matrix4x4 m = SchoolFrame(best);
+			centre = (Vector3d)m.MultiplyPoint3x4(best.school.Centre);
+			Vector3 pl = m.inverse.MultiplyPoint3x4((Vector3)probe), c = best.school.Centre;
+			int alive = 0, nearProbe = 0; float zMin = float.MaxValue, zMax = float.MinValue, spread = 0;
+			foreach (Vector4 q in best.school.ReadNow())
+			{
+				if (q.w < 0.5f) continue;
+				alive++; zMin = Mathf.Min(zMin, q.z); zMax = Mathf.Max(zMax, q.z); spread += ((Vector3)q - c).magnitude;
+				if (((Vector3)q - pl).magnitude < 8f) nearProbe++;
+			}
+			best.school.DrawnNow(out int full, out int simple);
+			Camera cam = FlightCamera.fetch != null ? FlightCamera.fetch.mainCamera : null;
+			CelestialBody b = best.body;
+			string view = cam == null ? "no camera" : "camera " + (cam.transform.position - (Vector3)centre).magnitude.ToString("F0", CultureInfo.InvariantCulture) + " m from the centre at altitude " + b.GetAltitude(cam.transform.position).ToString("F1", CultureInfo.InvariantCulture) + " m (FlightCamera.cameraAlt " + FlightCamera.fetch.cameraAlt.ToString("F1", CultureInfo.InvariantCulture) + "), draw limit (fog) " + FogFar().ToString("F1", CultureInfo.InvariantCulture) + " m; ocean fog: albedo scalar " + b.oceanAlbedoDistanceScalar.ToString("G4", CultureInfo.InvariantCulture) + ", max albedo " + b.oceanMaxAlbedoFog.ToString("F2", CultureInfo.InvariantCulture) + ", alpha scalar " + b.oceanAlphaDistanceScalar.ToString("G4", CultureInfo.InvariantCulture) + ", min alpha distance " + b.oceanMinAlphaFogDistance.ToString("F0", CultureInfo.InvariantCulture);
+			return best.sp.Name + " school: " + alive + " of " + best.school.Count + " fish, " + best.school.Body.ToString("F2", CultureInfo.InvariantCulture) + " m long, depth " + (-zMax).ToString("F1", CultureInfo.InvariantCulture) + ".." + (-zMin).ToString("F1", CultureInfo.InvariantCulture) + " m, mean distance to its centre " + (spread / Math.Max(alive, 1)).ToString("F1", CultureInfo.InvariantCulture) + " m, centre " + bd.ToString("F0", CultureInfo.InvariantCulture) + " m away; last frame drew " + full + " full + " + simple + " simple fish; readbacks " + best.school.Readbacks + " done, " + best.school.ReadbackErrors + " errors, " + best.school.ReadbacksLost + " lost, newest " + (best.school.LastTime > 0 ? (Time.time - best.school.LastTime).ToString("F1", CultureInfo.InvariantCulture) + " s old" : "none") + "; " + nearProbe + " fish within 8 m of the probe; " + view;
+		}
+
+		// the GPU flock nearest `from`: its centre and its landing patch (world), and a line: mode, birds up and down, what the last frame
+		// drew (model + far bird), and how far the birds on the ground stand off the drawn ground right under each. sendToLand: a flock
+		// in the air is told to land now (its patch then picked). stay: a landed one stays down that many seconds unless scared.
+		internal string TestFlock(Vector3d from, out Vector3d centre, out Vector3d patch, bool sendToLand = false, float stay = 0)
+		{
+			LiveHerd best = null; double bd = double.MaxValue;
+			foreach (LiveHerd h in Flocks())
+				{ double d = (SchoolFrame(h).MultiplyPoint3x4(h.flock.Centre) - (Vector3)from).magnitude; if (d < bd) { bd = d; best = h; } }
+			centre = patch = from;
+			if (best == null) return "no GPU flock";
+			BirdFlock f = best.flock;
+			if (sendToLand && f.Now == BirdFlock.Mode.Flying) { f.ModeLeft = 0; f.Advance(0, new Vector4[0], 0); }
+			if (stay > 0 && f.Now == BirdFlock.Mode.Landed) f.ModeLeft = stay;   // a landed flock kept down that long (unless scared)
+			Matrix4x4 m = SchoolFrame(best);
+			centre = (Vector3d)m.MultiplyPoint3x4(f.Centre);
+			patch = (Vector3d)m.MultiplyPoint3x4(new Vector3(f.LandAt.x, f.LandAt.y, f.GroundHeight(f.LandAt.x, f.LandAt.y)));
+			int air = 0, down = 0, branch = 0;
+			var gaps = new List<double>(); var flying = new List<Vector3>(); var heights = new List<float>();
+			foreach (Vector4 q in f.ReadNow())
+			{
+				if (q.w < 0.5f) continue;
+				if (q.w < 1.5f) { air++; flying.Add(q); heights.Add(q.z - f.GroundHeight(q.x, q.y)); continue; }
+				down++;
+				Vector3d wp = (Vector3d)m.MultiplyPoint3x4((Vector3)q);
+				if (!DrawnGround.Sample(best.body, best.body.GetLatitude(wp), best.body.GetLongitude(wp), out double g, out _)) continue;
+				if (best.body.GetAltitude(wp) - g > 1) branch++;   // on a branch
+				else gaps.Add(best.body.GetAltitude(wp) - g);
+			}
+			gaps.Sort(); heights.Sort();
+			CultureInfo ci = CultureInfo.InvariantCulture;
+			string over = "; treetops " + f.Canopy.ToString("F0", ci) + " m" + (heights.Count > 0 ? ", flying birds over the ground " + heights[heights.Count / 20].ToString("F0", ci) + " / " + heights[heights.Count / 2].ToString("F0", ci) + " / " + heights[heights.Count * 19 / 20].ToString("F0", ci) + " m (5 % / median / 95 %)" : "");
+			return best.sp.Name + " flock: " + f.Now + " (" + f.ModeLeft.ToString("F0", ci) + " s left), " + air + " flying, " + down + " down (" + branch + " on branches, " + f.Perched + " given one) of " + f.Count + ", centre " + bd.ToString("F0", ci) + " m away; last frame drew " + string.Join(" + ", f.DrawnNow().Select(x => x.ToString(ci)).ToArray()) + " (model + far)" +
+				Spread(flying) + over + (gaps.Count > 0 ? "; feet off the drawn ground " + gaps[0].ToString("F2", ci) + " / " + gaps[gaps.Count / 2].ToString("F2", ci) + " / " + gaps[gaps.Count - 1].ToString("F2", ci) + " m (min / median / max)" : "");
+		}
+
+		// what is drawn near `at` (world): renderers and projectors within 40 m, and the nearest flock's birds near its centre and
+		// any marked on the ground (w > 1.5) but over a metre up
+		internal string TestStray(Vector3d at)
+		{
+			var parts = new List<string>();
+			foreach (Renderer r in FindObjectsOfType<Renderer>())
+				if (r.enabled && r.bounds.SqrDistance((Vector3)at) < 1600) parts.Add(r.name + " (" + r.GetType().Name + ", layer " + r.gameObject.layer + ", " + Math.Sqrt(r.bounds.SqrDistance((Vector3)at)).ToString("F0", CultureInfo.InvariantCulture) + " m, origin " + (r.transform.position - FlightCamera.fetch.mainCamera.transform.position).magnitude.ToString("F1", CultureInfo.InvariantCulture) + " m from the camera)");
+			foreach (Projector p in FindObjectsOfType<Projector>()) if (p.enabled) parts.Add("projector " + p.name + " " + ((Vector3d)p.transform.position - at).magnitude.ToString("F0", CultureInfo.InvariantCulture) + " m");
+			LiveHerd best = Flocks().OrderBy(h => (SchoolFrame(h).MultiplyPoint3x4(h.flock.Centre) - (Vector3)at).magnitude).FirstOrDefault();
+			if (best != null)
+			{
+				BirdFlock f = best.flock; int nearC = 0, high = 0;
+				foreach (Vector4 q in f.ReadNow())
+				{
+					if (q.w < 0.5f) continue;
+					if (((Vector3)q - f.Centre).magnitude < 3) nearC++;
+					if (q.w > 1.5f && q.z - f.GroundHeight(q.x, q.y) > 1 && f.Perched == 0) high++;
+				}
+				parts.Add(nearC + " birds within 3 m of the centre, " + high + " marked down but up in the air (no perches), bird 0 " + ((Vector3)f.ReadNow()[0] - f.Centre).magnitude.ToString("F0", CultureInfo.InvariantCulture) + " m off it");
+			}
+			return string.Join("; ", parts.ToArray());
+		}
+
+		// the herds' GPU flocks and a test roost's (TestRoost)
+
+		// tests: a roost of `birds` of `species` in the air over `at` (any swarm gone first), a home flock there: told to land it looks
+		// for trees round it, hops between them, is flushed, flies, lands again. Kept as a swarm of one flock that goes nowhere.
+		// shortcut: the camera must stay within Migration.DropAt of it (past that the swarm code steps it as a migrant and fails), test only
+		internal string TestRoost(string species, Vector3d at, int birds)
+		{
+			SpeciesDef s = TestSpecies(species);
+			CelestialBody b = FlightGlobals.currentMainBody;
+			ForgetSwarms();
+			var g = new Migrant { lat = b.GetLatitude(at), lon = b.GetLongitude(at) };
+			g.frame = new LiveHerd { sp = s, body = b, lat0 = g.lat, lon0 = g.lon, key = s.Name + " roost" };
+			g.frame.flock = g.flock = NewFlock(g.frame, 7, birds);
+			if (g.flock == null) return "no GPU flock";
+			swarms.Add(new Swarm { sp = s, body = b, flocks = new[] { g } });
+			return s.Name + " roost of " + birds + " in the air over " + g.lat.ToString("F3", CultureInfo.InvariantCulture) + ", " + g.lon.ToString("F3", CultureInfo.InvariantCulture);
+		}
+
+		// tests: a swarm of `species` sent past `at` now (any swarm there is gone first), its first flock `ahead` m off, the track `side` m beside it
+		internal string TestMigrate(string species, Vector3d at, double ahead, double side)
+		{
+			SpeciesDef s = TestSpecies(species);
+			CelestialBody b = FlightGlobals.currentMainBody;
+			ForgetSwarms();
+			Spawn(s, b, b.GetLatitude(at), b.GetLongitude(at), ahead, side);
+			return swarms.Count > 0 ? "swarm sent" : "no swarm (" + species + (Migrations(s) == null ? " has no migrationFlock" : " is at the equator here") + ")";
+		}
+
+		// where the swarm's flock k is (world): its birds' centre as a GPU flock, else the point
+		internal Vector3d TestSwarmFlock(int k, Vector3d from)
+		{
+			if (swarms.Count == 0 || k >= swarms[0].flocks.Length) return from;
+			Swarm w = swarms[0]; Migrant g = w.flocks[k];
+			return g.flock != null ? (Vector3d)SchoolFrame(g.frame).MultiplyPoint3x4(g.flock.Centre) : w.body.GetWorldSurfacePosition(g.lat, g.lon, w.body.GetAltitude(from));
+		}
+
+		// the swarm: each flock a point or a GPU flock, how far from `from`; detail: a GPU flock's birds (height over the ground, spread)
+		internal string TestSwarm(Vector3d from, bool detail)
+		{
+			if (swarms.Count == 0) return "no swarm";
+			Swarm w = swarms[0];
+			CultureInfo ci = CultureInfo.InvariantCulture;
+			var parts = new List<string>();
+			for (int k = 0; k < w.flocks.Length; k++)
+			{
+				BirdFlock f = w.flocks[k].flock;
+				string d = (TestSwarmFlock(k, from) - from).magnitude.ToString("F0", ci) + " m off";
+				if (f == null) { parts.Add("flock " + k + ": point " + d); continue; }
+				string line = "flock " + k + ": GPU " + d + ", " + f.Now + ", drew " + string.Join(" + ", f.DrawnNow().Select(x => x.ToString(ci)).ToArray()) + " (model + far), depth " + f.Depth.ToString("F0", ci) + " m, treetops " + f.Canopy.ToString("F0", ci) + " m";
+				if (detail)
+				{
+					var flying = new List<Vector3>(); var heights = new List<float>();
+					foreach (Vector4 q in f.ReadNow()) if (q.w >= 0.5f && q.w < 1.5f) { flying.Add(q); heights.Add(q.z - f.GroundHeight(q.x, q.y)); }
+					heights.Sort();
+					if (heights.Count > 0) line += ", " + flying.Count + " flying, over the ground " + heights[heights.Count / 20].ToString("F0", ci) + " / " + heights[heights.Count / 2].ToString("F0", ci) + " / " + heights[heights.Count * 19 / 20].ToString("F0", ci) + " m (5 % / median / 95 %)" + Spread(flying);
+				}
+				parts.Add(line);
+			}
+			return w.sp.Name + " swarm, bearing " + (w.bearing * 180 / Math.PI).ToString("F0", ci) + " deg: " + string.Join("; ", parts.ToArray());
+		}
+
+		// how the flying birds hang together: median and 90th percentile distance from their centre, and how many groups (birds within
+		// 10 m of each other, chained)
+		static string Spread(List<Vector3> p)
+		{
+			if (p.Count < 2) return "";
+			Vector3 c = Vector3.zero; foreach (Vector3 q in p) c += q / p.Count;
+			var d = p.Select(q => (q - c).magnitude).OrderBy(x => x).ToList();
+			var group = new int[p.Count]; for (int i = 0; i < p.Count; i++) group[i] = -1;
+			int groups = 0;
+			for (int i = 0; i < p.Count; i++)
+			{
+				if (group[i] >= 0) continue;
+				var todo = new Stack<int>(); todo.Push(i); group[i] = groups;
+				while (todo.Count > 0) { int a = todo.Pop(); for (int j = 0; j < p.Count; j++) if (group[j] < 0 && (p[j] - p[a]).magnitude < 10) { group[j] = groups; todo.Push(j); } }
+				groups++;
+			}
+			CultureInfo ci = CultureInfo.InvariantCulture;
+			return "; flying birds from their centre " + d[d.Count / 2].ToString("F0", ci) + " / " + d[d.Count * 9 / 10].ToString("F0", ci) + " m (median / 90 %), " + groups + " groups";
+		}
+
+		// the bird sitting on a branch (down, over a metre above the ground) nearest `near` (world); none: near itself
+		internal Vector3d TestPerchedBird(Vector3d near)
+		{
+			Vector3d best = near; double bd = double.MaxValue;
+			foreach (LiveHerd h in Flocks())
+			{
+				Matrix4x4 m = SchoolFrame(h);
+				foreach (Vector4 q in h.flock.ReadNow())
+				{
+					if (q.w < 1.5f || q.z - h.flock.GroundHeight(q.x, q.y) < 1) continue;
+					Vector3d wp = (Vector3d)m.MultiplyPoint3x4((Vector3)q);
+					if ((wp - near).magnitude < bd) { bd = (wp - near).magnitude; best = wp; }
+				}
+			}
+			return best;
+		}
+
+		// one line about the near model of `species` closest to `to`: state, speed, turn rate, every playing clip (weight, time, speed),
+		// where the model is and what it plays
+		internal string TestTrace(string species, Vector3d to)
+		{
+			LiveHerd bh = null; int bi = -1; double bd = double.MaxValue;
+			foreach (LiveHerd h in herds)
+				if (h.sp.Name == species)
+					for (int i = 0; i < h.near.Length; i++)
+						if (h.near[i] != null) { double d = (h.near[i].go.transform.position - (Vector3)to).magnitude; if (d < bd) { bd = d; bh = h; bi = i; } }
+			if (bh == null) return "no near " + species;
+			Animal a = bh.herd.A[bi]; NearModel m = bh.near[bi];
+			var sb = new System.Text.StringBuilder(a.State.ToString() + " v " + a.Speed.ToString("F2", CultureInfo.InvariantCulture) + " yaw " + a.YawRate.ToString("F2", CultureInfo.InvariantCulture) + " at " + ((Vector3)(m.go.transform.position - (Vector3)to)).ToString("F2") + " | ");
+			if (m.anim != null) foreach (AnimationState st in m.anim) if (st.enabled && st.weight > 0.01f) sb.Append(st.name + " w " + st.weight.ToString("F2", CultureInfo.InvariantCulture) + " t " + (st.time / Mathf.Max(st.length, 1e-3f)).ToString("F2", CultureInfo.InvariantCulture) + " x" + st.speed.ToString("F2", CultureInfo.InvariantCulture) + "; ");
+			return sb.ToString();
+		}
+
+		// the ground plane (GroundPlane) under the nearest near `species` animal, and where that animal is
+		internal bool TestPlane(string species, Vector3d to, out Vector3 n, out Vector3 at)
+		{
+			n = at = Vector3.zero;
+			LiveHerd bh = null; int bi = -1; double bd = double.MaxValue;
+			foreach (LiveHerd h in herds)
+				if (h.sp.Name == species)
+					for (int i = 0; i < h.near.Length; i++)
+						if (h.near[i] != null) { double d = (h.near[i].go.transform.position - (Vector3)to).magnitude; if (d < bd) { bd = d; bh = h; bi = i; } }
+			if (bh == null) return false;
+			GroundPlane(bh, bi, out _, out n);
+			at = bh.near[bi].go.transform.position;
+			return true;
+		}
+
+		// shake check: every frame of a film, the nearest near `species` model's rotation jerk (deg, second difference), position jerk (m),
+		// the bank and pitch the logic asked for, and clip switches; the same animal throughout (another one restarts the series)
+		readonly List<double[]> jit = new List<double[]>(); LiveHerd jh; int ji = -1, jsw; Quaternion jq1, jq2; Vector3 jp1, jp2; string jclip;
+		internal void TestJitter(string species, Vector3d to)
+		{
+			LiveHerd bh = null; int bi = -1; double bd = double.MaxValue;
+			foreach (LiveHerd h in herds)
+				if (h.sp.Name == species)
+					for (int i = 0; i < h.near.Length; i++)
+						if (h.near[i] != null) { double d = (h.near[i].go.transform.position - (Vector3)to).magnitude; if (d < bd) { bd = d; bh = h; bi = i; } }
+			if (bh == null) return;
+			Transform t = bh.near[bi].go.transform; Animal a = bh.herd.A[bi];
+			string clip = bh.near[bi].clip;
+			if (bh != jh || bi != ji) { jh = bh; ji = bi; jit.Add(null); jq1 = jq2 = t.rotation; jp1 = jp2 = t.position; jclip = clip; }
+			if (clip != jclip) { jsw++; jclip = clip; }
+			Quaternion w1 = jq1 * Quaternion.Inverse(jq2), w0 = t.rotation * Quaternion.Inverse(jq1);
+			double bank = Bank(bh.sp, a);
+			double pitch = Math.Atan2(a.VZ, Math.Max(a.Speed, Math.Max(0.5, bh.sp.Stats.MinFlySpeed))) * Mathf.Rad2Deg;   // as Rotation
+			jit.Add(new[] { Quaternion.Angle(w0, w1), (t.position - 2 * jp1 + jp2).magnitude, bank, pitch });
+			jq2 = jq1; jq1 = t.rotation; jp2 = jp1; jp1 = t.position;
+		}
+		internal string TestJitterReport()
+		{
+			var rj = new List<double>(); var pj = new List<double>(); var db = new List<double>(); var dp = new List<double>(); int flips = 0, n = 0, jumps = 0;
+			for (int k = 2; k < jit.Count; k++)
+			{
+				double[] c = jit[k], b = jit[k - 1], z = jit[k - 2];
+				if (c == null || b == null || z == null) continue;   // the first two frames of a series have no history
+				rj.Add(c[0]); pj.Add(c[1]); if (c[1] > 0.1) jumps++; db.Add(Math.Abs(c[2] - b[2])); dp.Add(Math.Abs(c[3] - b[3]));
+				if ((c[2] - b[2]) * (b[2] - z[2]) < 0 && Math.Abs(c[2] - b[2]) > 0.2) flips++;
+				n++;
+			}
+			string Q(List<double> l, string f) { if (l.Count == 0) return "-"; l.Sort(); return l[l.Count / 2].ToString(f, CultureInfo.InvariantCulture) + "/" + l[(int)(l.Count * 0.95)].ToString(f, CultureInfo.InvariantCulture) + "/" + l[l.Count - 1].ToString(f, CultureInfo.InvariantCulture); }
+			string r = "shake over " + n + " frames (median/p95/max): rotation jerk " + Q(rj, "F2") + " deg, position jerk " + Q(pj, "F3") + " m, bank change " + Q(db, "F2") + " deg, pitch change " + Q(dp, "F2") + " deg, bank zig-zags " + flips + ", position jumps over 10 cm " + jumps + ", clip switches " + jsw;
+			jit.Clear(); jh = null; ji = -1; jsw = 0;
+			return r;
+		}
+
+		// a herd of `species` placed at a world spot (tests: a predator pack next to a school)
+		internal bool TestSpawn(string species, Vector3d at, int count)
+		{
+			SpeciesDef sp = TestSpecies(species);
+			CelestialBody b = FlightGlobals.currentMainBody;
+			if (sp == null || b == null) return false;
+			Spawn(b, sp, b.bodyName + "/test/" + species + "/" + herds.Count, b.GetLatitude(at), b.GetLongitude(at), count, herds.Count * 7919 + 13);
+			// a new herd stands round its grazing area, which can be hundreds of metres off: put these right at the spot
+			Herd h = herds[herds.Count - 1].herd;
+			h.GroupX = h.GroupY = 0;
+			for (int i = 0; i < h.A.Length; i++) { h.A[i].X = 3 * Math.Cos(i * 2.1); h.A[i].Y = 3 * Math.Sin(i * 2.1); }
+			return true;
+		}
+
+		internal SpeciesDef TestSpecies(string name) => catalogue.Species.Find(s => s.Name == name);
+
+		internal double TestDensity(SpeciesDef s, CelestialBody b, double lat, double lon) => Density(b, s, lat, lon);
+
+		// tests: how near the nearest land animal is to a spot (birds and fish left out: they may pass over)
+		internal double TestNearestAnimal(Vector3d at)
+		{
+			double best = double.MaxValue;
+			foreach (LiveHerd h in herds)
+				if (h.school == null && h.flock == null && h.sp.Stats.Medium == Medium.Land)
+					for (int i = 0; i < h.herd.A.Length; i++) if (h.herd.A[i].Alive) best = Math.Min(best, (AnimalWorld(h, i) - at).magnitude);
+			return best;
+		}
+
+		// tests: the nearest animal `hunter` hunts; its distance (MaxValue: none)
+		internal double TestNearestPrey(SpeciesDef hunter, Vector3d at, out Vector3d where)
+		{
+			double best = double.MaxValue; where = at;
+			foreach (LiveHerd h in herds)
+				if (Ecosystem.Hunts(hunter, h.sp))
+					for (int i = 0; i < h.herd.A.Length; i++)
+					{
+						if (!h.herd.A[i].Alive) continue;
+						Vector3d p = AnimalWorld(h, i); double d = (p - at).magnitude;
+						if (d < best) { best = d; where = p; }
+					}
+			return best;
+		}
+
+		internal List<string> TestHerds(Vector3d from)
+		{
+			var r = new List<string>();
+			int alive = 0;
+			foreach (LiveHerd h in herds.OrderBy(h => (HerdWorld(h, 0, 0) - from).magnitude))
+			{
+				var states = h.herd.A.Where(a => a.Alive).GroupBy(a => a.State).Select(g => g.Key + " " + g.Count());
+				alive += h.herd.AliveCount;
+				r.Add(h.sp.Name + " at " + (HerdWorld(h, 0, 0) - from).magnitude.ToString("F0", CultureInfo.InvariantCulture) + " m: " + h.herd.AliveCount + " alive (" + string.Join(", ", states.ToArray()) + "), daylight " + h.herd.Daylight.ToString("F2", CultureInfo.InvariantCulture));
+			}
+			// the drawn height against KSP's own full-detail height at the same spots (they should agree to cm..1 m)
+			var diffs = new List<double>();
+			foreach (LiveHerd h in herds)
+				for (int i = 0; i < h.herd.A.Length && diffs.Count < 200; i++)
+				{
+					ToLatLon(h, h.herd.A[i].X, h.herd.A[i].Y, out double la, out double lo);
+					if (DrawnGround.Sample(h.body, la, lo, out double g, out _)) diffs.Add(g - h.body.TerrainAltitude(la, lo, true));
+				}
+			diffs.Sort();
+			r.Insert(0, "drawn minus PQS height over " + diffs.Count + " spots: " + (diffs.Count > 0 ? "min " + diffs[0].ToString("F2", CultureInfo.InvariantCulture) + ", median " + diffs[diffs.Count / 2].ToString("F2", CultureInfo.InvariantCulture) + ", max " + diffs[diffs.Count - 1].ToString("F2", CultureInfo.InvariantCulture) + " m" : "-"));
+			r.Insert(0, herds.Count + " herds, " + alive + " animals; drawn-ground samples: " + DrawnGround.Hits + " hit, " + DrawnGround.Rescued + " found by a full search, " + DrawnGround.Missed + " missed, " + DrawnGround.NoQuad + " no built quad, " + DrawnGround.NoPqs + " no PQS; a miss: " + DrawnGround.LastMiss + "; a hit: " + DrawnGround.LastHit);
+			return r;
+		}
+
+		// the k-th nearest herd with animals alive: its species and the centre of its living animals
+		internal bool TestHerdCentre(int k, Vector3d from, out string species, out Vector3d centre, string only = null)
+		{
+			species = null; centre = Vector3d.zero;
+			var list = herds.Where(h => h.herd.AliveCount > 0 && (only == null || h.sp.Name == only)).OrderBy(h => (HerdWorld(h, 0, 0) - from).magnitude).ToList();
+			if (k >= list.Count) return false;
+			LiveHerd lh = list[k];
+			int n = 0;
+			for (int i = 0; i < lh.herd.A.Length; i++) if (lh.herd.A[i].Alive) { centre += AnimalWorld(lh, i); n++; }
+			centre /= n;
+			species = lh.sp.Name;
+			return true;
+		}
+
+		// how far each animal's lowest point is above the drawn ground (+ floats, - clips into it), for every land animal on the ground
+		// within range of the camera: its mesh as drawn (the posed near model, or the baked far-tier mesh), the 12 lowest vertices
+		// each measured against DrawnGround right under it
+		internal string TestGaps(double range)
+		{
+			Camera cam = FlightCamera.fetch != null ? FlightCamera.fetch.mainCamera : null;
+			if (cam == null) return "gap: no camera";
+			var gaps = new List<double>();
+			string worst = "";
+			double worstAbs = 0;
+			foreach (LiveHerd h in herds)
+			{
+				Visual vis = visuals[h.sp];
+				if (vis.prefab == null || h.flock != null || h.sp.Stats.Medium == Medium.Water) continue;   // a flock's birds: TestFlock measures their feet
+				for (int i = 0; i < h.herd.A.Length; i++)
+				{
+					Animal a = h.herd.A[i];
+					if (!a.Alive || Herd.Airborne(a) || (AnimalWorld(h, i) - (Vector3d)cam.transform.position).magnitude > range) continue;
+					var pts = new List<Vector3>();
+					if (h.near[i] != null)
+						foreach (SkinnedMeshRenderer sr in h.near[i].go.GetComponentsInChildren<SkinnedMeshRenderer>())
+						{
+							var m = new Mesh(); sr.BakeMesh(m);
+							Matrix4x4 w = Matrix4x4.TRS(sr.transform.position, sr.transform.rotation, Vector3.one);
+							foreach (Vector3 vv in m.vertices) pts.Add(w.MultiplyPoint3x4(vv));
+							Destroy(m);
+						}
+					else
+					{
+						Vector3d p = AnimalWorld(h, i);
+						Matrix4x4 drawn = Matrix4x4.TRS((Vector3)p, Rotation(h, i, p), Vector3.one) * vis.fix;
+						foreach (DrawPart part in vis.parts) if (part.mesh.isReadable) foreach (Vector3 vv in part.mesh.vertices) pts.Add((drawn * part.local).MultiplyPoint3x4(vv));
+					}
+					if (pts.Count == 0) continue;
+					CelestialBody b = h.body;
+					// lowest above the animal's own ground plane (on a slope, lowest by altitude would be the downhill side, even a lifted foot)
+					Vector3d ap = AnimalWorld(h, i), o0 = HerdWorld(h, 0, 0);
+					Vector3 upN = (Vector3)(ap - b.position).normalized, eastN = ((Vector3)(HerdWorld(h, 1, 0) - o0)).normalized, northN = ((Vector3)(HerdWorld(h, 0, 1) - o0)).normalized;
+					Vector3 plane = (upN - eastN * (float)h.slopeX[i] - northN * (float)h.slopeY[i]).normalized;
+					Vector3 basePt = (Vector3)ap;
+					pts.Sort((x, y) => Vector3.Dot(x - basePt, plane).CompareTo(Vector3.Dot(y - basePt, plane)));
+					double gap = double.MaxValue;
+					for (int k = 0; k < Math.Min(12, pts.Count); k++)
+					{
+						Vector3d q = pts[k];
+						if (!DrawnGround.Sample(b, b.GetLatitude(q), b.GetLongitude(q), out double g, out _)) continue;
+						gap = Math.Min(gap, b.GetAltitude(q) - g);
+					}
+					if (gap == double.MaxValue) continue;
+					gaps.Add(gap);
+					if (Math.Abs(gap) > worstAbs) { worstAbs = Math.Abs(gap); worst = h.sp.Name + "#" + i + (h.near[i] != null ? " near " : " far ") + a.State + " " + (gap * 100).ToString("F0", CultureInfo.InvariantCulture) + " cm"; }
+				}
+			}
+			if (gaps.Count == 0) return "gap: no land animals in range";
+			gaps.Sort();
+			int ok = gaps.Count(g => Math.Abs(g) <= 0.03), fl = gaps.Count(g => g > 0.03), cl = gaps.Count(g => g < -0.03);
+			Func<double, string> cm = g => (g * 100).ToString("F1", CultureInfo.InvariantCulture);
+			return "gap (lowest point above the drawn ground) over " + gaps.Count + " animals: " + ok + " within 3 cm, " + fl + " floating, " + cl + " clipping; median " + cm(gaps[gaps.Count / 2]) + " cm, range " + cm(gaps[0]) + " to " + cm(gaps[gaps.Count - 1]) + " cm; worst " + worst;
+		}
+
+		// moving animals by how they are shown: near model with its clip playing, near model frozen, far flipbook, far frozen
+		internal string TestMotion()
+		{
+			int nearOk = 0, nearStill = 0, farFlip = 0, farStill = 0;
+			var bad = new HashSet<string>();
+			foreach (LiveHerd h in herds)
+			{
+				Visual vis = visuals[h.sp];
+				if (vis.prefab == null) continue;
+				for (int i = 0; i < h.herd.A.Length; i++)
+				{
+					Animal a = h.herd.A[i];
+					if (!a.Alive || a.Speed < 0.3) continue;
+					NearModel m = h.near[i];
+					if (m != null)
+					{
+						AnimationState st = m.anim != null && m.clip != null ? m.anim[m.clip] : null;
+						if (st != null && m.anim.isPlaying && st.enabled && st.speed > 0f) nearOk++; else { nearStill++; bad.Add(h.sp.Name + " near (" + (m.clip ?? "no clip") + ")"); }
+					}
+					else
+					{
+						string c = vis.flips.Count > 0 ? Clip(h, i, vis, x => vis.flips.ContainsKey(x), out float sp) : null;
+						if (c != null && vis.flips.ContainsKey(c)) farFlip++; else { farStill++; bad.Add(h.sp.Name + " far"); }
+					}
+				}
+			}
+			return "moving animals: " + nearOk + " near animating, " + nearStill + " near frozen, " + farFlip + " far animating, " + farStill + " far frozen" + (bad.Count > 0 ? " (frozen: " + string.Join(", ", bad.ToArray()) + ")" : "");
+		}
+
+		// the states of a species' animals within 150 m of a point
+		internal string TestStates(string species, Vector3d at)
+		{
+			var c = new Dictionary<AnimalState, int>();
+			int fast = 0, n = 0;
+			foreach (LiveHerd h in herds)
+			{
+				if (h.sp.Name != species) continue;
+				for (int i = 0; i < h.herd.A.Length; i++)
+				{
+					Animal a = h.herd.A[i];
+					if (!a.Alive || (AnimalWorld(h, i) - at).magnitude > 150) continue;   // the animals, not the herd's drifting anchor
+					n++;
+					c[a.State] = c.TryGetValue(a.State, out int k) ? k + 1 : 1;
+					if (a.Speed > h.sp.Stats.TrotSpeed) fast++;
+				}
+			}
+			var parts = new List<string>();
+			foreach (var kv in c) parts.Add(kv.Key + " " + kv.Value);
+			return n + " " + species + " (" + string.Join(", ", parts.ToArray()) + "), " + fast + " faster than a trot";
+		}
+
+		internal void TestHear(CelestialBody b, Vector3d at, double level)
+		{
+			Project(b, b.GetLatitude(at), b.GetLongitude(at), out double x, out double y);
+			eco.Hear(x, y, level, false);
+		}
+
+		internal int TestMakeHungry()
+		{
+			int n = 0;
+			foreach (LiveHerd h in herds) if (h.sp.Stats.Diet == Diet.Predator) { h.herd.Hunger = 0; n++; }
+			return n;
+		}
+
+		internal int TestCount(AnimalState s)
+		{
+			int n = 0;
+			foreach (LiveHerd h in herds) foreach (Animal a in h.herd.A) if (a.Alive && a.State == s) n++;
+			return n;
+		}
+
+		internal bool TestChaser(out Func<Vector3d> at, AnimalState state = AnimalState.Chase, int herdMin = 1, bool landOnly = false, string species = null)
+		{
+			at = null;
+			foreach (LiveHerd h in herds)
+				if ((!landOnly || h.sp.Stats.Medium == Medium.Land) && (species == null || h.sp.Name == species))
+				for (int i = 0; i < h.herd.A.Length; i++)
+					if (h.herd.A[i].Alive && h.herd.A[i].State == state && h.herd.A.Count(a => a.Alive && a.State == state) >= herdMin)
+					{
+						LiveHerd hh = h; int ii = i;
+						at = () => AnimalWorld(hh, ii);
+						return true;
+					}
+			return false;
+		}
+
+		internal List<string> TestNear()
+		{
+			var r = new List<string>();
+			foreach (LiveHerd h in herds)
+				for (int i = 0; i < h.near.Length; i++)
+				{
+					NearModel m = h.near[i];
+					if (m == null) continue;
+					r.Add(h.sp.Name + "#" + i + " " + h.herd.A[i].State + " " + h.herd.A[i].Speed.ToString("F1", CultureInfo.InvariantCulture) + " m/s clip " + (m.clip ?? "-") + (m.anim != null && m.anim.isPlaying ? " playing" : " NOT playing"));
+				}
+			return r;
+		}
+	}
+}

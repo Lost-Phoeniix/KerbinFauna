@@ -1,0 +1,538 @@
+// A flock of small birds on the GPU (Kerbin Fauna), driven by BirdFlock.cs. Frame: x east, y north, z up, metres from the flock's
+// home point at sea level. Each bird looks at the others in the 27 cells (a cell as wide as it sees) round it: a hashed grid built
+// every step (Clear, Bin, Scan, Fill), so a swarm of thousands costs about as much per bird as a flock of a hundred. In a crowd it
+// heeds the first _MaxSeen it finds in sight, its own cell first (starlings heed about seven: Ballerini et al. 2008).
+// In the air: separation, alignment and cohesion with the birds in sight, a height band over the ground (from a height grid the CPU
+// samples off the drawn terrain), flight from threats, and the limits of a flying bird: a cruise speed it holds, a stall speed it
+// stays above except when landing, a climb rate, and turns no tighter than a 60 degree bank allows at its speed (omega = g tan / v).
+// Told to land (_Mode 1) each bird glides down a 1 in 3 slope to its own spot in the landing patch, slows, flares and touches down;
+// in trees (BirdFlock found perches) to its own branch instead, the last metre straight at it.
+// shortcut: the way in to a branch ignores the rest of the tree (it may pass through leaves and twigs), until trees get full colliders.
+// On the ground it pecks, looks round and walks a few steps, keeping off its neighbours; in a tree it sits, and now and then flies to
+// a free branch in another tree (BirdFlock gives it one). It takes off scared when a threat comes within reach, or when birds within
+// a few metres go up scared (_Alarm): only the few near a threat start, the alarm runs through the flock as a wave. Told to fly, a few
+// start and the rest follow the same way (or go in their own time, a few seconds on).
+#pragma kernel Step
+#pragma kernel Cull
+#pragma kernel Clear
+#pragma kernel Bin
+#pragma kernel Scan
+#pragma kernel ScanTops
+#pragma kernel ScanAdd
+#pragma kernel Fill
+#pragma kernel Summary
+#pragma kernel ShadeClear
+#pragma kernel ShadeSplat
+#pragma kernel ShadeBlurX
+#pragma kernel ShadeBlurY
+
+#define FLY 0
+#define GLIDE 1
+#define IDLE 2
+#define EAT 3
+#define WALK 4
+
+StructuredBuffer<float4> _PosR, _VelR;   // this step's birds (read): pos xyz, w 0 dead / 1 flying / 2 on the ground; vel xyz, w phase in its clip
+RWStructuredBuffer<float4> _PosNext, _VelNext;   // written this step (two buffers: no bird reads a neighbour already moved)
+RWStructuredBuffer<float4> _Anim;    // x its clip, y the clip it blends from, z that clip's phase, w the blend (0 old .. 1 new)
+RWStructuredBuffer<float4> _State;   // x seconds left of what it does now, y ground: take-off countdown (< 0 none) / air: seconds before it may land,
+                                     // z ground: 0 look, 1 peck, 2 walk / air: 0 gliding bout, 1 flapping bout, w its own random 0..1
+RWStructuredBuffer<float> _Roll;     // its bank (rad, + into a left turn)
+StructuredBuffer<float> _Ground;     // ground heights (frame z): the coarse grid's nodes, then the fine (landing patch) grid's
+StructuredBuffer<float4> _Pred;      // threats: xyz and how far it scares (w)
+StructuredBuffer<float4> _Perch;     // its perch when the flock lands in trees: xyz, w 1 (w 0: its spot on the ground)
+RWStructuredBuffer<uint> _CellCount, _CellStart, _CellFill, _Sorted, _CellOf;   // the grid: birds per cell, where a cell's birds start in _Sorted
+StructuredBuffer<uint> _CountR, _StartR, _SortedR;   // the same, read only in Step (D3D11.0 allows a kernel 8 writable buffers)
+uint _Cells, _MaxSeen;   // grid table size (a multiple of 1024, a power of two); how many in sight a bird heeds at most
+uint _Topo;              // 1 (a swarm): it flies with its TOPO nearest (starlings: about seven, Ballerini et al. 2008), not all in sight
+#define TOPO 7
+
+uint _Count, _PredCount;
+float _Dt, _Time, _Body, _Cruise, _MinSpeed, _MaxSpeed, _Accel, _Climb, _FlyHeight, _HomeRadius, _Sight, _Wingbeat, _WalkSpeed, _Mode;
+float _Canopy, _Depth;    // how far the treetops under the flock stand over the ground (m): it cruises over them; how deep the flock is (m)
+float _Sep, _Align, _Coh, _Spacing, _Reach;   // how far apart flying birds keep; beyond _Reach from the flock's centre a bird is pulled back
+float4 _Coarse, _Fine;   // grids: x0, y0 (first node), node spacing, nodes per side (_Fine.w 0: none)
+float4 _LandAt;          // landing patch: centre xy, radius z
+float2 _Goal;            // where the flock roams towards (BirdFlock moves it round the home)
+float2 _Flock;           // the centre of all its birds (BirdFlock's last readback)
+float4 _ClipSecs;        // natural length (s) of idle, eat, walk
+// the alarm: ALARM x ALARM cells of _AlarmCell metres round the landing patch, each the last step (_StepN) a bird climbed away scared
+// in it. A bird on the ground in the cells round one going: it goes too, after a startle's reaction time (0.15-0.45 s), so the alarm
+// crosses about 1.5 cells in that time: 5 m cells, about 25 m/s (starlings: 20-40 m/s, Procaccini et al. 2012)
+// shortcut: 640 m round the patch; a bird perched further off gets no alarm (it goes in its own time), widen if woods get bigger
+#define ALARM 128
+RWStructuredBuffer<uint> _Alarm;
+uint _StepN;
+float _AlarmCell, _Lead;   // _Lead: the share of birds that start a departure (0 when flushed: the alarm leads)
+int2 AlarmCell(float2 xy) { return (int2)floor((xy - _LandAt.xy) / _AlarmCell) + ALARM / 2; }
+static const float G = 9.81;
+
+float Wrap(float a) { return a - 6.2831853 * floor((a + 3.1415927) / 6.2831853); }
+float Rand(uint s) { s ^= 2747636419u; s *= 2654435769u; s ^= s >> 16; s *= 2654435769u; s ^= s >> 16; s *= 2654435769u; return s / 4294967295.0; }
+
+float GridAt(float2 xy, float4 g, uint base)
+{
+	uint n = (uint)g.w;
+	float2 u = clamp((xy - g.xy) / g.z, 0, g.w - 1.001);
+	uint2 c = (uint2)u; float2 f = u - c;
+	uint k = base + c.y * n + c.x;
+	return lerp(lerp(_Ground[k], _Ground[k + 1], f.x), lerp(_Ground[k + n], _Ground[k + n + 1], f.x), f.y);
+}
+float GroundAt(float2 xy)
+{
+	float2 u = (xy - _Fine.xy) / _Fine.z;
+	if (_Fine.w > 1 && all(u >= 0) && all(u <= _Fine.w - 1)) return GridAt(xy, _Fine, (uint)(_Coarse.w * _Coarse.w));
+	return GridAt(xy, _Coarse, 0);
+}
+
+// ---- the grid ----
+int3 CellOf(float3 p) { return (int3)floor(p / _Sight); }
+static const uint NearFirst[27] = { 0, 1, 3, 9, 4, 10, 12, 13, 2, 5, 6, 7, 8, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26 };   // x + 3y + 9z; 1 near side, 2 far
+uint CellHash(int3 c) { return ((uint)c.x * 73856093u ^ (uint)c.y * 19349663u ^ (uint)c.z * 83492791u) & (_Cells - 1); }
+
+[numthreads(64, 1, 1)]
+void Clear(uint3 id : SV_DispatchThreadID) { if (id.x < _Cells) { _CellCount[id.x] = 0; _CellFill[id.x] = 0; } }
+
+[numthreads(64, 1, 1)]
+void Bin(uint3 id : SV_DispatchThreadID)
+{
+	uint i = id.x;
+	if (i >= _Count) return;
+	float4 p = _PosR[i];
+	uint h = p.w < 0.5 ? 0xffffffffu : CellHash(CellOf(p.xyz));
+	_CellOf[i] = h;
+	if (h != 0xffffffffu) InterlockedAdd(_CellCount[h], 1);
+}
+
+// where each cell's birds start in _Sorted: a prefix sum over the cells in three passes (one block of 1024 cells per group, a cell
+// per thread so neighbouring threads read neighbouring cells; then the blocks' totals; then each block's start added). One group
+// walking all cells (as before) read them 128 apart per thread at 65536 birds
+groupshared uint scanPart[1024];
+RWStructuredBuffer<uint> _BlockSum;   // a block's total, then its start
+uint InclusiveScan(uint t, uint n)
+{
+	scanPart[t] = n;
+	GroupMemoryBarrierWithGroupSync();
+	for (uint off = 1; off < 1024; off <<= 1)
+	{
+		uint add = t >= off ? scanPart[t - off] : 0;
+		GroupMemoryBarrierWithGroupSync();
+		scanPart[t] += add;
+		GroupMemoryBarrierWithGroupSync();
+	}
+	return scanPart[t];
+}
+[numthreads(1024, 1, 1)]
+void Scan(uint3 g : SV_GroupID, uint3 id : SV_GroupThreadID)
+{
+	uint t = id.x, c = g.x * 1024 + t, n = _CellCount[c];
+	uint run = InclusiveScan(t, n);
+	_CellStart[c] = run - n;
+	if (t == 1023) _BlockSum[g.x] = run;
+}
+[numthreads(1024, 1, 1)]
+void ScanTops(uint3 id : SV_GroupThreadID)
+{
+	uint t = id.x, n = t < _Cells / 1024 ? _BlockSum[t] : 0;
+	uint run = InclusiveScan(t, n);
+	if (t < _Cells / 1024) _BlockSum[t] = run - n;
+}
+[numthreads(1024, 1, 1)]
+void ScanAdd(uint3 g : SV_GroupID, uint3 id : SV_GroupThreadID) { _CellStart[g.x * 1024 + id.x] += _BlockSum[g.x]; }
+
+[numthreads(64, 1, 1)]
+void Fill(uint3 id : SV_DispatchThreadID)
+{
+	uint i = id.x;
+	if (i >= _Count) return;
+	uint h = _CellOf[i], slot;
+	if (h == 0xffffffffu) return;
+	InterlockedAdd(_CellFill[h], 1, slot);
+	_Sorted[_CellStart[h] + slot] = i;
+}
+
+// a new clip: the old one fades out over 0.2 s from where it was
+void SetClip(inout float4 an, inout float phase, float clip)
+{
+	if (an.x == clip) return;
+	an = float4(clip, an.x, phase, 0);
+	phase = 0;
+}
+
+[numthreads(64, 1, 1)]
+void Step(uint3 id : SV_DispatchThreadID)
+{
+	uint i = id.x;
+	if (i >= _Count) return;
+	float4 p4 = _PosR[i], v4 = _VelR[i];
+	if (p4.w < 0.5) { _PosNext[i] = p4; _VelNext[i] = v4; return; }
+	float3 p = p4.xyz, v = v4.xyz;
+	float phase = v4.w, roll = _Roll[i];
+	float4 st = _State[i], an = _Anim[i];
+	float own = st.w;
+	float4 perch = _Perch[i];   // a branch to sit on (w 1), else the ground
+	bool perched = p4.w > 1.5 && perch.w > 0.5;   // a bird with a branch lands only on one: down, it sits in a tree (maybe its old branch, given a new one)
+	uint seed = i * 7919u + (uint)(_Time * 25) * 104729u;
+
+	// the others: in the air the ones in sight steer it; on the ground only the very near (personal space) and the alarm
+	float3 sep = 0, velSum = 0, posSum = 0, crowd = 0;
+	float nAir = 0;
+	bool alarm = false;
+	float sepR = _Spacing, space = _Body * 1.6;
+	int3 c0 = CellOf(p);
+	int3 nearSide = frac(p / _Sight) < 0.5 ? int3(-1, -1, -1) : int3(1, 1, 1);
+	uint visited[27], seen = 0;
+	float nd[TOPO]; uint nj[TOPO];   // its TOPO nearest flying, nearest first
+	[unroll] for (uint z = 0; z < TOPO; z++) { nd[z] = 1e9; nj[z] = 0; }   // fixed indices only (unrolled): the list stays in registers
+	for (uint cell = 0; cell < 27 && seen < _MaxSeen; cell++)
+	{
+		// its own cell, then the 7 that hold everything within half a cell of it, then the rest: when it may heed only some
+		// (_MaxSeen), it heeds the near ones and keeps its distance from them
+		uint code = NearFirst[cell];
+		int3 dc = int3(code % 3, (code / 3) % 3, code / 9);
+		dc = dc == 1 ? nearSide : dc == 2 ? -nearSide : int3(0, 0, 0);
+		uint h = CellHash(c0 + dc), again = 0;
+		for (uint u = 0; u < cell; u++) again += visited[u] == h ? 1 : 0;   // two cells hashed together: that bucket once
+		visited[cell] = h;
+		if (again > 0) continue;
+		uint start = _StartR[h], end = start + _CountR[h];
+		for (uint k = start; k < end && seen < _MaxSeen; k++)
+		{
+			uint j = _SortedR[k];
+			float4 q = _PosR[j];
+			if (j == i) continue;
+			float3 d = q.xyz - p;
+			float r = length(d);
+			if (r > _Sight || r < 1e-5) continue;
+			seen++;
+			if (q.w < 1.5)
+			{
+				float3 qv = _VelR[j].xyz;
+				nAir++; velSum += qv; posSum += q.xyz;
+				if (r < sepR) sep -= d / r * (1 - r / sepR);
+				if (_Topo > 0 && r < nd[TOPO - 1])
+				{
+					float rs = r; uint js = j;
+					[unroll] for (uint s = 0; s < TOPO; s++) if (rs < nd[s]) { float tr = nd[s]; uint tj = nj[s]; nd[s] = rs; nj[s] = js; rs = tr; js = tj; }
+				}
+			}
+			else if (r < space) crowd -= d / r * (1 - r / space);
+		}
+	}
+	// a swarm: it keeps with its nearest few only (it still keeps its distance from all near it). A bird at the edge has them all on
+	// the inside, so the edge packs closer than the middle (as in starling flocks), and no rule holds the whole swarm to one shape
+	if (_Topo > 0)
+	{
+		nAir = 0; velSum = 0; posSum = 0;
+		[unroll] for (uint z2 = 0; z2 < TOPO; z2++) if (nd[z2] < 1e8) { nAir++; velSum += _VelR[nj[z2]].xyz; posSum += _PosR[nj[z2]].xyz; }
+	}
+	// threats: within its reach, the harder the nearer
+	float fear = 0; float2 flee = 0;
+	bool wary = false;   // one coming close (15 m short of its reach): told to fly, it is among the first
+	for (uint t = 0; t < _PredCount; t++)
+	{
+		float4 pr = _Pred[t];
+		float3 d = p - pr.xyz;
+		float r = length(d);
+		if (r < pr.w + 15) wary = true;
+		if (r >= pr.w) continue;
+		float f = 1 - r / pr.w;
+		flee += (length(d.xy) > 1e-3 ? normalize(d.xy) : float2(1, 0)) * f;
+		fear = max(fear, f);
+	}
+
+	if (p4.w > 1.5)
+	{
+		// ---- on the ground ----
+		float2 dir = length(v.xy) > 1e-7 ? normalize(v.xy) : float2(1, 0);
+		int2 ac = AlarmCell(p.xy);
+		for (int ay = -1; ay <= 1; ay++)
+			for (int ax = -1; ax <= 1; ax++)
+			{
+				int2 c = ac + int2(ax, ay);
+				if (all(c >= 0) && all(c < ALARM)) { uint s = _Alarm[c.y * ALARM + c.x]; alarm = alarm || (s > 0 && s + 3 >= _StepN); }
+			}
+		// when it goes: in a threat's reach at once; birds near it going up scared, after a startle's reaction time; the flock leaving,
+		// the few nearest a threat and a few others first (the rest go with their alarm, or in their own time); its branch given to
+		// another bird (a hop to a new one), after a moment
+		float go = 1e9;
+		if (fear > 0) go = Rand(seed + 9) * 0.15;
+		else if (alarm) go = 0.15 + 0.3 * Rand(seed + 9);
+		else if (_Mode < 0.5 && st.y < 0) go = own < _Lead || wary ? 0.2 + 0.6 * Rand(seed + 9) : 3 + 5 * Rand(seed + 9);
+		else if (perched && distance(p, perch.xyz) > 0.01 && st.y < 0) go = 0.3 + Rand(seed + 9);
+		if (fear > 0 || alarm) p4.w = 2.5;   // startled: it goes up scared, and passes the alarm on (still on the ground: w over 1.5)
+		if (go < 1e8) st.y = st.y < 0 ? go : min(st.y, go);
+		if (st.y >= 0)
+		{
+			st.y -= _Dt;
+			if (st.y < 0)
+			{
+				// up: a jump and hard flapping, away from what scared it (else on the way it faces)
+				float2 away = fear > 0 && length(flee) > 1e-4 ? normalize(flee) : dir;
+				v = float3(away * _MinSpeed * 0.4, _Climb * 1.3);
+				st.y = p4.w > 2.25 || fear > 0 ? 4 + 4 * own : _Mode < 0.5 ? 1 : 0;   // scared up: it won't land again at once; leaving: it leads the others a second
+				p4.w = 1; st.x = 1.2; st.z = 1;
+				SetClip(an, phase, FLY);
+				p.z += 0.02;
+			}
+		}
+		if (p4.w > 1.5)
+		{
+			float2 fromPatch = p.xy - _LandAt.xy;
+			float outside = length(fromPatch) - _LandAt.z - 2;
+			st.x -= _Dt;
+			if (st.x <= 0 || (length(crowd.xy) > 0.3 && st.z != 2 && !perched))
+			{
+				float r1 = Rand(seed + 1), r2 = Rand(seed + 2), r3 = Rand(seed + 3);
+				if (perched)   // on a branch: pecks at it or looks round, turning where it sits; never walks off
+				{
+					st.z = r1 < 0.45 ? 1 : 0; st.x = 1 + 2.5 * r2;
+					float a = (r3 - 0.5) * 2.4;
+					dir = float2(dir.x * cos(a) - dir.y * sin(a), dir.x * sin(a) + dir.y * cos(a));
+				}
+				else if (outside > 0) { st.z = 2; st.x = 0.6 + r2; dir = -normalize(fromPatch); }   // strayed: back towards the others
+				else if (length(crowd.xy) > 0.05) { st.z = 2; st.x = 0.4 + 0.6 * r2; dir = normalize(crowd.xy + float2(1e-5, 0)); }
+				else if (r1 < 0.45) { st.z = 1; st.x = 1.5 + 3 * r2; }
+				else if (r1 < 0.75) { st.z = 0; st.x = 1 + 2 * r2; }
+				else
+				{
+					st.z = 2; st.x = 0.5 + 1.5 * r2;
+					float a = (r3 - 0.5) * 2.4;
+					dir = float2(dir.x * cos(a) - dir.y * sin(a), dir.x * sin(a) + dir.y * cos(a));
+				}
+			}
+			float sp = st.z == 2 && !perched ? _WalkSpeed : 0;
+			p.xy += dir * sp * _Dt;
+			if (!perched) p.z = GroundAt(p.xy);
+			v = float3(dir * max(sp, 1e-4), 0);   // standing still it keeps facing the way it faces
+			roll = 0;
+			float clip = st.z == 1 ? EAT : st.z == 2 ? WALK : IDLE;
+			SetClip(an, phase, clip);
+			phase = frac(phase + _Dt / (clip == EAT ? _ClipSecs.y : clip == WALK ? _ClipSecs.z : _ClipSecs.x));
+		}
+	}
+	else
+	{
+		// ---- in the air ----
+		float hs = length(v.xy);
+		float2 fwd = hs > 1e-4 ? v.xy / hs : float2(1, 0);
+		float ground = GroundAt(p.xy), h = p.z - ground;
+		st.y = max(st.y - _Dt, 0);
+		if (st.y > 0 && v.z > 1)   // climbing away scared (or leading the flock off): the birds below see it go
+		{
+			int2 c = AlarmCell(p.xy);
+			if (all(c >= 0) && all(c < ALARM)) InterlockedMax(_Alarm[c.y * ALARM + c.x], _StepN);
+		}
+		bool land = _Mode > 0.5 && st.y <= 0 && fear <= 0;
+		// its own spot in the patch: a sunflower spiral (golden angle, even area per bird), so the flock lands as an even carpet
+		float sa = i * 2.3999632, sr = _LandAt.z * sqrt((i + 0.5) / _Count);
+		bool toPerch = perch.w > 0.5;
+		float2 spot = toPerch ? perch.xy : _LandAt.xy + sr * float2(cos(sa), sin(sa));
+		float2 toSpot = spot - p.xy;
+		float dist = length(toSpot);
+		float2 want = fwd;
+		if (nAir > 0)
+		{
+			float2 av = velSum.xy / nAir;
+			if (length(av) > 1e-3) want += (normalize(av) - fwd) * _Align * (land ? 0.4 : 1);
+			want += (posSum.xy / nAir - p.xy) / (_Topo > 0 ? 2 * _Spacing : _Sight) * _Coh * (land ? 0.3 : 1);   // a swarm: as strong as with its old 2-spacing sight
+		}
+		want += sep.xy * _Sep;
+		if (land) want += (dist > 1e-3 ? toSpot / dist : fwd) * (dist > 3 ? 1.5 : 3);
+		else
+		{
+			float2 g = _Topo > 0 ? _Goal - _Flock : _Goal - p.xy;   // a swarm heads for it as one (each bird for the point squeezed it into a ball)
+			if (length(g) > 1e-3) want += normalize(g) * 0.25;
+			// out of sight of the others (flushed from another tree): towards the flock it sees further off, to join it
+			float2 toFlock = _Flock - p.xy; float df = length(toFlock);
+			if (df > _Reach) want += toFlock / df * saturate((df - _Reach) / _Reach) * 0.8;
+			float home = length(p.xy);
+			if (home > _HomeRadius) want -= p.xy / home * saturate((home - _HomeRadius) / (_HomeRadius * 0.5)) * 2;
+		}
+		if (fear > 0) want += flee * 4;
+		// speed: cruise (each its own), flat out when scared; landing slows to the stall speed, then on the last 4 m to a walk
+		float target = fear > 0 ? _MaxSpeed : _Cruise * (0.92 + 0.16 * own);
+		if (land) target = dist < 4 ? lerp(0.4, _MinSpeed, dist / 4) : lerp(_MinSpeed, target, saturate((dist - 4) / 25));
+		else target = clamp(target + dot(sep.xy, fwd) * _Cruise * 0.5, _MinSpeed, _MaxSpeed);   // one too close ahead: it brakes (turning alone it would fly into it)
+		hs += clamp(target - hs, -_Accel * 1.5 * _Dt, _Accel * _Dt);
+		// the turn at that speed: a bank of at most 60 degrees allows omega = g tan(60) / v
+		float head = atan2(fwd.y, fwd.x);
+		float maxW = G * 1.73 / max(hs, 2);
+		float yaw = clamp(Wrap(atan2(want.y, want.x) - head), -maxW * _Dt, maxW * _Dt);
+		head += yaw;
+		roll = lerp(roll, atan(yaw / _Dt * hs / G), 1 - exp(-_Dt / 0.15));
+		// height: its band over the ground, slowly rising and sinking; landing, down a 1 in 3 slope to its spot (never up again)
+		// height: the flock's floor is 3/4 of its cruise height over the ground or the treetops (_Canopy), drifting as a whole; over it
+		// the flock is _Depth deep (a third of its width, as starling flocks: Ballerini et al. 2008), each bird's place in that depth its
+		// own and wandering slowly. It climbs and sinks partly with the ones round it and keeps its distance over and under them
+		float low = _Canopy + _FlyHeight * 0.75 * (1 + 0.2 * sin(_Time * 0.04));
+		float band = low + _Depth * (0.85 + (own - 0.5) + 0.35 * sin(_Time * (0.05 + 0.1 * own) + own * 40));
+		float vzWant = (band - h) * 0.12;
+		if (nAir > 0 && !land) vzWant = lerp(vzWant, velSum.z / nAir, 0.5 * saturate(_Align));
+		// a swarm bird in a bank: only cos(bank) of its lift holds it up, so it gives up height in the turn (at 60 degrees its climb
+		// rate) and the inside of a turning swarm sags (StarDisplay, Hemelrijk & Hildenbrandt 2011)
+		if (_Topo > 0 && !land) vzWant -= _Climb * 2 * (1 - cos(roll));
+		vzWant = clamp(vzWant + (land ? 0 : sep.z * _Climb), -_Climb * 1.5, _Climb);   // and up or down from one too close over or under it
+		if (land && toPerch)   // down the same slope to the branch, up to it when under it (a bird flaps up into a tree)
+			vzWant = clamp((max(dist - 0.3, 0) * 0.35 - (p.z - perch.z)) * 0.8, -_Climb * 1.5, _Climb);
+		else if (land)
+		{
+			float slope = max(dist - 1, 0) * 0.35;
+			vzWant = clamp((min(slope, h) - h) * 0.8 - (dist < 2 ? 0.6 : 0), -_Climb * 1.5, 0);
+			if (h < 0.3 && dist > 2) vzWant = 0.5;   // rising ground on the way in
+		}
+		else if (h < 1.5) vzWant = _Climb;   // never along the ground
+		if (fear > 0) vzWant = _Climb;
+		float vz = lerp(v.z, vzWant, 1 - exp(-_Dt / 0.4));
+		v = float3(cos(head) * hs, sin(head) * hs, vz);
+		// the last metre to a branch: straight at it, slowing to its speed then (no turn circle that small)
+		float3 toP = perch.xyz - p;
+		if (land && toPerch && length(toP) < 1) v = toP / max(length(toP), 1e-5) * min(max(hs, 0.5), length(toP) / _Dt);
+		p += v * _Dt;
+		float g2 = GroundAt(p.xy);
+		bool onBranch = land && toPerch && distance(p, perch.xyz) < 0.01;
+		if (onBranch || land && !toPerch && p.z - g2 < 0.1 && length(p.xy - _LandAt.xy) < _LandAt.z + 3)
+		{
+			// down: on its feet, still, looking round first
+			p4.w = 2; p.z = onBranch ? perch.z : g2; v = float3(fwd * 1e-4, 0); roll = 0;
+			st.x = 0.5 + own; st.y = -1; st.z = 0;
+			SetClip(an, phase, IDLE);
+		}
+		else
+		{
+			if (p.z < g2) { p.z = g2; v.z = max(v.z, 0); }
+			// flapping or gliding: flaps to climb, to speed up and to flee; otherwise bouts of flaps and glides (as small birds fly);
+			// the last metres before touchdown on spread wings
+			st.x -= _Dt;
+			if (st.x <= 0) { st.z = 1 - st.z; st.x = st.z > 0.5 ? 0.8 + 0.8 * Rand(seed + 4) : 0.4 + 0.6 * Rand(seed + 4); }
+			bool flap = vz > 0.3 || hs < target - 0.5 || hs < _MinSpeed || fear > 0 || st.z > 0.5;
+			if (land && dist < 4 && (toPerch ? abs(p.z - perch.z) < 2 && vz <= 0.3 : h < 2)) flap = false;
+			SetClip(an, phase, flap ? FLY : GLIDE);
+			if (flap) phase = frac(phase + _Dt * _Wingbeat * (fear > 0 || vz > 1 ? 1.25 : 1));
+		}
+	}
+	an.w = min(an.w + _Dt / 0.2, 1);
+	_Anim[i] = an; _State[i] = st; _Roll[i] = roll;
+	_PosNext[i] = float4(p, p4.w);
+	_VelNext[i] = float4(v, phase);
+}
+
+// ---- drawing: which birds a camera draws this frame, as the model (near) or a few triangles (far) ----
+StructuredBuffer<float4> _Pos, _Vel;   // this frame's birds
+RWStructuredBuffer<uint> _Vis;    // level k's birds from k * _Count on
+RWStructuredBuffer<uint> _Args;   // draw arguments, 5 per level: [5k + 1] its bird count (zeroed by BirdFlock.Draw)
+StructuredBuffer<float> _LevelMin;   // level k: birds at least this big on screen (size / distance, radians), finest first
+uint _Levels, _ShadowSlot;   // _ShadowSlot: the args block (and _Vis part) of the birds casting their own shadow (0: none)
+float4x4 _ToWorld;
+float4 _Planes[6];
+float3 _CamPos;
+float _MaxDist, _Ahead;
+float _Umbra;   // under this height over the ground a bird casts a sharp shadow of its own; over it only a soft one (the swarm's, Shade*)
+
+// a bird low enough for a sharp shadow: the sun is a disc (Kerbol from Kerbin 2.2 degrees), so behind a bird its sharp shadow
+// ends after its size / the sun's angle (a flitter: about 17 m); further down only the blurred half-shadow reaches the ground
+bool Low(float4 p) { return p.w > 1.5 || p.z - GroundAt(p.xy) < _Umbra; }
+
+[numthreads(64, 1, 1)]
+void Cull(uint3 id : SV_DispatchThreadID)
+{
+	uint i = id.x;
+	if (i >= _Count || _Pos[i].w < 0.5) return;
+	float3 w = mul(_ToWorld, float4(_Pos[i].xyz + (_Pos[i].w < 1.5 ? _Vel[i].xyz * _Ahead : 0), 1)).xyz;
+	float d = distance(w, _CamPos);
+	float size = _Body * 1.8;   // the wingspan: what is seen of a bird
+	if (d > _MaxDist || size < d * _LevelMin[_Levels - 1]) return;
+	for (uint k = 0; k < 6; k++) if (dot(_Planes[k].xyz, w) + _Planes[k].w < -size) return;
+	uint lev = 0;
+	while (lev + 1 < _Levels && size < d * _LevelMin[lev]) lev++;
+	uint slot;
+	InterlockedAdd(_Args[5 * lev + 1], 1, slot);
+	_Vis[lev * _Count + slot] = i;
+	// its own shadow (drawn from the 249-triangle level: a ground shadow is blurrier than the difference): a model bird, low enough
+	if (_ShadowSlot > 0 && lev + 1 < _Levels && lev < 2 && Low(_Pos[i]))
+	{
+		InterlockedAdd(_Args[5 * _ShadowSlot + 1], 1, slot);
+		_Vis[_ShadowSlot * _Count + slot] = i;
+	}
+}
+
+// ---- the summary (BirdFlock.Summarise, twice a second): per group of 256 birds their sums, and the flock's width ----
+// Positions summed as offsets from the last centre (_Flock3): floats summed far from the frame's origin lose their metres
+RWStructuredBuffer<float4> _Partial;   // two per group: the offsets summed and how many alive; how many on the ground, flying
+RWStructuredBuffer<uint> _Hist;        // flying birds by distance from _Flock3 across the ground, in steps of _BinW, the last all further
+float3 _Flock3;
+float _BinW;
+#define BINS 64
+groupshared float4 sumA[256];
+groupshared float2 sumB[256];
+groupshared uint binN[BINS];
+[numthreads(256, 1, 1)]
+void Summary(uint3 g : SV_GroupID, uint3 id : SV_GroupThreadID)
+{
+	uint t = id.x, i = g.x * 256 + t;
+	if (t < BINS) binN[t] = 0;
+	float4 a = 0; float2 b = 0;
+	if (i < _Count)
+	{
+		float4 p = _Pos[i];
+		if (p.w > 0.5) { a = float4(p.xyz - _Flock3, 1); b = p.w > 1.5 ? float2(1, 0) : float2(0, 1); }
+	}
+	sumA[t] = a; sumB[t] = b;
+	GroupMemoryBarrierWithGroupSync();
+	if (b.y > 0) InterlockedAdd(binN[min((uint)(length(a.xy) / _BinW), BINS - 1)], 1);
+	for (uint s = 128; s > 0; s >>= 1)
+	{
+		if (t < s) { sumA[t] += sumA[t + s]; sumB[t] += sumB[t + s]; }
+		GroupMemoryBarrierWithGroupSync();
+	}
+	if (t == 0) { _Partial[2 * g.x] = sumA[0]; _Partial[2 * g.x + 1] = float4(sumB[0], 0, 0); }
+	if (t < BINS && binN[t] > 0) InterlockedAdd(_Hist[t], binN[t]);
+}
+
+// ---- the swarm's soft shadow: the birds too high for a sharp one, each its silhouette, gathered across the sunlight ----
+// A grid of SHADE x SHADE cells in the plane square to the sun (_ShadeR, _ShadeU, round _ShadeC): birds per cell, blurred by the
+// half-shadow (the sun's angle times the way down to the ground), times a bird's silhouette over a cell's area: the share of the
+// sunlight the swarm takes there. A projector along the sunlight lays it on the ground (BirdShadow.shader), so it falls on the
+// terrain as it is and follows the swarm's shape.
+#define SHADE 128
+RWStructuredBuffer<uint> _ShadeN;      // birds per cell
+RWStructuredBuffer<float> _ShadeTmp;   // blurred across
+RWTexture2D<float> _Shade;             // the share of sunlight taken (0..1), for the projector
+float3 _ShadeC, _ShadeR, _ShadeU;      // the grid's centre (frame), its axes across the sunlight (frame, unit)
+float _ShadeCell, _ShadeArea, _ShadeSigma;   // cell size (m), a bird's silhouette (m2), the blur (cells, one sigma)
+
+[numthreads(64, 1, 1)]
+void ShadeClear(uint3 id : SV_DispatchThreadID) { if (id.x < SHADE * SHADE) _ShadeN[id.x] = 0; }
+
+[numthreads(64, 1, 1)]
+void ShadeSplat(uint3 id : SV_DispatchThreadID)
+{
+	uint i = id.x;
+	if (i >= _Count) return;
+	float4 p = _Pos[i];
+	if (p.w < 0.5 || Low(p)) return;   // dead, or casting its own
+	float3 o = p.xyz - _ShadeC;
+	int2 c = (int2)floor(float2(dot(o, _ShadeR), dot(o, _ShadeU)) / _ShadeCell + SHADE * 0.5);
+	if (all(c >= 0) && all(c < SHADE)) InterlockedAdd(_ShadeN[c.y * SHADE + c.x], 1);
+}
+
+// a gaussian across then along (normalised over its full width: what falls off the grid's edge is lost, not piled up)
+float ShadeTap(float d) { return exp(-0.5 * d * d / (_ShadeSigma * _ShadeSigma)); }
+[numthreads(64, 1, 1)]
+void ShadeBlurX(uint3 id : SV_DispatchThreadID)
+{
+	if (id.x >= SHADE * SHADE) return;
+	int x = id.x % SHADE, y = id.x / SHADE, r = min((int)ceil(2.5 * _ShadeSigma), 40);
+	float sum = 0, wsum = 0;
+	for (int d = -r; d <= r; d++) { float w = ShadeTap(d); wsum += w; int xx = x + d; if (xx >= 0 && xx < SHADE) sum += w * _ShadeN[y * SHADE + xx]; }
+	_ShadeTmp[id.x] = sum / wsum;
+}
+[numthreads(64, 1, 1)]
+void ShadeBlurY(uint3 id : SV_DispatchThreadID)
+{
+	if (id.x >= SHADE * SHADE) return;
+	int x = id.x % SHADE, y = id.x / SHADE, r = min((int)ceil(2.5 * _ShadeSigma), 40);
+	float sum = 0, wsum = 0;
+	for (int d = -r; d <= r; d++) { float w = ShadeTap(d); wsum += w; int yy = y + d; if (yy >= 0 && yy < SHADE) sum += w * _ShadeTmp[yy * SHADE + x]; }
+	_Shade[uint2(x, y)] = 1 - exp(-sum / wsum * _ShadeArea / (_ShadeCell * _ShadeCell));   // birds over each other at random: some of the light passes a dense knot too
+}

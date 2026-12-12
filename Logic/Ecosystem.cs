@@ -30,8 +30,8 @@ namespace KerbinFauna.Logic
 			var m = new Member { Herd = h, Species = s, Tag = tag, OffsetX = offX, OffsetY = offY, Serial = ++serials };
 			if (s.Stats.Diet == Diet.Predator)
 			{
-				h.FindPrey = (double x, double y, double r, out double px, out double py, out double vx, out double vy, out long id, out bool aware) => FindPrey(m, x, y, r, out px, out py, out vx, out vy, out id, out aware);
-				h.Catch = id => CatchPrey(m, id);
+				h.FindPrey = (double x, double y, double r, out double px, out double py, out double pz, out double vx, out double vy, out long id, out bool aware) => FindPrey(m, x, y, r, out px, out py, out pz, out vx, out vy, out id, out aware);
+				h.Catch = (id, ci) => CatchPrey(m, id, ci);
 			}
 			Members.Add(m);
 			return m;
@@ -51,7 +51,7 @@ namespace KerbinFauna.Logic
 				if (p.Species.Stats.Diet != Diet.Predator) continue;
 				foreach (Member q in Members)
 				{
-					if (!Catalogue.Eats(p.Species, q.Species)) continue;
+					if (!Hunts(p.Species, q.Species)) continue;
 					foreach (Animal a in p.Herd.A)
 					{
 						if (!a.Alive) continue;
@@ -70,6 +70,12 @@ namespace KerbinFauna.Logic
 				if ((m.Species.Stats.Medium == Medium.Water) == underwater) m.Herd.Hear(x - m.OffsetX, y - m.OffsetY, level, underwater ? Noise.WaterAbsorb : Noise.AirAbsorb);
 		}
 
+		/// <summary>Prey on its list that a land predator can run down: its top speed (measured from the clips in game) at least 1.1 times
+		/// the prey's. Slower, it never caught one in KSP (2026-12-10); offline with the game's speeds a lurcher on h04 (0.92 of its speed)
+		/// and a zerx on h02 (0.98) killed in none of 10 hunts, a gloamer on prey at 0.9 in 72 %. Swimmers lunge, so they keep their list.</summary>
+		public static bool Hunts(SpeciesDef predator, SpeciesDef prey) =>
+			Catalogue.Eats(predator, prey) && (predator.Stats.Medium == Medium.Water || prey.Stats.RunSpeed <= 0.9 * predator.Stats.RunSpeed);
+
 		/// <summary>A land predator takes only prey on the ground; a water predator only swimmers.</summary>
 		public static bool Reachable(SpeciesStats pred, SpeciesStats prey, in Animal a) =>
 			pred.Medium == Medium.Water ? prey.Medium == Medium.Water : prey.Medium != Medium.Water && !Herd.Airborne(a);
@@ -80,20 +86,20 @@ namespace KerbinFauna.Logic
 			foreach (Member m in Members) m.Herd.Threaten(x - m.OffsetX, y - m.OffsetY, seconds, radius);
 		}
 
-		bool FindPrey(Member p, double x, double y, double radius, out double px, out double py, out double vx, out double vy, out long id, out bool aware)
+		bool FindPrey(Member p, double x, double y, double radius, out double px, out double py, out double pz, out double vx, out double vy, out long id, out bool aware)
 		{
-			px = py = vx = vy = 0; id = -1; aware = false;
+			px = py = pz = vx = vy = 0; id = -1; aware = false;
 			double sx = x + p.OffsetX, sy = y + p.OffsetY, best = radius;
 			foreach (Member q in Members)
 			{
-				if (!Catalogue.Eats(p.Species, q.Species)) continue;
+				if (!Hunts(p.Species, q.Species)) continue;
 				for (int i = 0; i < q.Herd.A.Length; i++)
 				{
 					Animal a = q.Herd.A[i];
 					if (!a.Alive || !Reachable(p.Species.Stats, q.Species.Stats, a)) continue;
 					double ax = a.X + q.OffsetX, ay = a.Y + q.OffsetY, d = Herd.Dist(ax - sx, ay - sy);
 					if (d >= best) continue;
-					best = d; px = ax - p.OffsetX; py = ay - p.OffsetY; id = ((long)q.Serial << 32) | (uint)i;
+					best = d; px = ax - p.OffsetX; py = ay - p.OffsetY; pz = a.Z; id = ((long)q.Serial << 32) | (uint)i;
 					aware = a.State == AnimalState.Alert || a.State == AnimalState.Flee;
 					vx = Math.Cos(a.Heading) * a.Speed; vy = Math.Sin(a.Heading) * a.Speed;
 				}
@@ -101,15 +107,21 @@ namespace KerbinFauna.Logic
 			return id >= 0;
 		}
 
-		bool CatchPrey(Member p, long id)
+		/// <summary>Game side: does predator p's animal ci really have prey q's animal qi in its jaws right now (prey drawn where the
+		/// logic doesn't put them, such as a GPU school)? Null: the logic's word goes.</summary>
+		public Func<Member, int, Member, int, bool> ConfirmCatch;
+
+		bool CatchPrey(Member p, long id, int ci)
 		{
 			int serial = (int)(id >> 32), i = (int)(id & 0xFFFFFFFF);
 			foreach (Member q in Members)
 			{
 				if (q.Serial != serial || i >= q.Herd.A.Length || !q.Herd.A[i].Alive) continue;
+				if (ConfirmCatch != null && !ConfirmCatch(p, ci, q, i)) return false;
 				q.Herd.A[i].Alive = false;
 				q.Herd.Threaten(q.Herd.A[i].X, q.Herd.A[i].Y, 30);   // the rest bolt
 				Killed?.Invoke(q, i, p.Species);
+				p.Herd.Eaten += q.Species.Mass;
 				return true;
 			}
 			return false;

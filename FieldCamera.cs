@@ -1,0 +1,514 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using KerbinFauna.Logic;
+using UnityEngine;
+using UnityEngine.EventSystems;
+
+namespace KerbinFauna
+{
+	/// <summary>A wildlife camera's pan-tilt head and lens (parts kfFieldCamera, kfHDCamera; models from fauna_camera_build.py with the
+	/// meshes "pan" and "tilt"). Looking through it: FieldCameraView. The head after the Unkerbal Things Swarm Imager (ImagerFeedPart.cs).</summary>
+	public class ModuleFaunaCamera : PartModule, IScienceDataContainer
+	{
+		[KSPField] public float panLimit = 150f, elevationMin = -45f, elevationMax = 45f, panRate = 40f, tiltRate = 30f, zoomSeconds = 0.8f;
+		[KSPField] public float mouseDegrees = 3f;   // head degrees per mouse unit at the widest zoom (finer when zoomed in)
+		[KSPField] public float range = 400f;        // m: farther animals don't count
+		[KSPField] public string fovSteps = "50, 25, 12";
+		[KSPField] public Vector3 eyeOffset = new Vector3(0f, 0f, 0.115f);   // tilt-local, at the front lens (the build script prints it)
+		[KSPField] public float dataQuality = 0.6f;  // share of a species' camera half one calm shot gives (Photo.DataAmount)
+		[KSPField] public float crackPressure, crackG;   // fragile (HD): the lens cracks in more airstream (kPa, not in a fairing or bay) or g; 0: never
+		[KSPField(isPersistant = true, guiActive = false, guiName = "Lens")] public string lens = "";   // "cracked: why", kept until the part is recovered
+		double unpackedAt;
+
+		internal const string ExperimentId = "kfWildlifePhoto";
+		readonly List<ScienceData> photos = new List<ScienceData>();
+		// shortcut: the pictures and field notes are kept only for this game session (the science data itself is saved); keep them as files if players miss them
+		internal static readonly Dictionary<string, Texture2D> Pictures = new Dictionary<string, Texture2D>();
+		internal static readonly Dictionary<string, string> Notes = new Dictionary<string, string>();
+
+		public GimbalAxis Pan, Tilt;
+		public ZoomSteps Zoom;
+		Transform panT, tiltT;
+		Quaternion panRest, tiltRest;
+
+		public virtual bool Ready => panT != null && tiltT != null && lens == "";
+		/// <summary>Which half of a species' science its photos fill: "Camera" (craft cameras) or "InPerson" (a Kerbal's own camera).</summary>
+		internal virtual string Half => "Camera";
+		internal virtual string CameraName => part.partInfo.title;
+
+		public override void OnStart(StartState state)
+		{
+			Pan = new GimbalAxis(-panLimit, panLimit, panRate);
+			Tilt = new GimbalAxis(elevationMin, elevationMax, tiltRate);
+			var fovs = new List<float>();
+			foreach (string s in fovSteps.Split(','))
+				if (float.TryParse(s.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float f) && f > 0.5f && f < 120f) fovs.Add(f);
+			Zoom = new ZoomSteps(fovs.ToArray(), zoomSeconds);
+			panT = part.FindModelTransform("pan");
+			tiltT = part.FindModelTransform("tilt");
+			if (panT != null) panRest = panT.localRotation;
+			if (tiltT != null) tiltRest = tiltT.localRotation;
+			Fields["lens"].guiActive = lens != "";
+			Events["View"].active = FaunaParams.Photography();
+			Refresh();
+		}
+
+		public override void OnSave(ConfigNode node) { foreach (ScienceData d in photos) d.Save(node.AddNode("ScienceData")); }   // the node name vessel recovery looks for
+		public override void OnLoad(ConfigNode node)
+		{
+			photos.Clear();
+			foreach (ConfigNode n in node.GetNodes("ScienceData")) photos.Add(new ScienceData(n));
+		}
+
+		/// <summary>The camera half of a species' science on this world: its value from the species, on the world's landed scale.</summary>
+		internal static ScienceSubject Subject(ScienceExperiment exp, SpeciesDef sp, CelestialBody body, string half)
+		{
+			string how = half == "Camera" ? "camera" : "in person";
+			ScienceSubject s = ResearchAndDevelopment.GetExperimentSubject(exp, ExperimentSituations.SrfLanded, body, sp.Name + half, sp.Title + " (" + how + ")");
+			s.subjectValue = s.scienceCap = (float)(Photo.HalfValue(sp) * FaunaWorld.PhotoScience) * Scale(body);   // R&D resets both on every lookup: set each time
+			s.title = "Wildlife photograph: " + sp.Title + " (" + how + "), " + body.bodyName;
+			return s;
+		}
+
+		/// <summary>A moment (a hunt, a kill...) on this world: one subject, whatever species, worth Photo.MomentScience.</summary>
+		internal static ScienceSubject MomentSubject(ScienceExperiment exp, Moment m, CelestialBody body)
+		{
+			string t = Photo.MomentTitle[(int)m];
+			ScienceSubject s = ResearchAndDevelopment.GetExperimentSubject(exp, ExperimentSituations.SrfLanded, body, m.ToString(), t);
+			s.subjectValue = s.scienceCap = (float)(Photo.MomentScience[(int)m] * FaunaWorld.PhotoScience) * Scale(body);
+			s.title = "Wildlife photograph: " + t + ", " + body.bodyName;
+			return s;
+		}
+
+		// the world's landed science over the home world's: photos pay on the same scale as stock surface science
+		static float Scale(CelestialBody body) => body.scienceValues.LandedDataValue / Mathf.Max(0.01f, FlightGlobals.GetHomeBody().scienceValues.LandedDataValue);
+
+		/// <summary>A good shot becomes data on this camera (a better shot of the same animal replaces a worse one), then the results.</summary>
+		internal void Record(SpeciesDef sp, bool alert, Moment moment, Texture2D picture, string note)
+		{
+			CelestialBody b = vessel.mainBody;
+			Bestiary.Photographed(sp, Half, Bestiary.BiomeAt(b, vessel.latitude, vessel.longitude), note);
+			if (moment != Moment.None) Bestiary.Caught(b, moment);
+			ScienceExperiment exp = ResearchAndDevelopment.Instance != null ? ResearchAndDevelopment.GetExperiment(ExperimentId) : null;
+			if (exp == null)   // sandbox: no science, the Bestiary keeps it
+			{
+				ScreenMessages.PostScreenMessage("Photographed: " + sp.Title + (moment != Moment.None ? ", " + Photo.MomentTitle[(int)moment] : "") + ". It is in the Bestiary now.", 4f, ScreenMessageStyle.UPPER_CENTER);
+				Destroy(picture);
+				return;
+			}
+			Store(Subject(exp, sp, b, Half), (float)Photo.DataAmount(dataQuality, alert), picture, note, "a picture of the " + sp.Title, 0.8f);
+			// a moment: one more subject of its own with the same picture, its dialog left of the frame; not halved (a stampede is alarm)
+			if (moment != Moment.None) Store(MomentSubject(exp, moment, b), dataQuality, Instantiate(picture), note, "a picture of " + Photo.MomentTitle[(int)moment], 0.2f);
+		}
+
+		// keeps the shot as this subject's data unless the camera holds as good a one (then the picture goes); the results dialog at x
+		void Store(ScienceSubject subject, float amount, Texture2D picture, string note, string what, float x)
+		{
+			ScienceData had = photos.Find(d => d.subjectID == subject.id);
+			if (had != null && had.dataAmount >= amount)
+			{
+				ScreenMessages.PostScreenMessage("The camera already holds as good " + what + ".", 4f, ScreenMessageStyle.UPPER_CENTER);
+				Destroy(picture);
+				return;
+			}
+			if (had != null) photos.Remove(had);
+			var data = new ScienceData(amount, 1f, 0f, subject.id, subject.title, false, part.flightID);
+			photos.Add(data);
+			if (Pictures.TryGetValue(subject.id, out Texture2D old) && old != null) Destroy(old);
+			Pictures[subject.id] = picture; Notes[subject.id] = note;
+			Refresh();
+			PhotoResults.Show(this, data, x);
+		}
+
+		internal void Transmit(ScienceData d)
+		{
+			IScienceDataTransmitter tx = ScienceUtil.GetBestTransmitter(vessel);
+			if (tx == null) { ScreenMessages.PostScreenMessage("No antenna on this craft can send it.", 3f, ScreenMessageStyle.UPPER_CENTER); return; }
+			tx.TransmitData(new List<ScienceData> { d });
+			DumpData(d);
+		}
+
+		void Refresh()
+		{
+			Events["Review"].active = photos.Count > 0;
+			Events["Review"].guiName = "Review photos (" + photos.Count + ")";
+			Events["TakePhotos"].active = photos.Count > 0;
+		}
+
+		[KSPEvent(guiActive = true, guiName = "Review photos", active = false)]
+		public void Review() => ReviewData();
+
+		[KSPEvent(guiActive = false, guiActiveUnfocused = true, externalToEVAOnly = true, unfocusedRange = 1.5f, guiName = "Take photos", active = false)]
+		public void TakePhotos()
+		{
+			ModuleScienceContainer box = FlightGlobals.ActiveVessel.FindPartModuleImplementing<ModuleScienceContainer>();
+			if (box != null && box.StoreData(new List<IScienceDataContainer> { this }, false)) ScreenMessages.PostScreenMessage("Photos taken.", 3f, ScreenMessageStyle.UPPER_LEFT);
+			Refresh();
+		}
+
+		public ScienceData[] GetData() => photos.ToArray();
+		public int GetScienceCount() => photos.Count;
+		public bool IsRerunnable() => true;
+		public void ReturnData(ScienceData data) { if (data != null && !photos.Contains(data)) photos.Add(data); Refresh(); }
+		public void DumpData(ScienceData data) { photos.Remove(data); Refresh(); }
+		public void ReviewData() { foreach (ScienceData d in photos.ToArray()) PhotoResults.Show(this, d, 0.8f); }
+		public void ReviewDataItem(ScienceData data) => PhotoResults.Show(this, data, 0.8f);
+
+		[KSPEvent(guiActive = true, guiName = "Camera view")]
+		public void View()
+		{
+			if (lens != "") { ScreenMessages.PostScreenMessage("The lens is cracked (" + lens + "). Recover the camera to have it replaced.", 4f, ScreenMessageStyle.UPPER_CENTER); return; }
+			Entering();
+			FieldCameraView.Toggle(this);
+		}
+
+		protected virtual void Entering() { }
+
+		/// <summary>The fragile rule (settings: "Fragile HD camera"): checked while the craft flies under physics, not in the first
+		/// seconds after it comes off rails (KSP's g reading jumps then).</summary>
+		public void FixedUpdate()
+		{
+			if (!HighLogic.LoadedSceneIsFlight || lens != "" || crackPressure <= 0 && crackG <= 0 || vessel == null) return;
+			if (vessel.packed || unpackedAt == 0) { unpackedAt = vessel.packed ? 0 : Time.time; return; }
+			if (Time.time - unpackedAt < 3 || !FaunaParams.FragileHD()) return;
+			string why = Photo.Crack(part.ShieldedFromAirstream, vessel.dynamicPressurekPa, vessel.geeForce, crackPressure, crackG);
+			if (why != null) Crack(why);
+		}
+
+		internal void Crack(string why)
+		{
+			lens = "cracked: " + why;
+			Fields["lens"].guiActive = true;
+			ScreenMessages.PostScreenMessage(part.partInfo.title + ": the lens cracked (" + why + ").", 5f, ScreenMessageStyle.UPPER_CENTER);
+		}
+
+		[KSPAction("Camera view")]
+		public void ViewAction(KSPActionParam p) => View();
+
+		/// <summary>Right mouse drag aims the head, the wheel steps the zoom.</summary>
+		public void Steer(float mouseX, float mouseY, float wheel)
+		{
+			float s = mouseDegrees * Zoom.Fov / Zoom.Fovs[0];
+			Pan.Push(mouseX * s);
+			Tilt.Push(mouseY * s);
+			if (wheel > 0f) Zoom.In(); else if (wheel < 0f) Zoom.Out();
+		}
+
+		public virtual void Update()
+		{
+			if (!HighLogic.LoadedSceneIsFlight || !Ready || Pan == null) return;
+			float dt = Time.deltaTime;   // 0 while paused: the head stops
+			Pan.Step(dt); Tilt.Step(dt); Zoom.Step(dt);
+			// pan about the part's up; the camera turns with it and tilts about its bearing (its pivot is on the pan axis). Unity: a +X
+			// rotation pitches the view down, so looking up is a negative angle
+			Quaternion panQ = Quaternion.AngleAxis(Pan.Value, Vector3.up);
+			panT.localRotation = panQ * panRest;
+			tiltT.localRotation = panQ * Quaternion.AngleAxis(-Tilt.Value, Vector3.right) * tiltRest;
+		}
+
+		/// <summary>Where the picture is taken from: the front lens, along the optical axis (tilt-local +Z), the part's up as the picture's top.</summary>
+		public virtual bool Eye(out Vector3 position, out Quaternion rotation)
+		{
+			position = Vector3.zero; rotation = Quaternion.identity;
+			if (!Ready) return false;
+			position = tiltT.TransformPoint(eyeOffset);
+			Vector3 fwd = tiltT.TransformDirection(tiltRest * Vector3.forward), up = part.transform.up;
+			if (Vector3.Cross(fwd, up).sqrMagnitude < 1e-6f) up = tiltT.up;
+			rotation = Quaternion.LookRotation(fwd, up);
+			return true;
+		}
+	}
+
+	/// <summary>The Kerbal's handheld digital camera: on every EVA Kerbal (kfKerbalCamera.cfg), usable while its inventory holds the item.
+	/// Looks from the Kerbal's eyes, mouse-look in the surface frame (the Unkerbal Things EVA eye view); its photos are the in-person half.</summary>
+	public class ModuleFaunaEyeCamera : ModuleFaunaCamera
+	{
+		[KSPField] public string item = "kfDigitalCamera";
+		bool carried;
+		float nextCheck;
+
+		public override bool Ready => carried && vessel != null && vessel.evaController != null && vessel.mainBody != null;
+		internal override string Half => "InPerson";
+		internal override string CameraName => (PartLoader.getPartInfoByName(item)?.title ?? "Camera") + ", " + vessel.vesselName;
+
+		public override void OnStart(StartState state)
+		{
+			base.OnStart(state);
+			Events["View"].active = false;
+		}
+
+		// the view starts where the Kerbal faces, level; the head turns freely, the eyes 75 degrees down, 70 up
+		protected override void Entering()
+		{
+			Vector3 up = Up(), f = Vector3.ProjectOnPlane(vessel.evaController.transform.forward, up);
+			Pan = new GimbalAxis(-1e5f, 1e5f, 720f, f.sqrMagnitude > 1e-6f ? Vector3.SignedAngle(North(up), f, up) : 0f);
+			Tilt = new GimbalAxis(-75f, 70f, 360f, -5f);
+		}
+
+		Vector3 Up() => (vessel.transform.position - vessel.mainBody.position).normalized;
+		Vector3 North(Vector3 up)
+		{
+			Vector3 n = Vector3.ProjectOnPlane(vessel.mainBody.transform.up, up);
+			return n.sqrMagnitude > 1e-6f ? n.normalized : Vector3.ProjectOnPlane(vessel.evaController.transform.forward, up).normalized;
+		}
+
+		public override void Update()
+		{
+			if (!HighLogic.LoadedSceneIsFlight || Pan == null) return;
+			if (Time.unscaledTime > nextCheck)   // the inventory once a second
+			{
+				nextCheck = Time.unscaledTime + 1f;
+				ModuleInventoryPart inv = part.FindModuleImplementing<ModuleInventoryPart>();
+				carried = inv != null && inv.ContainsPart(item);
+				Events["View"].active = carried && FaunaParams.Photography();
+			}
+			float dt = Time.deltaTime;
+			Pan.Step(dt); Tilt.Step(dt); Zoom.Step(dt);
+		}
+
+		public override bool Eye(out Vector3 position, out Quaternion rotation)
+		{
+			position = Vector3.zero; rotation = Quaternion.identity;
+			if (!Ready) return false;
+			KerbalEVA eva = vessel.evaController;
+			Transform head = eva.helmetTransform != null ? eva.helmetTransform : eva.transform;
+			Vector3 up = Up();
+			rotation = Quaternion.LookRotation(North(up), up) * Quaternion.Euler(-Tilt.Value, Pan.Value, 0f);
+			position = head.position + up * 0.05f + rotation * Vector3.forward * 0.22f;   // in front of the visor
+			return true;
+		}
+	}
+
+	/// <summary>Looking through a wildlife camera: the flight camera itself is moved to the lens each frame (FlightCamera.DeactivateUpdate,
+	/// as the Unkerbal Things imager feed does), so Scatterer, EVE and Parallax draw as usual and nothing is rendered twice. Viewfinder
+	/// with the central frame, a hint on the subject, left click takes the picture. Runs early so the pose is set before ScaledCamera
+	/// copies it (no one-frame lag of sky and planets).</summary>
+	[DefaultExecutionOrder(-500)]
+	public sealed class FieldCameraView : MonoBehaviour
+	{
+		static FieldCameraView view;
+		ModuleFaunaCamera cam;
+		bool taken;
+		Vector3 savedPos; Quaternion savedRot; float savedFov;
+		Vector3 eye; Quaternion look;
+		readonly List<FaunaWorld.Subject> subjects = new List<FaunaWorld.Subject>();
+		readonly List<PhotoCandidate> cands = new List<PhotoCandidate>();
+		int best = -1;
+		string hint = "";
+		float flash;
+		GUIStyle style;
+		bool capturing;   // this frame is drawn without the viewfinder and KSP's UI: the picture
+		KeyCode exitKey = KeyCode.Tab;
+
+		void Start() => exitKey = FaunaParams.CameraExitKey();
+
+		/// <summary>The last picture taken: its subject (null: none counted) and the line shown. For the science step and the tests.</summary>
+		internal static SpeciesDef LastSpecies;
+		internal static PhotoCandidate LastShot;
+		internal static Moment LastMoment;
+		internal static string LastLine;
+		internal static ModuleFaunaCamera Active => view != null ? view.cam : null;
+
+		public static void Toggle(ModuleFaunaCamera m)
+		{
+			if (view != null && view.cam == m) { Destroy(view.gameObject); return; }
+			if (!m.Ready) { ScreenMessages.PostScreenMessage("The camera does not respond.", 3f, ScreenMessageStyle.UPPER_CENTER); return; }
+			if (view == null) view = new GameObject("KerbinFauna camera view").AddComponent<FieldCameraView>();
+			view.cam = m;
+			view.exitKey = FaunaParams.CameraExitKey();
+		}
+
+		void LateUpdate()
+		{
+			FlightCamera fc = FlightCamera.fetch;
+			if (cam == null || !cam.Ready || cam.vessel != FlightGlobals.ActiveVessel || fc == null || MapView.MapIsEnabled
+				|| CameraManager.Instance == null || CameraManager.Instance.currentCameraMode != CameraManager.CameraMode.Flight) { Destroy(gameObject); return; }
+			if (EventSystem.current == null || !EventSystem.current.IsPointerOverGameObject())
+			{
+				bool drag = Input.GetMouseButton(1);
+				cam.Steer(drag ? Input.GetAxis("Mouse X") : 0f, drag ? Input.GetAxis("Mouse Y") : 0f, GameSettings.AXIS_MOUSEWHEEL.GetAxis());
+				if (Input.GetMouseButtonDown(0) && !GUIArea().Contains(new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y))) Shoot();   // not the click on "Leave camera"
+			}
+			if (Input.GetKeyDown(exitKey)) { Destroy(gameObject); return; }
+			if (!cam.Eye(out eye, out look)) return;
+			if (!taken)
+			{
+				savedPos = fc.transform.localPosition; savedRot = fc.transform.localRotation; savedFov = fc.FieldOfView;
+				fc.DeactivateUpdate();
+				taken = true;
+			}
+			fc.transform.SetPositionAndRotation(eye, look);
+			if (Mathf.Abs(fc.FieldOfView - cam.Zoom.Fov) > 0.01f) fc.SetFoV(cam.Zoom.Fov);
+			Judge();
+			flash = Mathf.Max(0f, flash - Time.unscaledDeltaTime);
+		}
+
+		/// <summary>Every animal within reach, placed in the picture (vertical field of view = the zoom's, Unity's convention).</summary>
+		void Judge()
+		{
+			cands.Clear();
+			FaunaWorld w = FaunaWorld.Instance;
+			if (w != null) w.Subjects(eye, cam.range, subjects); else subjects.Clear();
+			float tanH = Mathf.Tan(cam.Zoom.Fov * 0.5f * Mathf.Deg2Rad), aspect = (float)Screen.width / Mathf.Max(1, Screen.height);
+			Quaternion inv = Quaternion.Inverse(look);
+			foreach (FaunaWorld.Subject s in subjects)
+			{
+				Vector3 at = s.at, local = inv * (at - eye);
+				var c = new PhotoCandidate { Species = s.sp.Title, Distance = local.z, Alert = s.alert, Moment = s.moment };
+				if (local.z > 0.1f)
+				{
+					c.X = 0.5 + local.x / (2 * local.z * tanH * aspect);
+					c.Y = 0.5 + local.y / (2 * local.z * tanH);
+					c.HeightFrac = s.size / (2 * local.z * tanH);
+					if (Photo.InFrame(c) && c.Distance <= cam.range) c.Blocked = Physics.Linecast(eye, at, 1 << 15);   // terrain (local scenery) in the way
+						// Parallax grass and leaves have no colliders: a picture through tall grass still counts (accepted as a known limit)
+				}
+				cands.Add(c);
+			}
+			best = Photo.Best(cands, cam.range, out hint);
+		}
+
+		/// <summary>Takes the picture: what it shows, said on screen and kept for the science step.</summary>
+		internal void Shoot()
+		{
+			if (capturing) return;
+			Moment moment = best >= 0 ? Photo.BestMoment(cands, cam.range) : Moment.None;
+			if (best >= 0) StartCoroutine(Take(subjects[best], cands[best], moment));
+			else flash = 0.25f;
+			LastSpecies = best >= 0 ? subjects[best].sp : null;
+			LastShot = best >= 0 ? cands[best] : default;
+			LastMoment = moment;
+			LastLine = best >= 0 ? "Photographed: " + cands[best].Species + (cands[best].Alert ? " (it had seen you)" : "") + (moment != Moment.None ? ", and " + Photo.MomentTitle[(int)moment] + "!" : "") : "No subject: " + hint;
+			ScreenMessages.PostScreenMessage(LastLine, 4f, ScreenMessageStyle.UPPER_CENTER);
+			Debug.Log("[KerbinFauna] photo: " + LastLine + (best >= 0 ? ", " + (LastShot.HeightFrac * 100).ToString("F0", CultureInfo.InvariantCulture) + " % of the frame at " + LastShot.Distance.ToString("F0", CultureInfo.InvariantCulture) + " m" : ""));
+		}
+
+		/// <summary>The picture: this frame drawn without the viewfinder and KSP's UI, 512 px wide; then the flash and the data.</summary>
+		System.Collections.IEnumerator Take(FaunaWorld.Subject s, PhotoCandidate c, Moment moment)
+		{
+			capturing = true;
+			Camera ui = KSP.UI.UIMasterController.Instance != null ? KSP.UI.UIMasterController.Instance.uiCamera : null;
+			bool uiWas = ui != null && ui.enabled;
+			if (ui != null) ui.enabled = false;
+			yield return new WaitForEndOfFrame();
+			Texture2D full = ScreenCapture.CaptureScreenshotAsTexture();
+			if (ui != null) ui.enabled = uiWas;
+			capturing = false;
+			flash = 0.25f;
+			if (full == null) yield break;
+			int pw = 512, ph = Mathf.Max(1, 512 * full.height / full.width);
+			var rt = RenderTexture.GetTemporary(pw, ph);
+			RenderTexture prev = RenderTexture.active;   // before the Blit: it makes rt the active target
+			Graphics.Blit(full, rt);
+			RenderTexture.active = rt;
+			var pic = new Texture2D(pw, ph, TextureFormat.RGB24, false);
+			pic.ReadPixels(new Rect(0, 0, pw, ph), 0, 0);
+			pic.Apply();
+			RenderTexture.active = prev;
+			RenderTexture.ReleaseTemporary(rt);
+			Destroy(full);
+			if (cam != null) cam.Record(s.sp, s.alert, moment, pic, Note(s, c, moment));
+			else Destroy(pic);
+		}
+
+		// the field note under the picture: what, where, how far, and whether it knew
+		string Note(FaunaWorld.Subject s, PhotoCandidate c, Moment moment)
+		{
+			CelestialBody b = cam.vessel.mainBody;
+			string biome = ScienceUtil.GetExperimentBiome(b, b.GetLatitude(s.at), b.GetLongitude(s.at));
+			CultureInfo ci = CultureInfo.InvariantCulture;
+			return s.sp.Title + ", " + b.bodyName + " " + biome + ", " + c.Distance.ToString("F0", ci) + " m, " + cam.Zoom.Power.ToString("0.0", ci) + "x zoom. "
+				+ (s.alert ? "It had already seen us: head up, ready to bolt. A calm shot would tell more." : "Calm, going about its day: it never knew we were there.")
+				+ (moment != Moment.None ? " Caught on the picture: " + Photo.MomentTitle[(int)moment] + "." : "");
+		}
+
+		internal static string TestAim() => view == null ? "no view" : view.subjects.Count + " animals in reach, " + view.cands.Count(c => Photo.InFrame(c)) + " in the frame"
+			+ (view.subjects.Count > 0 ? ", the nearest " + Vector3.Angle(view.look * Vector3.forward, (Vector3)view.subjects.OrderBy(s => (s.at - (Vector3d)view.eye).sqrMagnitude).First().at - view.eye).ToString("F1", CultureInfo.InvariantCulture) + " deg off the axis" : "");
+
+		internal static void TestShoot() { if (view != null) view.Shoot(); }
+
+		// the viewfinder's text lines and button sit top left, clear of KSP's navball, staging, portraits and toolbar
+		static int FontSize() => Mathf.Max(12, Mathf.RoundToInt(Screen.height / 1080f * 20f));
+		static Rect GUIArea() { float lh = FontSize() * 1.4f, pad = Screen.height * 0.03f; return new Rect(pad, pad + 3.2f * lh, 150, 36); }   // "Leave camera" (screen space, top left origin)
+
+		void OnGUI()
+		{
+			if (!taken || cam == null || capturing) return;
+			float w = Screen.width, h = Screen.height;
+			if (style == null) style = new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold };
+			style.fontSize = FontSize();
+			float lh = style.fontSize * 1.4f, pad = h * 0.03f;
+			if (GUI.Button(GUIArea(), "Leave camera")) { Destroy(gameObject); return; }
+			if (Event.current.type != EventType.Repaint) return;
+			Color old = GUI.color;
+			// the central frame: corner marks, and a small cross in the middle
+			float fw = w * (float)Photo.Frame, fh = h * (float)Photo.Frame, x0 = (w - fw) / 2, y0 = (h - fh) / 2, len = h * 0.04f, t = Mathf.Max(2f, h / 540f);
+			GUI.color = best >= 0 ? (cands[best].Alert ? new Color(1f, 0.8f, 0.3f, 0.9f) : new Color(0.5f, 1f, 0.5f, 0.9f)) : new Color(1f, 1f, 1f, 0.7f);
+			foreach (var c in new[] { new Vector2(x0, y0), new Vector2(x0 + fw, y0), new Vector2(x0, y0 + fh), new Vector2(x0 + fw, y0 + fh) })
+			{
+				float sx = c.x > w / 2 ? -1 : 1, sy = c.y > h / 2 ? -1 : 1;
+				GUI.DrawTexture(new Rect(sx > 0 ? c.x : c.x - len, sy > 0 ? c.y : c.y - t, len, t), Texture2D.whiteTexture);
+				GUI.DrawTexture(new Rect(sx > 0 ? c.x : c.x - t, sy > 0 ? c.y : c.y - len, t, len), Texture2D.whiteTexture);
+			}
+			GUI.DrawTexture(new Rect(w / 2 - len / 4, h / 2 - t / 2, len / 2, t), Texture2D.whiteTexture);
+			GUI.DrawTexture(new Rect(w / 2 - t / 2, h / 2 - len / 4, t, len / 2), Texture2D.whiteTexture);
+			CultureInfo ci = CultureInfo.InvariantCulture;
+			Label(new Rect(pad, pad, w * 0.5f, lh), cam.CameraName.ToUpperInvariant());
+			Label(new Rect(pad, pad + lh, w * 0.5f, lh), "AZ " + cam.Pan.Value.ToString("+000;-000", ci) + "   EL " + cam.Tilt.Value.ToString("+00;-00", ci) + "   " + cam.Zoom.Power.ToString("0.0", ci) + "x");
+			Label(new Rect(w * 0.25f, y0 - lh * 1.4f, w * 0.5f, lh), hint, TextAnchor.UpperCenter);
+			Label(new Rect(pad, pad + 2 * lh, w * 0.5f, lh), "click: shoot   right drag: aim   wheel: zoom   " + exitKey + ": leave");
+			if (flash > 0f) { GUI.color = new Color(1f, 1f, 1f, flash * 3f); GUI.DrawTexture(new Rect(0, 0, w, h), Texture2D.whiteTexture); }
+			GUI.color = old;
+		}
+
+		void Label(Rect r, string text, TextAnchor a = TextAnchor.UpperLeft)
+		{
+			style.alignment = a;
+			Color c = GUI.color;
+			GUI.color = new Color(0f, 0f, 0f, 0.7f);
+			GUI.Label(new Rect(r.x + 1, r.y + 1, r.width, r.height), text, style);
+			GUI.color = c;
+			GUI.Label(r, text, style);
+		}
+
+		/// <summary>Gives the flight camera back as it was (orbit distance, rotation, field of view).</summary>
+		void OnDestroy()
+		{
+			if (view == this) view = null;
+			FlightCamera fc = FlightCamera.fetch;
+			if (!taken || fc == null) return;
+			fc.transform.localPosition = savedPos; fc.transform.localRotation = savedRot;
+			fc.SetFoV(savedFov);
+			fc.ActivateUpdate();
+		}
+	}
+
+	/// <summary>The results of a wildlife photograph: the picture, the field note, its science; keep, send or throw away.</summary>
+	static class PhotoResults
+	{
+		internal static void Show(ModuleFaunaCamera cam, ScienceData data, float x)
+		{
+			ModuleFaunaCamera.Pictures.TryGetValue(data.subjectID, out Texture2D pic);
+			ModuleFaunaCamera.Notes.TryGetValue(data.subjectID, out string note);
+			ScienceSubject subject = ResearchAndDevelopment.GetSubjectByID(data.subjectID);
+			float mult = HighLogic.CurrentGame != null ? HighLogic.CurrentGame.Parameters.Career.ScienceGainMultiplier : 1f;
+			string value = subject != null && HighLogic.CurrentGame != null && HighLogic.CurrentGame.Mode != Game.Modes.SANDBOX
+				? "Science: " + (ResearchAndDevelopment.GetScienceValue(data.dataAmount, subject) * mult).ToString("0.0", CultureInfo.InvariantCulture)
+					+ " (this subject so far: " + (subject.science * mult).ToString("0.0", CultureInfo.InvariantCulture) + " of " + (subject.scienceCap * mult).ToString("0.0", CultureInfo.InvariantCulture) + ")"
+				: "";
+			var items = new List<DialogGUIBase>();
+			if (pic != null) items.Add(new DialogGUIImage(new Vector2(480f, 480f * pic.height / pic.width), Vector2.zero, Color.white, pic));
+			items.Add(new DialogGUILabel((note ?? data.title) + "\n" + value, true, true));
+			items.Add(new DialogGUIHorizontalLayout(
+				new DialogGUIButton("Keep", () => { }, true),
+				new DialogGUIButton("Transmit", () => cam.Transmit(data), true),
+				new DialogGUIButton("Discard", () => cam.DumpData(data), true)));
+			// one name per subject: KSP closes an open dialog of the same name (a moment's would close its species' one)
+			// beside the viewfinder's frame (x, y: screen fractions; a species right, a moment left), so the animal stays in view; not modal: aiming goes on
+			PopupDialog.SpawnPopupDialog(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+				new MultiOptionDialog("kfPhotoResult " + data.subjectID, "", data.title, HighLogic.UISkin, new Rect(x, 0.5f, 500f, 100f), items.ToArray()), false, HighLogic.UISkin, false);
+		}
+	}
+}

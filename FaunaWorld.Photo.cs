@@ -1,0 +1,52 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using KerbinFauna.Logic;
+using UnityEngine;
+
+namespace KerbinFauna
+{
+	// What a wildlife camera can photograph (FieldCamera.cs asks; Logic/Photo.cs judges the shot).
+	public sealed partial class FaunaWorld
+	{
+		internal struct Subject { public SpeciesDef sp; public Vector3d at; public double size; public bool alert; public Moment moment; }
+
+		IEnumerable<LiveHerd> Flocks() => herds.Concat(swarms.SelectMany(w => w.flocks).Select(g => g.frame)).Where(h => h != null && h.flock != null);
+
+		/// <summary>Everything within range of eye: each animal at its middle, sized by its biggest dimension; each GPU flock as its centre.</summary>
+		internal void Subjects(Vector3d eye, double range, List<Subject> into)
+		{
+			into.Clear();
+			double r2 = range * range;
+			foreach (LiveHerd h in herds)
+			{
+				if (h.school != null || h.flock != null || h.body != FlightGlobals.currentMainBody) continue;   // schools: under water, not photographed; flocks below
+				Herd hd = h.herd;
+				Vector3d o = HerdWorld(h, 0, 0);
+				Vector3d up = (o - h.body.position).normalized;
+				Vector3d d = o - eye;   // o is at sea level: measure along the ground, the eye may stand far above it
+				if ((d - up * Vector3d.Dot(d, up)).magnitude > range + hd.S.Range + 500) continue;   // the whole herd is out of reach
+				double size = Math.Max(h.sp.Height, Math.Max(h.sp.Length, h.sp.Width));
+				int fleeing = 0;   // a stampede is a land herd's (fliers fleeing take off: no stampede)
+				if (h.sp.Stats.Medium == Medium.Land) foreach (Animal a in hd.A) if (a.Alive && a.State == AnimalState.Flee) fleeing++;
+				for (int i = 0; i < hd.A.Length; i++)
+				{
+					if (!hd.A[i].Alive) continue;
+					Vector3d p = AnimalWorld(h, i) + up * (h.sp.Height / 2);
+					if ((p - eye).sqrMagnitude > r2) continue;
+					AnimalState s = hd.A[i].State;
+					into.Add(new Subject { sp = h.sp, at = p, size = size, alert = hd.ThreatTimer > 0 || s == AnimalState.Alert || s == AnimalState.Flee, moment = Photo.MomentOf(s, fleeing) });
+				}
+			}
+			foreach (LiveHerd h in Flocks())
+			{
+				if (h.body != FlightGlobals.currentMainBody || h.flock.Alive == 0) continue;
+				Vector3d c = (Vector3d)SchoolFrame(h).MultiplyPoint3x4(h.flock.Centre);
+				// shortcut: a flock counts as one 10 m subject at its centre, calm; upgrade when flocks are photographed as birds (GPU readback of a few positions)
+				// a migrating swarm's flock (not one of the herds); a roost lifting: flying again with part of it still on its perches
+				Moment m = !herds.Contains(h) ? Moment.Migration : h.flock.Now == BirdFlock.Mode.Flying && h.flock.Grounded > 0 && h.flock.Grounded < h.flock.Alive ? Moment.RoostLifting : Moment.None;
+				if ((c - eye).sqrMagnitude <= r2) into.Add(new Subject { sp = h.sp, at = c, size = 10, alert = false, moment = m });
+			}
+		}
+	}
+}

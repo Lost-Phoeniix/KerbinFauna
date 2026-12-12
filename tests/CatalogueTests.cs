@@ -7,7 +7,7 @@ static class CatalogueTests
 {
     static readonly string GameData = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "GameData");
 
-    static Catalogue Load(string extra = "", params string[] disabled)
+    internal static Catalogue Load(string extra = "", params string[] disabled)
     {
         var sp = Cfg.Files(GameData, "FAUNA_SPECIES");
         var bi = Cfg.Files(GameData, "FAUNA_BIOMES");
@@ -20,16 +20,18 @@ static class CatalogueTests
     static SpeciesDef Get(Catalogue c, string name) => c.Species.Find(s => s.Name == name);
     /// <summary>A fresh copy of a shipped species' stats (tests may change it).</summary>
     public static SpeciesStats Stats(string name) => Get(Load(), name).Stats;
+    public static SpeciesDef Shipped(string name) => Get(Load(), name);
 
     public static void Run()
     {
         var c = Load();
-        P.Check("shipped cfgs: 6 species, no warnings", c.Species.Count == 6 && c.Warnings.Count == 0, string.Join(" | ", c.Warnings));
+        int n = Directory.GetFiles(Path.Combine(GameData, "Species"), "*.cfg").Length;   // one species per shipped file
+        P.Check("shipped cfgs: " + n + " species, no warnings", n >= 6 && c.Species.Count == n && c.Warnings.Count == 0, string.Join(" | ", c.Warnings));
         SpeciesDef strider = Get(c, "strider"), crag = Get(c, "cragbuck"), gloam = Get(c, "gloamer");
         P.Check("cfg values arrive", strider.Stats.RunSpeed == 13 && strider.Length == 1.9 && gloam.Stats.Diet == Diet.Predator && gloam.Stats.Activity == Activity.Night && strider.Model.Get("asset") == "strider",
             "run " + strider.Stats.RunSpeed + ", length " + strider.Length);
-        P.Check("strider lives in Kerbin's grasslands", c.Density(strider, "Kerbin", "Grasslands", 100, 0) == 0.15);
-        P.Check("biome names ignore case and spaces", c.Density(strider, "kerbin", "grass lands", 100, 0) == 0.15 && c.Density(strider, "Kerbin", "Tundra", 100, 60) > 0);
+        P.Check("strider lives in Kerbin's grasslands", c.Density(strider, "Kerbin", "Grasslands", 100, 0) == 0.03);
+        P.Check("biome names ignore case and spaces", c.Density(strider, "kerbin", "grass lands", 100, 0) == 0.03 && c.Density(strider, "Kerbin", "Tundra", 100, 60) > 0);
         P.Check("not on mountains, ice or sea", c.Density(strider, "Kerbin", "Mountains", 1500, 0) == 0 && c.Density(strider, "Kerbin", "Ice Caps", 100, 80) == 0 && c.Density(strider, "Kerbin", "Water", -50, 0) == 0);
         P.Check("altitude limits", c.Density(strider, "Kerbin", "Highlands", 3000, 0) == 0 && c.Density(crag, "Kerbin", "Mountains", 1500, 0) == 0.08 && c.Density(crag, "Kerbin", "Mountains", 200, 0) == 0);
         P.Check("nothing on a body without a biome map", c.Density(strider, "Duna", "Grasslands", 100, 0) == 0 && !c.CanLiveOn(strider, "Duna") && c.CanLiveOn(strider, "Kerbin"));
@@ -57,7 +59,7 @@ FAUNA_SPECIES
 }";
         c = Load(lurker);
         var l = Get(c, "lurker");
-        P.Check("third-party species loads without warnings", l != null && c.Species.Count == 7 && c.Warnings.Count == 0, string.Join(" | ", c.Warnings));
+        P.Check("third-party species loads without warnings", l != null && c.Species.Count == n + 1 && c.Warnings.Count == 0, string.Join(" | ", c.Warnings));
         P.Check("explicit body habitat", c.Density(l, "Mun", "Midlands", 0, 0) == 0.2 && c.Density(l, "Mun", "Highlands", 0, 0) == 0 && c.CanLiveOn(l, "Mun"));
         P.Check("tag habitat on Kerbin too", c.Density(l, "Kerbin", "Deserts", 300, 10) == 0.05);
         P.Check("cross-species prey", Catalogue.Eats(l, Get(c, "strider")) && !Catalogue.Eats(l, Get(c, "cragbuck")));
@@ -70,7 +72,7 @@ FAUNA_SPECIES
         P.Check("README example loads without warnings", ex != null && c.Warnings.Count == 0 && ex.Stats.ChaseRadius == 25 && ex.Model.Nodes.Count == 1, string.Join(" | ", c.Warnings));
 
         c = Load("", "strider");
-        P.Check("disabledSpecies removes a creature", Get(c, "strider") == null && c.Species.Count == 5);
+        P.Check("disabledSpecies removes a creature", Get(c, "strider") == null && c.Species.Count == n - 1);
         c = Load("FAUNA_SPECIES { name = strider \n runSpeed = 20 \n runspeeed = 3 \n HABITAT { tags = grassland\n } }");
         P.Check("a later definition replaces one, with a warning", Get(c, "strider").Stats.RunSpeed == 20 && c.Warnings.Exists(w => w.Contains("twice")));
         P.Check("typos are reported", c.Warnings.Exists(w => w.Contains("runspeeed")));

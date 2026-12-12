@@ -1,4 +1,6 @@
 # Builds the DLL and lays out out/GameData/KerbinFauna, ready to copy into a KSP install (this script never writes to one).
+# -Zip also makes out/KerbinFauna-<version>.zip, the release download.
+param([switch]$Zip)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 dotnet build KerbinFauna.csproj -c Release -v q -o "$PSScriptRoot\bin" | Out-Null
@@ -8,5 +10,19 @@ if (Test-Path "$PSScriptRoot\out") { Remove-Item -Recurse -Force "$PSScriptRoot\
 New-Item -ItemType Directory -Force "$dst\Plugins" | Out-Null
 Copy-Item "$PSScriptRoot\bin\KerbinFauna.dll" "$dst\Plugins\"
 Copy-Item -Recurse "$PSScriptRoot\GameData\*" $dst
+# the models: built outside this repo (work\kk\fauna-tools\build-fauna-bundle.ps1) and too big for git; without them every species is a placeholder.
+# In a fresh clone, put the fauna.bundle of a release zip next to this script.
+$bundle = "$PSScriptRoot\..\..\work\kk\fauna-bundle\fauna.bundle", "$PSScriptRoot\fauna.bundle" | Where-Object { Test-Path $_ } | Select-Object -First 1
+if ($bundle) { Copy-Item $bundle "$dst\fauna.bundle" } elseif ($Zip) { throw 'no fauna.bundle: a release needs the models' } else { Write-Warning 'no fauna.bundle: placeholders only' }
+# KSP Retooled's (Unity 6) builds of it, by work\kk\fauna-tools\build-fauna-bundle6.ps1; FaunaWorld.ForThisUnity picks one there
+$six = Get-ChildItem "$PSScriptRoot\..\..\work\kk\fauna-bundle6\fauna-unity6-*.bundle" -ErrorAction SilentlyContinue
+if ($six) { Copy-Item $six.FullName $dst }
 Copy-Item "$PSScriptRoot\LICENSE", "$PSScriptRoot\CREDITS.md", "$PSScriptRoot\README.md" $dst
 Get-ChildItem -Recurse $dst | ForEach-Object { $_.FullName.Substring($dst.Length + 1) }
+if ($Zip) {
+    $v = (Get-Content "$dst\KerbinFauna.version" -Raw | ConvertFrom-Json).VERSION
+    $file = "KerbinFauna-$($v.MAJOR).$($v.MINOR).$($v.PATCH).zip"
+    & "$env:SystemRoot\System32\tar.exe" -a -c -f "$PSScriptRoot\out\$file" -C "$PSScriptRoot\out" GameData   # Compress-Archive here writes backslash paths
+    if ($LASTEXITCODE) { throw 'zip failed' }
+    "out\$file"
+}

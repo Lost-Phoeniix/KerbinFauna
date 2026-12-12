@@ -1,7 +1,7 @@
 using System;
 using KerbinFauna.Logic;
 
-// Offline checks of everything in Logic/: herd motion and behaviour, the species catalogue with the shipped cfg files, the ecosystem.
+// Offline checks of everything in Logic/: herd motion and behaviour, the species catalogue with the shipped cfg files, the ecosystem, the camera.
 static class P
 {
     static int fails;
@@ -14,11 +14,16 @@ static class P
     static void Main()
     {
         if (Environment.GetEnvironmentVariable("TRACE") == "1") { Trace.Hunt(); return; }
+        if (Environment.GetEnvironmentVariable("HUNT") is string hp) { if (hp == "all") HuntTests.Report(); else HuntTests.Trace(hp.Split(',')[0], hp.Split(',')[1]); return; }
         HerdTests();
         CatalogueTests.Run();
         BehaviourTests.Run();
         FlightTests.Run();
         EcologyTests.Run();
+        HuntTests.Run();
+        BigHerdTests.Run();
+        MigrationTests.Run();
+        PhotoTests.Run();
         Console.WriteLine(fails == 0 ? "ALL PASS" : fails + " FAILED");
         Environment.Exit(fails == 0 ? 0 : 1);
     }
@@ -148,6 +153,18 @@ static class P
         double maxX = -1e9;
         for (int k = 0; k < 30000; k++) { if (k == 1000) h.Threaten(-100, 0, 20); h.Step(dt, t += dt); foreach (var a in h.A) maxX = Math.Max(maxX, a.X); }
         Check("stays out of the sea", maxX < 95, "max x " + maxX.ToString("F1") + " m (shore at 80; momentum)");
+
+        // a clearing (the space centre) over where the herd starts grazing, its own spot (0, 0) just outside: nobody stays in it, nobody grazes into it
+        double qx = 0, qy = 0, qr = 0;
+        Func<double, double, bool> clear = (x, y) => (x - qx) * (x - qx) + (y - qy) * (y - qy) > qr * qr;
+        h = new Herd(Strider(), 30, 9, t) { Habitable = clear };
+        qx = h.GroupX; qy = h.GroupY; qr = Math.Min(Math.Sqrt(qx * qx + qy * qy) - 5, 40);
+        int rawIn = 0, startIn = 0, laterIn = 0;
+        foreach (var a in h.A) if (!clear(a.X, a.Y)) rawIn++;
+        h.Settle();
+        foreach (var a in h.A) if (!clear(a.X, a.Y)) startIn++;
+        for (int k = 0; k < 30000; k++) { h.Step(dt, t += dt); foreach (var a in h.A) if ((a.X - qx) * (a.X - qx) + (a.Y - qy) * (a.Y - qy) < (qr - 5) * (qr - 5)) laterIn++; }
+        Check("clearing stays clear", rawIn > 0 && startIn == 0 && laterIn == 0, rawIn + " placed inside, " + startIn + " left after Settle, " + laterIn + " steps 5 m deep inside later");
 
         // eaten animals stay out
         h = new Herd(s, 5, 6, t);
