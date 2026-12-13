@@ -14,11 +14,14 @@ namespace KerbinFauna.Logic
 		{
 			{ "idle", new[] { "idle", "iddle", "breath", "stand", "rest pose", "wait" } }, { "walk", new[] { "walk", "wander", "crawl", "slither" } },
 			{ "run", new[] { "run", "gallop", "sprint", "trot", "charge" } }, { "graze", new[] { "graz", "eat", "feed", "forag", "peck" } },
-			{ "eat", new[] { "eat", "feed", "bite", "graz", "chew" } }, { "rest", new[] { "sleep", "lie", "lay", "rest", "sit" } },
+			{ "eat", new[] { "eat", "feed", "bite", "graz", "chew" } }, { "rest", new[] { "sleep", "lying", "lie", "lay", "sit", "rest" } },
 			{ "alert", new[] { "alert", "look", "aware", "watch", "listen", "roar", "howl" } }, { "stalk", new[] { "stalk", "sneak", "creep", "crouch", "prowl" } },
 			{ "die", new[] { "die", "death", "dead", "dying" } }, { "fly", new[] { "fly", "flap", "flight" } }, { "glide", new[] { "glid", "soar" } },
 			{ "takeoff", new[] { "takeoff", "take off", "take_off", "take-off", "launch", "lift" } }, { "land", new[] { "landing", "land" } }, { "swim", new[] { "swim" } }
 		};
+
+		// a way from one pose to the next, sideways, or something it doesn't do every day
+		static readonly string[] odd = { " to ", "_to_", "start", "end", "left", "right", "back", "turn", "stop", "attack", "jump", "hit", "damage", "egg", "angry", "aggress", "combat" };
 
 		/// <summary>The clip for each role, guessed from the names; a role nothing fits is left out.</summary>
 		public static Dictionary<string, string> Guess(ICollection<string> clips)
@@ -26,7 +29,7 @@ namespace KerbinFauna.Logic
 			var r = new Dictionary<string, string>();
 			foreach (string role in Roles)
 			{
-				double best = 0;
+				double best = 50;   // a worse fit than that is left for the creator
 				foreach (string c in clips)
 				{
 					string n = c.ToLowerInvariant();
@@ -36,8 +39,10 @@ namespace KerbinFauna.Logic
 						if (at < 0) continue;
 						// another animal part's word inside ("believe" holds "lie"): a word starts at the name's start or after a non-letter, or a capital
 						if (at > 0 && char.IsLetter(n[at - 1]) && !char.IsUpper(c[at])) continue;
-						double score = 100 - 10 * w - 0.2 * n.Length;
-						foreach (string turn in new[] { " to ", "_to_", "2", "start", "end", "left", "right", "back", "turn", "stop", "attack", "jump" }) if (n.Contains(turn)) score -= 40;   // a way from one pose to the next, or sideways
+						double score = 100 - 5 * w - 0.2 * n.Length;
+						foreach (string other in odd) if (n.Contains(other)) score -= 40;
+						if (role != "die" && (n.Contains("death") || n.Contains("dead"))) score -= 60;
+						if (role != "idle" && n.Contains("idle") || role == "idle" && (n.Contains("lying") || n.Contains("sit") || n.Contains("look") || n.Contains("shake") || n.Contains("swim") || n.Contains("fly") || n.Contains("flight"))) score -= 30;
 						if (score > best) { best = score; r[role] = c; }
 						break;
 					}
