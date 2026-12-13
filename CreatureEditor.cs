@@ -43,6 +43,9 @@ namespace KerbinFauna
 			GameObject stage, ground, kerbal; Camera cam; Light sun; Material soil, green, red; Texture2D soilTex;
 			readonly List<Camera> camsOff = new List<Camera>(); readonly List<Light> lightsOff = new List<Light>();
 			Color ambient; AmbientMode mode; bool fog;
+			internal float slope;   // degrees, uphill ahead
+			Quaternion Tilt => Quaternion.Euler(-slope, 0f, 0f);
+			float Rise => Mathf.Tan(slope * Mathf.Deg2Rad);
 			float yaw = 120f, pitch = 12f, zoom = 1f, way, light = 50f, square = 1f;
 			// what plays
 			internal string role = "walk";
@@ -50,10 +53,10 @@ namespace KerbinFauna
 			string solo; float soloAt; bool paused, herding, cutting, typing; double herdTime;
 			LiveHerd one, many; readonly Ecosystem world = new Ecosystem();
 			float share; int shown;
-			sealed class Foot { public string Name; public float[] Slide; }   // per 1/32 of the cycle: how far off the ground's speed a planted foot moves (-1: in the air)
+			sealed class Foot { public string Name; public float[] Pace; }   // per 1/32 of the cycle: how fast a planted foot moves back, as a share of the animal's speed (NaN: in the air)
 			readonly Dictionary<string, List<Foot>> feet = new Dictionary<string, List<Foot>>();
 			readonly List<GameObject> marks = new List<GameObject>();
-			internal float slide = -1f;   // mean of Slide over the planted feet of the clip that plays
+			internal float slide = -1f;   // how far off the ground's speed the planted feet of the clip that plays are, on average
 			// the window
 			internal int tab; Vector2 scroll, scroll2; float ui = 1f; GUIStyle small, head, warn;
 			string picking = "idle", cutName = "", folder = "MyAnimals", sure; float cutA, cutB = 1f;
@@ -390,23 +393,26 @@ namespace KerbinFauna
 						if (carrier != null) carrier.localPosition -= travel * ((float)k / n);
 						for (int f = 0; f < legs.Length; f++)
 						{
-							at[f, k] = vis.fix.MultiplyPoint3x4(probe.transform.InverseTransformPoint(Lowest(legs[f])));
+							at[f, k] = vis.fix.MultiplyPoint3x4(probe.transform.InverseTransformPoint(Lowest(legs[f], Vector3.up)));
 							low[f] = Mathf.Min(low[f], at[f, k].y);
 						}
 					}
 					float band = 0.03f * (float)def.Height; var r = new List<Foot>();
 					for (int f = 0; f < legs.Length; f++)
 					{
-						var foot = new Foot { Name = legs[f].name, Slide = new float[n] }; r.Add(foot);
+						var foot = new Foot { Name = legs[f].name, Pace = new float[n] }; r.Add(foot);
 						for (int k = 0; k < n; k++)
-							foot.Slide[k] = Mathf.Max(at[f, k].y, at[f, k + 1].y) > low[f] + band ? -1f : Mathf.Abs((at[f, k].z - at[f, k + 1].z) / step - speed) / Mathf.Max(speed, 0.01f);
+							foot.Pace[k] = Mathf.Max(at[f, k].y, at[f, k + 1].y) > low[f] + band ? float.NaN : (at[f, k].z - at[f, k + 1].z) / step / Mathf.Max(speed, 0.01f);
 					}
 					return r;
 				}
 				finally { DestroyImmediate(probe); }
 			}
 
-			static Vector3 Lowest(Transform leg) { Vector3 p = leg.position; foreach (Transform t in leg.GetComponentsInChildren<Transform>(true)) if (t.position.y < p.y) p = t.position; return p; }
+			static Vector3 Lowest(Transform leg, Vector3 up) { Vector3 p = leg.position; foreach (Transform t in leg.GetComponentsInChildren<Transform>(true)) if (Vector3.Dot(t.position - p, up) < 0f) p = t.position; return p; }
+
+			// on the ground the body lies in the ground's plane, as in flight (FaunaWorld.Rotation)
+			Quaternion Lie(Animal a) => def.Stats.Medium == Medium.Water || Herd.Airborne(a) ? Quaternion.identity : Tilt;
 
 			// ---- every frame ----
 
@@ -454,7 +460,7 @@ namespace KerbinFauna
 					Alive = !dead, Carcass = dead, Timer = timer, Heading = Math.PI / 2, Speed = speed, Z = up ? 10 : near ? 1 : 0, VZ = role == "glide" ? -1 : role == "takeoff" ? 1 : role == "land" ? -0.5 : 0,
 					State = role == "graze" ? AnimalState.Graze : role == "eat" ? AnimalState.Eat : role == "rest" ? AnimalState.Rest : role == "alert" ? AnimalState.Alert : role == "stalk" ? AnimalState.Stalk : role == "land" ? AnimalState.Land : role == "run" ? AnimalState.Flee : AnimalState.Walk
 				};
-				Pose(one, 0, Vector3.zero, Quaternion.identity, vis);
+				Pose(one, 0, Vector3.zero, Lie(a[0]), vis);
 				if (solo != null && m.anim != null && m.anim[solo] != null)
 				{
 					// a clip by itself, or the piece of it that is being cut out
@@ -470,7 +476,7 @@ namespace KerbinFauna
 					{
 						// no death clip: it keels over, as Draw has it
 						float down = Mathf.Clamp01((float)timer / 0.7f), roll = 90f * down * down;
-						Matrix4x4 w = Matrix4x4.TRS(new Vector3(0f, Mathf.Sin(roll * Mathf.Deg2Rad) * (float)def.Width * 0.5f, 0f), Quaternion.Euler(0f, 0f, -roll), Vector3.one) * vis.fix;
+						Matrix4x4 w = Matrix4x4.Rotate(Lie(a[0])) * Matrix4x4.TRS(new Vector3(0f, Mathf.Sin(roll * Mathf.Deg2Rad) * (float)def.Width * 0.5f, 0f), Quaternion.Euler(0f, 0f, -roll), Vector3.one) * vis.fix;
 						m.go.transform.SetPositionAndRotation(w.GetColumn(3), w.rotation);
 					}
 				}
@@ -492,12 +498,12 @@ namespace KerbinFauna
 					Level lv = vis.levels[l]; List<DrawPart> parts = lv.parts;
 					string c = role == "die" ? vis.die : speed > 0f || role == "rest" ? clip : null;
 					if (c != null && lv.flips.TryGetValue(c, out Flip f)) parts = f.frames[(int)(one.phase[0] * f.frames.Length) % f.frames.Length];
-					Matrix4x4 at = Matrix4x4.Translate(Beside(l)) * vis.fix;
+					Matrix4x4 at = Matrix4x4.TRS(Beside(l), Lie(one.member.Herd.A[0]), Vector3.one) * vis.fix;
 					foreach (DrawPart p in parts) for (int s = 0; s < p.mats.Length && s < p.mesh.subMeshCount; s++) if (p.mats[s] != null) Graphics.DrawMesh(p.mesh, at * p.local, p.mats[s], Layer, cam, s);
 				}
 			}
 
-			Vector3 Beside(int l) => new Vector3(0f, 0f, -l * 1.25f * (float)Math.Max(def.Length, def.Width));
+			Vector3 Beside(int l) => Tilt * new Vector3(0f, 0f, -l * 1.25f * (float)Math.Max(def.Length, def.Width));
 
 			// the real herd logic on flat ground
 			void Roam(float dt)
@@ -508,9 +514,10 @@ namespace KerbinFauna
 				foreach (Animal b in a) mid += At(b) / a.Length;
 				for (int i = 0; i < a.Length; i++)
 				{
-					Quaternion q = Quaternion.LookRotation(new Vector3((float)Math.Cos(a[i].Heading), 0f, (float)Math.Sin(a[i].Heading))) * Quaternion.Euler(0f, 0f, -(float)Bank(def, a[i]));
+					Vector3 up = Lie(a[i]) * Vector3.up, p = At(a[i]) - mid; p.y += p.z * Rise;
+					Quaternion q = Quaternion.LookRotation(Vector3.ProjectOnPlane(new Vector3((float)Math.Cos(a[i].Heading), 0f, (float)Math.Sin(a[i].Heading)), up), up) * Quaternion.Euler(0f, 0f, -(float)Bank(def, a[i]));
 					NearModel m = many.near[i];
-					Pose(many, i, At(a[i]) - mid, q, vis);
+					Pose(many, i, p, q, vis);
 					if (paused && m.anim != null && m.clip != null && m.anim[m.clip] != null) m.anim[m.clip].speed = 0f;
 				}
 				Ground(mid.x, mid.z); ground.transform.localPosition = Vector3.down * mid.y;
@@ -518,6 +525,8 @@ namespace KerbinFauna
 
 			void Ground(float x, float z)
 			{
+				z /= Mathf.Cos(slope * Mathf.Deg2Rad);   // speeds and places count level, as in flight: the way along a slope is longer
+				ground.transform.localRotation = Tilt * Quaternion.Euler(90f, 0f, 0f);
 				square = Mathf.Pow(10f, Mathf.Round(Mathf.Log10(Mathf.Max(herding ? 1f : (float)def.Length, 0.01f)))) * 0.5f;
 				float tile = 10f * square, size = Mathf.Max(40f, 400f * square); ground.transform.localPosition = Vector3.zero; ground.transform.localScale = new Vector3(size, size, 1f);
 				soil.mainTextureScale = Vector2.one * (size / tile); soil.mainTextureOffset = new Vector2(Mathf.Repeat((x - size * 0.5f) / tile, 1f), Mathf.Repeat((z - size * 0.5f) / tile, 1f));
@@ -537,17 +546,17 @@ namespace KerbinFauna
 				int used = 0; NearModel m = one.near[0]; slide = -1f;
 				if (!herding && solo == null && Speed(role) > 0 && m.anim != null && m.clip != null && feet.TryGetValue(m.clip, out List<Foot> f))
 				{
-					float[] down = f.SelectMany(x => x.Slide).Where(s => s >= 0f).ToArray();
-					if (down.Length > 0) slide = down.Average(s => Mathf.Min(s, 1f));
+					float need = 1f / Mathf.Cos(slope * Mathf.Deg2Rad); float[] down = f.SelectMany(x => x.Pace).Where(s => !float.IsNaN(s)).ToArray();
+					if (down.Length > 0) slide = down.Average(s => Mathf.Min(Mathf.Abs(s - need), 1f));
 					int k = (int)(Mathf.Repeat(m.anim[m.clip].normalizedTime, 1f) * 32f) % 32;
 					Transform[] all = m.go.GetComponentsInChildren<Transform>(); float r = 0.09f * (float)Math.Max(def.Height, 0.3 * def.Length);
 					foreach (Foot x in f)
 					{
-						Transform t = x.Slide[k] < 0f ? null : all.FirstOrDefault(b => b.name == x.Name); if (t == null) continue;
+						Transform t = float.IsNaN(x.Pace[k]) ? null : all.FirstOrDefault(b => b.name == x.Name); if (t == null) continue;
 						if (marks.Count <= used) marks.Add(Shape(PrimitiveType.Cylinder, green, Vector3.zero, new Vector3(r, 0.01f * r, r), stage));
-						GameObject g = marks[used++]; Vector3 p = Lowest(t);
-						g.SetActive(true); g.transform.localPosition = new Vector3(p.x, 0.01f * r, p.z); g.transform.localScale = new Vector3(r, 0.01f * r, r);
-						g.GetComponent<MeshRenderer>().sharedMaterial = x.Slide[k] < 0.35f ? green : red;
+						GameObject g = marks[used++]; Vector3 p = Quaternion.Inverse(Tilt) * Lowest(t, Tilt * Vector3.up);
+						g.SetActive(true); g.transform.localPosition = Tilt * new Vector3(p.x, 0.01f * r, p.z); g.transform.localRotation = Tilt; g.transform.localScale = new Vector3(r, 0.01f * r, r);
+						g.GetComponent<MeshRenderer>().sharedMaterial = Mathf.Abs(x.Pace[k] - need) < 0.35f ? green : red;
 					}
 				}
 				for (int i = used; i < marks.Count; i++) marks[i].SetActive(false);
@@ -569,7 +578,8 @@ namespace KerbinFauna
 					size = herding ? Mathf.Max(8f, (float)def.Stats.Spread * 1.5f) : (float)Math.Max(def.Length, Math.Max(def.Height, def.Width)); at = Vector3.up * (float)def.Height * 0.5f;
 					if (side) { at += Beside(vis.levels.Count - 1) * 0.5f; size *= 0.75f * vis.levels.Count; }
 				}
-				Quaternion q = Quaternion.Euler(pitch, yaw + 180f, 0f); float d = size * 1.9f * zoom, x = Panel * ui / Screen.width;
+				float over = Mathf.Max(pitch, Mathf.Atan(Rise * Mathf.Cos(yaw * Mathf.Deg2Rad)) * Mathf.Rad2Deg - 5f);   // not inside the hill
+				Quaternion q = Quaternion.Euler(over, yaw + 180f, 0f); float d = size * 1.9f * zoom, x = Panel * ui / Screen.width;
 				cam.rect = new Rect(x, 0f, 1f - x, 1f);
 				cam.transform.position = at - q * Vector3.forward * d; cam.transform.rotation = q;
 				cam.nearClipPlane = d * 0.02f; cam.farClipPlane = d * 4f + 400f;
@@ -961,7 +971,8 @@ namespace KerbinFauna
 				GUILayout.BeginHorizontal();
 				if (GUILayout.Button(paused ? "Play" : "Pause", GUILayout.Width(70))) paused = !paused;
 				GUILayout.Label("Sun", GUILayout.Width(34)); light = GUILayout.HorizontalSlider(light, -10f, 80f, GUILayout.Width(150));
-				if (GUILayout.Button("Centre", GUILayout.Width(70))) { zoom = 1f; yaw = 120f; pitch = 12f; }
+				if (node.GetValue("medium") != "water") { GUILayout.Label("Slope " + slope.ToString("0") + "°", GUILayout.Width(80)); slope = Mathf.Round(GUILayout.HorizontalSlider(slope, -35f, 35f, GUILayout.Width(150))); }
+				if (GUILayout.Button("Centre", GUILayout.Width(70))) { zoom = 1f; yaw = 120f; pitch = 12f; slope = 0f; }
 				GUILayout.Label("Drag to look round, wheel to go nearer or further.", small);
 				GUILayout.EndHorizontal();
 				GUILayout.EndArea();

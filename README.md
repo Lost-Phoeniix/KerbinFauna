@@ -55,7 +55,7 @@ The easy way in: a "Creature editor" button at the right side of KSP's main menu
 4. **Detail:** "Make the levels automatically" builds three coarser versions (50, 20 and 5 % of the triangles, fewer animation
    frames). Show them side by side, or zoom out and watch them change as in flight.
 5. **Watch it** on moving ground, at the speed it will have in game. A disc under each foot is green while the foot stays put and red
-   while it slides. "Herd" lets a group of them live by their settings; "Scare them" makes them run.
+   while it slides. "Slope" tilts the ground up to 35 degrees up or down. "Herd" lets a group of them live by their settings; "Scare them" makes them run.
 6. **Behaviour** and **Home:** food, prey, herd size, shyness, sleep, speeds in air and water, and where it lives.
 7. **Save & share:** saves `GameData/<folder>/<creature>/` with the model and its `.cfg`. It lives in the next flight.
 

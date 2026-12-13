@@ -118,6 +118,8 @@ namespace KerbinFauna
 			if (e.node == null) throw new Exception("import failed: " + e.status);
 			for (int k = 0; k < 6; k++) { e.tab = k; yield return Picture("tab" + k); }
 			foreach (string r in new[] { "idle", "walk", "run", "graze", "rest", "die" }) { e.Show(r); yield return Picture(r); Note(r + ": feet off by " + e.slide.ToString("F2", ci)); }
+			foreach (float s in new[] { 25f, -25f }) { e.Show("walk"); e.slope = s; yield return Picture("slope" + s); Note("slope " + s + ": feet off by " + e.slide.ToString("F2", ci)); e.Gather(); yield return Picture("herd-slope" + s); }
+			e.slope = 0f;
 			e.Show("walk"); e.tab = 2; e.side = true; yield return Picture("levels"); e.side = false;
 			e.Gather(); yield return Picture("herd");
 			string id = e.node.GetValue("name"), target = "KFEditorTest/" + id + "/" + id + ".glb";
