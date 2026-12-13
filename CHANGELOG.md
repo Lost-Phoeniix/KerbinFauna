@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.0
+
+- Creature editor: a button at the side of the main menu. Open a `.glb` model (Sketchfab, Blender), pick its animations, size and
+  behaviour, watch it walk on moving ground at its real speed, and save it. It lives in the next flight, no restart needed.
+- Animal packs: the editor builds any number of your creatures into one zip for SpaceDock and CKAN, with credits.
+- Levels of detail, made automatically from any model: fewer triangles and animation frames the further away an animal is.
+- For creators: `MODEL` takes `glb`, `offset`, `tint`, `hide`, `lods` and `CLIP` nodes; `ANIMATION` takes `measure = false`;
+  species take `author`, `licence` and `source`.
+
 ## 1.1.0
 
 - Hunters only charge from where they can still catch their prey. A spent one slows down, walks on and lies down.

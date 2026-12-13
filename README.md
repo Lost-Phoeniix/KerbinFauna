@@ -43,6 +43,27 @@ GameData/KerbinFauna/
 
 Everything is config. Nothing needs code, and every file can live in your own mod's folder.
 
+### The creature editor
+
+The easy way in: a "Creature editor" button at the right side of KSP's main menu. No Unity, no config files.
+
+1. **Open a model file.** A `.glb` (glTF Binary), as Sketchfab and Blender export it. It should be animated. Not read: files whose
+   meshes are compressed (Draco, meshopt) and shape keys; the editor says so.
+2. **Model:** its length next to a Kerbal, turning it, its feet on the ground, a tint, and switching off parts such as a backdrop.
+3. **Animations:** which clip is standing, walking, running and so on. They are guessed from the names; check them by pressing
+   them. One long clip holding several animations can be cut into pieces.
+4. **Detail:** "Make the levels automatically" builds three coarser versions (50, 20 and 5 % of the triangles, fewer animation
+   frames). Show them side by side, or zoom out and watch them change as in flight.
+5. **Watch it** on moving ground, at the speed it will have in game. A disc under each foot is green while the foot stays put and red
+   while it slides. "Herd" lets a group of them live by their settings; "Scare them" makes them run.
+6. **Behaviour** and **Home:** food, prey, herd size, shyness, sleep, speeds in air and water, and where it lives.
+7. **Save & share:** saves `GameData/<folder>/<creature>/` with the model and its `.cfg`. It lives in the next flight.
+
+**Animal pack:** tick any of your creatures and press "Build the animal pack". `AnimalPacks/` in the KSP folder then holds a zip that
+installs like any mod (with `CREDITS.md` and a `.version` file) and a `.netkan` file for CKAN. Upload the zip to SpaceDock and
+tick CKAN there. The licence and the maker of a model are read from Sketchfab's files. Missing ones are pointed out but never stop
+you; whether you may share a model is up to its licence.
+
 ### Add a creature
 
 Put one `FAUNA_SPECIES` node anywhere in `GameData` (copy `Species/strider.cfg`):
@@ -176,6 +197,11 @@ explicit `HABITAT { body = ... }`. `disabledBodies` in `settings.cfg` switches a
 ### Models
 
 - A `.mu` model is loaded by KSP's own database, like a part model. A bundle is loaded once per file and may hold many species.
+- `glb = MyMod/Beast/Beast.glb` (a path in `GameData`) is read by the mod itself (`GlbModel.cs`), with the materials' colours, textures
+  and glow. With it, or any other model: `offset = x, y, z` (m, moves the model under its place), `lods = 0.5, 0.2, 0.05` (levels of
+  detail with these shares of the triangles, shown below 25, 8 and 2.5 % of the picture's height). For a `.glb` only: `tint = r, g, b`,
+  `hide = part, part`, and `CLIP { name = walk  from = Take 001  start = 1.2  end = 2.4 }` (a piece of a clip, in seconds).
+  `ANIMATION { measure = false }` takes `walkSpeed` and `runSpeed` from the config instead of measuring them.
 - Near the camera (`nearRange`, at most `nearMax` at once) each animal is the full model with its animations. Further away all
   animals of a species are drawn instanced: standing ones in the idle pose, moving ones as a flipbook of their walk, run, stalk
   or swim clip baked at load (8 frames per cycle, 4 for heavy models; none past 400k vertices a species), each at its own step
@@ -230,7 +256,9 @@ explicit `HABITAT { body = ... }`. `disabledBodies` in `settings.cfg` switches a
 - Colliders and rigidbodies in the model are removed: animals never collide with craft.
 - Every asset shipped needs a credit in your `CREDITS.md`.
 
-### A creature from a download, step by step
+### A creature from a download into a bundle, step by step
+
+For the mod's own bundle; everyone else uses the creature editor.
 
 Tried on two raw Sketchfab downloads on 2026-12-08 (an arachnid with garbled take names, a hound in centimetres facing
 sideways):
@@ -252,7 +280,7 @@ sideways):
    - the measured speeds and the feet found;
    - for a model that walks sideways, the exact `rotation = ...` line to paste.
 
-Not tested: the `.mu` route. A modder outside this workspace has no bundle builder yet (it is this workspace's Unity project).
+Not tested: the `.mu` route.
 
 ### New or better animations: import, nothing else
 
@@ -302,6 +330,9 @@ flipbook), so a new clip needs no numbers in any config:
 | `FootIK.cs`, `GaitProbe.cs` | Unity only. Leg detection and standing pose; gait speeds from the clips (checked offline by `leg-check.ps1`). |
 | `FaunaApi.cs` | The public cross-mod API. |
 | `FaunaParams.cs` | The per-save settings page (KSP Difficulty Settings). |
+| `CreatureEditor.cs`, `Logic/Creator.cs` | The creature editor at the main menu; guessing clips from names, and the files of an animal pack. |
+| `GlbModel.cs` | Unity only (checked offline on 95 models, `work/kk/fauna-tools/glb-check.ps1`). Reads a `.glb` into a prefab. |
+| `Lods.cs`, `Logic/Simplify.cs` | Levels of detail from any mesh. |
 | `Logic/Noise.cs` | Pure C#. Noise of engines, rotors and wheels; level at a distance; how far it carries. |
 | `Logic/Photo.cs` | Pure C#. When a picture counts (in the central frame, big enough, in range, not blocked; the biggest wins), the camera head's axes and zoom steps. |
 | `Bestiary.cs` | The Bestiary: met and photographed state (saved by `FaunaScenario`), the met check (in the once-a-second cell pass), the card pictures (`FaunaWorld.CardPicture`) and the dialog. |

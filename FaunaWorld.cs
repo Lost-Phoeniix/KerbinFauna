@@ -153,10 +153,12 @@ namespace KerbinFauna
 			Debug.Log("[KerbinFauna] " + catalogue.Species.Count + " species. " + (lines.Count > 0 ? string.Join("; ", lines.ToArray()) : "No body has fauna (no FAUNA_BIOMES map or explicit HABITAT body matches)."));
 		}
 
+		internal static readonly Dictionary<string, ConfigNode> edited = new Dictionary<string, ConfigNode>(StringComparer.OrdinalIgnoreCase);   // saved in the creature editor since KSP read its files
 		static List<CfgNode> Nodes(string name)
 		{
 			var r = new List<CfgNode>();
-			foreach (UrlDir.UrlConfig u in GameDatabase.Instance.GetConfigs(name)) r.Add(Copy(u.config, u.url));
+			foreach (UrlDir.UrlConfig u in GameDatabase.Instance.GetConfigs(name)) if (name != "FAUNA_SPECIES" || !edited.ContainsKey(u.config.GetValue("name") ?? "")) r.Add(Copy(u.config, u.url));
+			if (name == "FAUNA_SPECIES") foreach (ConfigNode n in edited.Values) r.Add(Copy(n, "creature editor"));
 			return r;
 		}
 
@@ -168,17 +170,23 @@ namespace KerbinFauna
 			return c;
 		}
 
-		static Visual LoadVisual(SpeciesDef s)
+		// given, lod: the creature editor's own copy of the model and its levels of detail
+		static Visual LoadVisual(SpeciesDef s, GameObject given = null, Mesh[][] lod = null)
 		{
 			var v = new Visual();
 			CfgNode m = s.Model;
-			GameObject prefab = null;
-			if (m != null)
+			GameObject prefab = given;
+			if (m != null && prefab == null)
 			{
 				try
 				{
 					string mu = m.Get("mu"), bundlePath = m.Get("bundle"), asset = m.Get("asset"), glb = m.Get("glb");
-					if (!string.IsNullOrEmpty(glb)) prefab = Glb(s, m).Prefab;
+					if (!string.IsNullOrEmpty(glb)) 
+					{
+						GlbModel g = Glb(m, Path.Combine(KSPUtil.ApplicationRootPath, "GameData/" + glb), false);
+						foreach (string n in g.Notes) Debug.Log("[KerbinFauna] " + s.Name + ": " + n);
+						prefab = g.Prefab;
+					}
 					else if (!string.IsNullOrEmpty(mu)) prefab = GameDatabase.Instance.GetModelPrefab(mu);
 					else if (!string.IsNullOrEmpty(bundlePath) && !string.IsNullOrEmpty(asset))
 					{
@@ -225,7 +233,7 @@ namespace KerbinFauna
 				if (st != null) { st.enabled = true; st.weight = 1f; st.normalizedTime = st == walkSt ? v.standPhase : 0f; pa.Sample(); st.enabled = false; }
 				v.levels[0].parts = Snapshot(probe, null);
 				double[] lods = Catalogue.Vec(m.Get("lods"));
-				Mesh[][] meshes = lods == null ? null : Lods.Build(prefab, lods);
+				Mesh[][] meshes = lods == null ? null : lod ?? Lods.Build(prefab, lods);
 				if (lods != null && meshes == null) Debug.LogWarning("[KerbinFauna] " + s.Name + ": its meshes can't be read, no levels of detail");
 				if (meshes != null)
 				{
@@ -422,8 +430,8 @@ namespace KerbinFauna
 			}
 		}
 
-		// MODEL { glb = path under GameData }; only the clips the creature uses
-		static GlbModel Glb(SpeciesDef s, CfgNode m)
+		// the model of MODEL { glb }, its parts hidden, clips cut and colours tinted as the node says; with all its clips, or those the creature uses
+		static GlbModel Glb(CfgNode m, string file, bool all)
 		{
 			string[] Split(string v) => Array.ConvertAll((v ?? "").Split(','), x => x.Trim());
 			CfgNode a = m.Nodes.Find(n => n.Name == "ANIMATION");
@@ -435,11 +443,11 @@ namespace KerbinFauna
 				double[] t = Catalogue.Vec((c.Get("start") ?? "0") + "," + (c.Get("end") ?? "1e9")) ?? new[] { 0.0, 1e9 };
 				cuts.Add(new GlbModel.Cut { Name = c.Get("name"), From = c.Get("from"), Start = (float)t[0], End = (float)t[1] });
 			}
-			GlbModel g = GlbModel.Load(Path.Combine(KSPUtil.ApplicationRootPath, "GameData/" + m.Get("glb")), Creature() ?? Shader.Find("Standard"), a == null ? null : only, cuts, Split(m.Get("hide")));
-			foreach (string n in g.Notes) Debug.Log("[KerbinFauna] " + s.Name + ": " + n);
+			GlbModel g = GlbModel.Load(file, Creature() ?? Shader.Find("Standard"), all || a == null ? null : only, cuts, Split(m.Get("hide")));
 			double[] tint = Catalogue.Vec(m.Get("tint"));
+			var done = new HashSet<Material>();
 			if (tint != null && tint.Length == 3)
-				foreach (Renderer r in g.Prefab.GetComponentsInChildren<Renderer>(true)) foreach (Material mt in r.sharedMaterials) if (tinted.Add(mt)) mt.color *= new Color((float)tint[0], (float)tint[1], (float)tint[2]);
+				foreach (Renderer r in g.Prefab.GetComponentsInChildren<Renderer>(true)) foreach (Material mt in r.sharedMaterials) if (done.Add(mt)) mt.color *= new Color((float)tint[0], (float)tint[1], (float)tint[2]);
 			return g;
 		}
 
@@ -464,7 +472,6 @@ namespace KerbinFauna
 			return File.Exists(six) ? six : file;
 		}
 
-		static readonly HashSet<Material> tinted = new HashSet<Material>();
 		static Shader creature;
 		static bool creatureTried;
 		// KerbinFauna/Creature (Shaders/Creature.shader: Standard + KSP's underwater fog), shipped in fauna.bundle
@@ -1380,16 +1387,21 @@ namespace KerbinFauna
 				for (int i = 0; i < h.near.Length; i++)
 				{
 					NearModel m = h.near[i];
-					if (m == null || m.rootBones == null || m.anim == null) continue;
-					foreach (var kv in m.rootBones)
-					{
-						AnimationState st = m.anim[kv.Key];
-						if (st == null || !st.enabled || st.weight <= 0f) continue;
-						float frac = st.length > 0f ? Mathf.Repeat(st.time / st.length, 1f) : 0f;
-						kv.Value.localPosition -= visuals[h.sp].rootMotion[kv.Key].Value * (frac * st.weight);
-					}
+					if (m != null) StayPut(m, visuals[h.sp]);
 				}
 			Clock[3].Stop();
+		}
+
+		static void StayPut(NearModel m, Visual vis)
+		{
+			if (m.rootBones == null || m.anim == null) return;
+			foreach (var kv in m.rootBones)
+			{
+				AnimationState st = m.anim[kv.Key];
+				if (st == null || !st.enabled || st.weight <= 0f) continue;
+				float frac = st.length > 0f ? Mathf.Repeat(st.time / st.length, 1f) : 0f;
+				kv.Value.localPosition -= vis.rootMotion[kv.Key].Value * (frac * st.weight);
+			}
 		}
 
 		// the ground a near animal stands on: one plane through the drawn ground half a body length ahead, behind and to each side.
@@ -1476,10 +1488,10 @@ namespace KerbinFauna
 
 		void ReleaseNear(LiveHerd h) { for (int i = 0; i < h.near.Length; i++) if (h.near[i] != null) Release(h, i); }
 
-		void Pose(LiveHerd h, int i, Vector3 p, Quaternion rot)
+		static void Pose(LiveHerd h, int i, Vector3 p, Quaternion rot) => Pose(h, i, p, rot, visuals[h.sp]);
+		static void Pose(LiveHerd h, int i, Vector3 p, Quaternion rot, Visual vis)
 		{
 			NearModel m = h.near[i];
-			Visual vis = visuals[h.sp];
 			Matrix4x4 w = Matrix4x4.TRS(p, rot, Vector3.one) * vis.fix;
 			m.go.transform.SetPositionAndRotation(w.MultiplyPoint3x4(Vector3.zero), w.rotation);
 			m.go.transform.localScale = w.lossyScale;

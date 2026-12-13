@@ -78,6 +78,8 @@ namespace KerbinFauna
 			Application.runInBackground = true;
 			yield return WaitFor(() => HighLogic.LoadedScene == GameScenes.MAINMENU, 1800f, "main menu");
 			yield return new WaitForSecondsRealtime(3f);
+			if (scenes.Contains("editor")) yield return EditorScene(f.GetValue("glb"));
+			if (scenes == "editor") { Finish(); yield break; }
 			const string save = "kf_test";
 			Game game = GamePersistence.CreateNewGame(save, scenes.Contains("photo") || scenes.Contains("bestiary") || scenes.Contains("moments") ? Game.Modes.SCIENCE_SANDBOX : Game.Modes.SANDBOX, new GameParameters(), "Squad/Flags/default", GameScenes.SPACECENTER, EditorFacility.VAB);   // photo: R&D for the science
 			HighLogic.CurrentGame = game;
@@ -92,10 +94,40 @@ namespace KerbinFauna
 			yield return WaitFor(() => HighLogic.LoadedSceneIsFlight && FlightGlobals.ready && FlightGlobals.ActiveVessel != null && FaunaWorld.Instance != null, 600f, "flight");
 			yield return new WaitForSecondsRealtime(5f);
 			Note(FaunaWorld.Instance.TestCatalogue());
-			foreach (string s in scenes.Split(',')) yield return Scene(s.Trim());
+			foreach (string s in scenes.Split(',')) if (s.Trim() != "editor") yield return Scene(s.Trim());
+			Finish();
+		}
+
+		void Finish()
+		{
 			Note("done");
 			File.WriteAllText(Path.Combine(outDir, "DONE"), "ok");
 			Application.Quit();
+		}
+
+		// the creature editor at the main menu: a .glb taken in, every tab and act photographed, saved, opened again, packed
+		IEnumerator EditorScene(string glb)
+		{
+			Note("== editor: " + glb);
+			FaunaWorld.CreatureEditor e = FaunaWorld.CreatureEditor.Instance; int n = 0;
+			IEnumerator Picture(string name) { yield return new WaitForSecondsRealtime(1.5f); ScreenCapture.CaptureScreenshot(Path.Combine(outDir, "editor-" + n++.ToString("00") + "-" + name + ".png")); yield return new WaitForSecondsRealtime(0.5f); }
+			yield return Picture("menu");
+			e.Open(); yield return Picture("empty");
+			float t = Time.realtimeSinceStartup; e.Import(glb);
+			Note("import " + (Time.realtimeSinceStartup - t).ToString("F1", ci) + " s; status: " + e.status);
+			if (e.node == null) throw new Exception("import failed: " + e.status);
+			for (int k = 0; k < 6; k++) { e.tab = k; yield return Picture("tab" + k); }
+			foreach (string r in new[] { "idle", "walk", "run", "graze", "rest", "die" }) { e.Show(r); yield return Picture(r); Note(r + ": feet off by " + e.slide.ToString("F2", ci)); }
+			e.Show("walk"); e.tab = 2; e.side = true; yield return Picture("levels"); e.side = false;
+			e.Gather(); yield return Picture("herd");
+			string id = e.node.GetValue("name"), target = "KFEditorTest/" + id + "/" + id + ".glb";
+			Note("saved: " + e.Save(target) + "; " + e.status);
+			ConfigNode made = e.Made().Find(x => x.GetValue("name") == id);
+			e.Edit(made); e.tab = 5; yield return Picture("opened-again");
+			Note("same after opening again: " + (e.node.ToString() == made.ToString()));
+			e.packName = "Test Animals"; Note("pack: " + e.Pack(new List<ConfigNode> { made }) + "; " + e.status);
+			yield return Picture("packed");
+			e.Close(); yield return Picture("closed");
 		}
 
 		IEnumerator Scene(string id)
