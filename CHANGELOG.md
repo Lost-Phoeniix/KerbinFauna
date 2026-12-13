@@ -7,6 +7,8 @@
 - c04, ditch_dog, needletail and zerx are fast enough to catch their prey.
 - arma, c05, c07, dag and h03 are back, with working walks.
 - cragbuck is gone for good.
+- Fixed: animals no longer change colour when they switch between the near and the far model.
+- Fixed: jaws (c07, dag), side arms (c05) and claws (the crabs) that hung still while the body moved.
 - For creators: `runPlay` (run clip played faster) and `die` (death clip) in `ANIMATION`.
 - Fixed: a run clip measured wrongly (slower than the walk) was dropped; the config's `runSpeed` is used instead.
 

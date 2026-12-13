@@ -1388,6 +1388,9 @@ namespace KerbinFauna
 			foreach (Collider c in go.GetComponentsInChildren<Collider>(true)) Destroy(c);   // animals never collide with craft
 			foreach (Rigidbody r in go.GetComponentsInChildren<Rigidbody>(true)) Destroy(r);
 			foreach (Transform t in go.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = drawLayer;
+			// KSP's reflection probe (500 m round the craft, full of sky) lights only these, never the instanced far tier: an animal turned
+			// 27-44 % darker and lost a blue film where it changed tiers (work/kk/fauna-tools/lod-light.ps1)
+			foreach (Renderer r in go.GetComponentsInChildren<Renderer>(true)) r.reflectionProbeUsage = ReflectionProbeUsage.Off;
 			var nm = new NearModel { go = go, anim = go.GetComponentInChildren<Animation>() };
 			// the bundle's renderer-based culling stops a model whose bounds look off screen (cm-scaled rigs): near models always animate
 			if (nm.anim != null) nm.anim.cullingType = AnimationCullingType.AlwaysAnimate;

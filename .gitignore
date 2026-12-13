@@ -1,8 +1,5 @@
 bin/
 obj/
-tests/bin/
-tests/obj/
+tests/
 out/
-tests/bench/bin/
-tests/bench/obj/
 /fauna.bundle

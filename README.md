@@ -20,7 +20,7 @@ Free to use and share, not for sale: some models are non-commercial (`CREDITS.md
 ## Build from source
 
 `package.ps1 -Zip` builds the DLL against your KSP install (set `KSP_ROOT` if it isn't in Steam's default folder) and makes
-`out/KerbinFauna-<version>.zip`. The models (`fauna.bundle`, 66 MB) are not in git: put the one from a release zip next to
+`out/KerbinFauna-<version>.zip`. The models (`fauna.bundle`, 61 MB) are not in git: put the one from a release zip next to
 `package.ps1`. Paths below starting with `work/kk/` are the development folder's model and test tools, which are not in this repository.
 
 ## Install layout
@@ -38,9 +38,6 @@ GameData/KerbinFauna/
   FieldScience/              optional: the wildlife cameras and their science (delete it and the animals work as before);
                              the Kerbal's digital camera needs Module Manager (kfKerbalCamera.cfg patches the EVA Kerbals)
 ```
-
-Offline tests (155 checks, no KSP needed): `cd tests; dotnet run -c Release`. They also load the shipped `.cfg` files and fail
-on any warning.
 
 ## For creators
 
@@ -309,11 +306,10 @@ flipbook), so a new clip needs no numbers in any config:
 | `Logic/Photo.cs` | Pure C#. When a picture counts (in the central frame, big enough, in range, not blocked; the biggest wins), the camera head's axes and zoom steps. |
 | `Bestiary.cs` | The Bestiary: met and photographed state (saved by `FaunaScenario`), the met check (in the once-a-second cell pass), the card pictures (`FaunaWorld.CardPicture`) and the dialog. |
 | `FieldCamera.cs`, `FaunaWorld.Photo.cs` | Wildlife cameras (`GameData/FieldScience/kfCameras.cfg`, `kfScience.cfg`): the pan-tilt head, lens and stored photos (`ModuleFaunaCamera`, a stock science container), looking through it with the flight camera (`FieldCameraView`), the results dialog (`PhotoResults`), the animals a picture can show. |
-| `tests/` | Offline checks of `Logic/` and the shipped configs. `tests/bench` times the logic. |
 
 ## Performance (logic only, measured offline)
 
-`tests/bench`: three simulated minutes at 50 fps per scene, a rover and a low jet passing (seen and heard), medians of 5 runs,
+Three simulated minutes at 50 fps per scene, a rover and a low jet passing (seen and heard), medians of 5 runs,
 one core of a laptop that was also running a game at the time. Built for net40 like the mod and run on .NET Framework 4.8.
 
 | Scene | Animals | Mean per frame | 99th percentile | Per animal |
