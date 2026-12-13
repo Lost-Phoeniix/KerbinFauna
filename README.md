@@ -49,13 +49,14 @@ The easy way in: a "Creature editor" button at the right side of KSP's main menu
 
 1. **Open a model file.** A `.glb` (glTF Binary), as Sketchfab and Blender export it. It should be animated. Not read: files whose
    meshes are compressed (Draco, meshopt) and shape keys; the editor says so.
-2. **Model:** its length next to a Kerbal, turning it, its feet on the ground, a tint, and switching off parts such as a backdrop.
+2. **Model:** its length next to a Kerbal, turning it, its feet on the ground, a tint, and switching off parts. A slab or sphere the model was shown on is switched off
+   by itself.
 3. **Animations:** which clip is standing, walking, running and so on. They are guessed from the names; check them by pressing
    them. One long clip holding several animations can be cut into pieces.
 4. **Detail:** "Make the levels automatically" builds three coarser versions (50, 20 and 5 % of the triangles, fewer animation
    frames). Show them side by side, or zoom out and watch them change as in flight.
 5. **Watch it** on moving ground, at the speed it will have in game. A disc under each foot is green while the foot stays put and red
-   while it slides. "Slope" tilts the ground up to 35 degrees up or down. "Herd" lets a group of them live by their settings; "Scare them" makes them run.
+   while it slides. Up to about 30 % off is normal even for good clips. "Slope" tilts the ground up to 35 degrees up or down. "Herd" lets a group of them live by their settings; "Scare them" makes them run.
 6. **Behaviour** and **Home:** food, prey, herd size, shyness, sleep, speeds in air and water, and where it lives.
 7. **Save & share:** saves `GameData/<folder>/<creature>/` with the model and its `.cfg`. It lives in the next flight.
 

@@ -122,6 +122,16 @@ namespace KerbinFauna
 			e.slope = 0f;
 			e.Show("walk"); e.tab = 2; e.side = true; yield return Picture("levels"); e.side = false;
 			e.Gather(); yield return Picture("herd");
+			// filmed: turning, the gaits, a slope, the levels far off, a herd
+			filming = true; StartCoroutine(ViewFilm("editor")); e.tab = 1;
+			IEnumerator Frames(int count, Action<float> each) { for (int k = 0; k < count; k++) { each((float)k / count); yield return null; } }
+			e.Show("walk"); yield return Frames(90, u => e.yaw = 120f + 90f * u);
+			e.Show("run"); yield return Frames(75, u => { });
+			e.Show("walk"); yield return Frames(90, u => e.slope = 25f * Mathf.Min(1f, 2f * u));
+			e.tab = 2; yield return Frames(90, u => e.zoom = Mathf.Pow(14f, u)); e.zoom = 1f; e.slope = 0f;
+			e.side = true; yield return Frames(75, u => { }); e.side = false;
+			e.tab = 3; e.Gather(); yield return Frames(90, u => { }); e.Scare(); yield return Frames(120, u => { });
+			filming = false; yield return null;
 			string id = e.node.GetValue("name"), target = "KFEditorTest/" + id + "/" + id + ".glb";
 			Note("saved: " + e.Save(target) + "; " + e.status);
 			ConfigNode made = e.Made().Find(x => x.GetValue("name") == id);

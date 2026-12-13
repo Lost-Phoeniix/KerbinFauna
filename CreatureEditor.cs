@@ -46,19 +46,18 @@ namespace KerbinFauna
 			internal float slope;   // degrees, uphill ahead
 			Quaternion Tilt => Quaternion.Euler(-slope, 0f, 0f);
 			float Rise => Mathf.Tan(slope * Mathf.Deg2Rad);
-			float yaw = 120f, pitch = 12f, zoom = 1f, way, light = 50f, square = 1f;
+			internal float yaw = 120f, zoom = 1f; float pitch = 12f, way, light = 50f, square = 1f;
 			// what plays
 			internal string role = "walk";
 			internal bool side;
 			string solo; float soloAt; bool paused, herding, cutting, typing; double herdTime;
 			LiveHerd one, many; readonly Ecosystem world = new Ecosystem();
 			float share; int shown;
-			sealed class Foot { public string Name; public float[] Pace; }   // per 1/32 of the cycle: how fast a planted foot moves back, as a share of the animal's speed (NaN: in the air)
-			readonly Dictionary<string, List<Foot>> feet = new Dictionary<string, List<Foot>>();
+			readonly Dictionary<string, List<GaitProbe.Contact>[]> feet = new Dictionary<string, List<GaitProbe.Contact>[]>();   // per clip and 1/32 of its cycle
 			readonly List<GameObject> marks = new List<GameObject>();
 			internal float slide = -1f;   // how far off the ground's speed the planted feet of the clip that plays are, on average
 			// the window
-			internal int tab; Vector2 scroll, scroll2; float ui = 1f; GUIStyle small, head, warn;
+			internal int tab; Vector2 scroll, scroll2; float ui = 1f; static GUIStyle small, value, head, warn, warnValue;
 			string picking = "idle", cutName = "", folder = "MyAnimals", sure; float cutA, cutB = 1f;
 			internal string packName = "My Animals", packVersion = "1.0.0", packAuthor = "";
 			bool browsing, choosing; static string dir; string[] dirs = new string[0], files = new string[0];
@@ -164,6 +163,8 @@ namespace KerbinFauna
 					else if (guess.ContainsKey("fly")) { node.SetValue("medium", "air"); node.AddValue("flight", guess.ContainsKey("walk") ? "sometimes" : "always"); }
 					h.AddValue("tags", water ? "ocean" : "grassland"); h.AddValue("density", "0.1");
 					modelKey = Key();
+					string back = string.Join(", ", Backdrops().ToArray());
+					if (back.Length > 0) { m.AddValue("hide", back); Load(); }
 					Measure();
 					if (guess.TryGetValue("walk", out string walk))
 					{
@@ -177,11 +178,26 @@ namespace KerbinFauna
 					Size(made > 0.05f && made < 30f ? made : 1.5f);   // the size it was made in, if that is an animal's; else (centimetres, inches) a deer's
 					double[] s = Catalogue.Vec(node.GetValue("size"));
 					node.SetValue("mass", N(Mathf.Max(0.02f, (float)(100 * s[0] * s[1] * s[2]))));   // a deer's box, 0.5 x 1.3 x 1.6 m, holds about 100 kg
+					if (back.Length > 0) g.Notes.Add("Switched off as a backdrop: " + back + ". Switch it on again under Model if it belongs to the animal.");
 					role = guess.ContainsKey("walk") ? "walk" : water ? "swim" : guess.ContainsKey("fly") ? "fly" : "idle"; picking = "idle";
 					zoom = 1f; tab = 0; done = null; last = null; status = string.Join(" ", g.Notes.ToArray());
 					Rebuild();
 				}
 				catch (Exception e) { Failed(e); }
+			}
+
+			// stiff parts bigger than the whole animated body: the slab or sphere a model was shown on. Measured with it, the animal came out too small
+			List<string> Backdrops()
+			{
+				GameObject probe = Instantiate(model.Prefab);
+				MeshFilter[] stiff = probe.GetComponentsInChildren<MeshFilter>(true).Where(f => f.sharedMesh != null && f.GetComponent<MeshRenderer>() != null).ToArray();
+				List<DrawPart> parts = Snapshot(probe, null);   // the stiff ones first, in this order
+				float Big(List<DrawPart> l) { Vector3 e = Extent(l); return Mathf.Max(e.x, e.y, e.z); }
+				float body = Big(parts.Skip(stiff.Length).ToList());
+				var r = new List<string>();
+				if (body > 0f) for (int i = 0; i < stiff.Length; i++) if (Big(parts.GetRange(i, 1)) > body) r.Add(stiff[i].name);
+				Free(parts, true); DestroyImmediate(probe);
+				return r;
 			}
 
 			const string Levels = "0.5, 0.2, 0.05";
@@ -299,7 +315,7 @@ namespace KerbinFauna
 					worlds = string.Join(", ", Nodes("FAUNA_BIOMES").Select(n => n.Get("body")).Where(b => !string.IsNullOrEmpty(b) && c.CanLiveOn(def, b)).Distinct().ToArray());
 					vis = LoadVisual(def, model.Prefab, lod);
 					visuals[def] = vis;
-					foreach (string n in new[] { vis.walk, vis.run, vis.stalk }) if (n != null && !feet.ContainsKey(n)) { List<Foot> f = Feet(n); if (f != null) feet[n] = f; }
+					foreach (string n in new[] { vis.walk, vis.run, vis.stalk }) if (n != null && !feet.ContainsKey(n)) Feet(n);
 					one = Band(1);
 					if (herding) Gather();
 				}
@@ -363,7 +379,7 @@ namespace KerbinFauna
 
 			internal void Show(string what) { role = what; solo = null; herding = false; Disband(many); many = null; world.Members.Clear(); }
 
-			void Scare()
+			internal void Scare()
 			{
 				if (many == null) return;
 				double x = 0, y = 0; Animal[] a = many.member.Herd.A;
@@ -371,45 +387,14 @@ namespace KerbinFauna
 				world.Threaten(x + def.Stats.FleeRadius * 0.3, y, 6);
 			}
 
-			// does each foot stay put on the ground while it carries weight? Over one cycle, the lowest bone of each leg, in metres
-			List<Foot> Feet(string clip)
+			void Feet(string clip)
 			{
 				GameObject probe = Instantiate(vis.prefab);
-				try
-				{
-					Animation pa = probe.GetComponentInChildren<Animation>();
-					LegRig rig = pa == null || pa[clip] == null ? null : LegRig.Detect(probe, pa, clip, node.GetNode("MODEL").GetValue("feet")?.Split(','));
-					if (rig == null) return null;
-					const int n = 32; AnimationState st = pa[clip]; float step = st.length / n, speed = (float)(clip == vis.run ? vis.runClipSpeed : vis.walkClipSpeed);
-					Transform[] all = probe.GetComponentsInChildren<Transform>(true), legs = rig.Feet.Select(f => all.First(t => t.name == f)).ToArray();
-					Transform carrier = null; Vector3 travel = Vector3.zero;
-					if (vis.rootMotion.TryGetValue(clip, out var rm)) { carrier = all.First(t => t.name == rm.Key); travel = rm.Value; }
-					var at = new Vector3[legs.Length, n + 1]; float[] low = legs.Select(_ => float.MaxValue).ToArray();
-					foreach (AnimationState o in pa) { o.enabled = false; o.weight = 0f; }
-					st.enabled = true; st.weight = 1f;
-					for (int k = 0; k <= n; k++)
-					{
-						st.normalizedTime = Mathf.Min((float)k / n, 0.9999f); pa.Sample();
-						if (carrier != null) carrier.localPosition -= travel * ((float)k / n);
-						for (int f = 0; f < legs.Length; f++)
-						{
-							at[f, k] = vis.fix.MultiplyPoint3x4(probe.transform.InverseTransformPoint(Lowest(legs[f], Vector3.up)));
-							low[f] = Mathf.Min(low[f], at[f, k].y);
-						}
-					}
-					float band = 0.03f * (float)def.Height; var r = new List<Foot>();
-					for (int f = 0; f < legs.Length; f++)
-					{
-						var foot = new Foot { Name = legs[f].name, Pace = new float[n] }; r.Add(foot);
-						for (int k = 0; k < n; k++)
-							foot.Pace[k] = Mathf.Max(at[f, k].y, at[f, k + 1].y) > low[f] + band ? float.NaN : (at[f, k].z - at[f, k + 1].z) / step / Mathf.Max(speed, 0.01f);
-					}
-					return r;
-				}
-				finally { DestroyImmediate(probe); }
+				Animation pa = probe.GetComponentInChildren<Animation>();
+				vis.rootMotion.TryGetValue(clip, out var rm);
+				if (pa != null && pa[clip] != null) feet[clip] = GaitProbe.Contacts(probe, pa, clip, vis.fix, (float)(clip == vis.run ? vis.runClipSpeed : vis.walkClipSpeed), rm.Key, rm.Value);
+				DestroyImmediate(probe);
 			}
-
-			static Vector3 Lowest(Transform leg, Vector3 up) { Vector3 p = leg.position; foreach (Transform t in leg.GetComponentsInChildren<Transform>(true)) if (Vector3.Dot(t.position - p, up) < 0f) p = t.position; return p; }
 
 			// on the ground the body lies in the ground's plane, as in flight (FaunaWorld.Rotation)
 			Quaternion Lie(Animal a) => def.Stats.Medium == Medium.Water || Herd.Airborne(a) ? Quaternion.identity : Tilt;
@@ -527,8 +512,8 @@ namespace KerbinFauna
 			{
 				z /= Mathf.Cos(slope * Mathf.Deg2Rad);   // speeds and places count level, as in flight: the way along a slope is longer
 				ground.transform.localRotation = Tilt * Quaternion.Euler(90f, 0f, 0f);
-				square = Mathf.Pow(10f, Mathf.Round(Mathf.Log10(Mathf.Max(herding ? 1f : (float)def.Length, 0.01f)))) * 0.5f;
-				float tile = 10f * square, size = Mathf.Max(40f, 400f * square); ground.transform.localPosition = Vector3.zero; ground.transform.localScale = new Vector3(size, size, 1f);
+				square = Mathf.Pow(10f, Mathf.Round(Mathf.Log10(Mathf.Max((float)def.Length, 0.01f)))) * 0.5f;
+				float tile = 10f * square, size = Mathf.Max(herding ? 400f : 40f, 400f * square); ground.transform.localPosition = Vector3.zero; ground.transform.localScale = new Vector3(size, size, 1f);
 				soil.mainTextureScale = Vector2.one * (size / tile); soil.mainTextureOffset = new Vector2(Mathf.Repeat((x - size * 0.5f) / tile, 1f), Mathf.Repeat((z - size * 0.5f) / tile, 1f));
 			}
 
@@ -544,19 +529,17 @@ namespace KerbinFauna
 			void Marks()
 			{
 				int used = 0; NearModel m = one.near[0]; slide = -1f;
-				if (!herding && solo == null && Speed(role) > 0 && m.anim != null && m.clip != null && feet.TryGetValue(m.clip, out List<Foot> f))
+				if (!herding && solo == null && Speed(role) > 0 && m.anim != null && m.clip != null && feet.TryGetValue(m.clip, out var f))
 				{
-					float need = 1f / Mathf.Cos(slope * Mathf.Deg2Rad); float[] down = f.SelectMany(x => x.Pace).Where(s => !float.IsNaN(s)).ToArray();
-					if (down.Length > 0) slide = down.Average(s => Mathf.Min(Mathf.Abs(s - need), 1f));
-					int k = (int)(Mathf.Repeat(m.anim[m.clip].normalizedTime, 1f) * 32f) % 32;
-					Transform[] all = m.go.GetComponentsInChildren<Transform>(); float r = 0.09f * (float)Math.Max(def.Height, 0.3 * def.Length);
-					foreach (Foot x in f)
+					float need = 1f / Mathf.Cos(slope * Mathf.Deg2Rad), skin = 0f, off = 0f, r = 0.09f * (float)Math.Max(def.Height, 0.3 * def.Length);
+					foreach (GaitProbe.Contact c in f.SelectMany(x => x)) { skin += c.Count; off += c.Count * Mathf.Min(Mathf.Abs(c.Pace - need), 1f); }
+					if (skin > 0f) slide = off / skin;
+					foreach (GaitProbe.Contact c in f[(int)(Mathf.Repeat(m.anim[m.clip].normalizedTime, 1f) * f.Length) % f.Length])
 					{
-						Transform t = float.IsNaN(x.Pace[k]) ? null : all.FirstOrDefault(b => b.name == x.Name); if (t == null) continue;
 						if (marks.Count <= used) marks.Add(Shape(PrimitiveType.Cylinder, green, Vector3.zero, new Vector3(r, 0.01f * r, r), stage));
-						GameObject g = marks[used++]; Vector3 p = Quaternion.Inverse(Tilt) * Lowest(t, Tilt * Vector3.up);
-						g.SetActive(true); g.transform.localPosition = Tilt * new Vector3(p.x, 0.01f * r, p.z); g.transform.localRotation = Tilt; g.transform.localScale = new Vector3(r, 0.01f * r, r);
-						g.GetComponent<MeshRenderer>().sharedMaterial = Mathf.Abs(x.Pace[k] - need) < 0.35f ? green : red;
+						GameObject g = marks[used++]; g.SetActive(true);
+						g.transform.localPosition = Tilt * new Vector3(c.At.x, 0.01f * r, c.At.z); g.transform.localRotation = Tilt; g.transform.localScale = new Vector3(r, 0.01f * r, r);
+						g.GetComponent<MeshRenderer>().sharedMaterial = Mathf.Abs(c.Pace - need) < 0.4f ? green : red;
 					}
 				}
 				for (int i = used; i < marks.Count; i++) marks[i].SetActive(false);
@@ -578,10 +561,10 @@ namespace KerbinFauna
 					size = herding ? Mathf.Max(8f, (float)def.Stats.Spread * 1.5f) : (float)Math.Max(def.Length, Math.Max(def.Height, def.Width)); at = Vector3.up * (float)def.Height * 0.5f;
 					if (side) { at += Beside(vis.levels.Count - 1) * 0.5f; size *= 0.75f * vis.levels.Count; }
 				}
-				float over = Mathf.Max(pitch, Mathf.Atan(Rise * Mathf.Cos(yaw * Mathf.Deg2Rad)) * Mathf.Rad2Deg - 5f);   // not inside the hill
-				Quaternion q = Quaternion.Euler(over, yaw + 180f, 0f); float d = size * 1.9f * zoom, x = Panel * ui / Screen.width;
+				float d = size * 1.9f * zoom, x = Panel * ui / Screen.width;
 				cam.rect = new Rect(x, 0f, 1f - x, 1f);
-				cam.transform.position = at - q * Vector3.forward * d; cam.transform.rotation = q;
+				Vector3 p = at - Quaternion.Euler(pitch, yaw + 180f, 0f) * Vector3.forward * d; p.y = Mathf.Max(p.y, p.z * Rise + 0.03f * d);   // never inside the hill
+				cam.transform.position = p; cam.transform.rotation = Quaternion.LookRotation(at - p);
 				cam.nearClipPlane = d * 0.02f; cam.farClipPlane = d * 4f + 400f;
 			}
 
@@ -599,7 +582,7 @@ namespace KerbinFauna
 				float s = log ? Mathf.Exp(GUILayout.HorizontalSlider(Mathf.Log(at), Mathf.Log(lo), Mathf.Log(hi), GUILayout.Width(150))) : GUILayout.HorizontalSlider(at, lo, hi, GUILayout.Width(150));
 				bool moved = GUI.changed; GUI.changed |= was;
 				if (moved) v = whole ? Mathf.Round(s) : float.Parse(s.ToString("G3", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
-				GUILayout.Label((whole ? v.ToString("0") : Mathf.Abs(v) >= 100f ? v.ToString("#,0") : v.ToString("G3")) + unit);
+				GUILayout.Label((whole ? v.ToString("0") : Mathf.Abs(v) >= 100f ? v.ToString("#,0") : v.ToString("G3")) + unit, value);
 				GUILayout.EndHorizontal();
 				return moved;
 			}
@@ -650,7 +633,7 @@ namespace KerbinFauna
 					if (!InputLockManager.IsLocked(ControlTypes.MAIN_MENU) && GUI.Button(new Rect(w - 190f, h * 0.45f, 180f, 44f), "Creature editor")) next = Open;
 					return;
 				}
-				if (small == null) { small = new GUIStyle(GUI.skin.label) { fontSize = 12, wordWrap = true }; head = new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, fontSize = 16 }; warn = new GUIStyle(small); warn.normal.textColor = new Color(1f, 0.75f, 0.3f); }
+				if (small == null) { small = new GUIStyle(GUI.skin.label) { fontSize = 14, wordWrap = true }; small.normal.textColor = new Color(0.85f, 0.87f, 0.9f); value = new GUIStyle(small) { wordWrap = false }; head = new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, fontSize = 16, wordWrap = false }; warn = new GUIStyle(small); warn.normal.textColor = new Color(1f, 0.75f, 0.3f); warnValue = new GUIStyle(warn) { wordWrap = false }; }
 				Event e = Event.current; typing = GUIUtility.keyboardControl != 0;
 				if (typing && (e.type == EventType.KeyDown && (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.Escape) || e.type == EventType.MouseDown && OnPicture())) GUIUtility.keyboardControl = 0;
 				try
@@ -746,7 +729,7 @@ namespace KerbinFauna
 					string c = a.GetValue(r);
 					GUILayout.BeginHorizontal();
 					if (GUILayout.Toggle(picking == r, means[r], GUI.skin.button, GUILayout.Width(120)) && picking != r) next = () => { picking = r; Show(r); };
-					GUILayout.Label(c ?? (without.TryGetValue(r, out string x) ? x : "none: it stands"), c == null && (r == "walk" && node.GetValue("flight") != "always" || r == "swim" || r == "fly") ? warn : small);
+					GUILayout.Label(c ?? (without.TryGetValue(r, out string x) ? x : "none: it stands"), c == null && (r == "walk" && node.GetValue("flight") != "always" || r == "swim" || r == "fly") ? warnValue : value);
 					GUILayout.FlexibleSpace(); if (c != null && GUILayout.Button("x", GUILayout.Width(26))) next = () => a.RemoveValue(r);
 					GUILayout.EndHorizontal();
 				}
@@ -811,11 +794,12 @@ namespace KerbinFauna
 				}
 				if (vis == null) return;
 				GUILayout.Space(6);
-				string[] when = { "close up", "below 25 % of the picture's height", "below 8 %", "below 2.5 %" };
+				string[] when = { "", "; below 25 %", "; below 8 %", "; below 2.5 %" };
+				GUILayout.Label("Drawn when the animal is smaller than this share of the picture's height:", small);
 				for (int l = 0; l < vis.levels.Count; l++)
 				{
 					int frames = vis.walk != null && vis.levels[l].flips.TryGetValue(vis.walk, out Flip f) ? f.frames.Length : 0;
-					GUILayout.Label(Level(l) + ": " + Triangles(l) + ", " + (l == 0 ? "every frame" : frames > 0 ? frames + " frames a step" : "still") + "; " + when[l], small);
+					GUILayout.Label(Level(l) + ": " + Triangles(l) + ", " + (l == 0 ? "every frame" : frames > 0 ? frames + " frames a step" : "still") + when[l], value);
 				}
 				if (model.Triangles > 60000) GUILayout.Label("A heavy model: it adds a few seconds to loading the first flight.", warn);
 				if (vis.levels.Count > 1) { bool row = GUILayout.Toggle(side, " Show the levels side by side"); if (row != side) next = () => { Show(role); side = row; }; }
@@ -973,7 +957,7 @@ namespace KerbinFauna
 				GUILayout.Label("Sun", GUILayout.Width(34)); light = GUILayout.HorizontalSlider(light, -10f, 80f, GUILayout.Width(150));
 				if (node.GetValue("medium") != "water") { GUILayout.Label("Slope " + slope.ToString("0") + "°", GUILayout.Width(80)); slope = Mathf.Round(GUILayout.HorizontalSlider(slope, -35f, 35f, GUILayout.Width(150))); }
 				if (GUILayout.Button("Centre", GUILayout.Width(70))) { zoom = 1f; yaw = 120f; pitch = 12f; slope = 0f; }
-				GUILayout.Label("Drag to look round, wheel to go nearer or further.", small);
+				GUILayout.Label("Drag to look round, wheel to go nearer or further.", value);
 				GUILayout.EndHorizontal();
 				GUILayout.EndArea();
 			}
@@ -982,12 +966,12 @@ namespace KerbinFauna
 			void Caption(float w)
 			{
 				string s = "Clip \"" + solo + "\"  " + soloAt.ToString("0.0") + " s";
-				if (herding) s = "A herd of " + (many?.near.Length ?? 0) + " on flat ground";
+				if (herding) s = "A herd of " + (many?.near.Length ?? 0) + (slope == 0f ? " on flat ground" : " on a slope of " + slope.ToString("0") + "°");
 				else if (solo == null)
 				{
 					double v = Speed(role);
 					s = means[role] + (v > 0 ? " at " + v.ToString("0.00") + " m/s (" + (v * 3.6).ToString("0.0") + " km/h)" : "");
-					if (slide >= 0f) s += "    " + (slide < 0.15f ? "Feet hold" : "Feet slip") + " (" + (slide * 100f).ToString("0") + " % off)" + (slide > 0.4f ? ": wrong clip, or set the speed by hand" : "");
+					if (slide >= 0f) s += "    " + (slide < 0.3f ? "Feet hold" : slide < 0.5f ? "Feet slip a little" : "Feet slip") + " (" + (slide * 100f).ToString("0") + " % off)" + (slide >= 0.5f ? ": wrong clip, or set the speed by hand" : "");
 				}
 				GUI.Label(new Rect(Panel + 16f, 8f, w - Panel - 30f, 26f), s, head);
 				s = "One square: " + square.ToString("0.###") + " m";

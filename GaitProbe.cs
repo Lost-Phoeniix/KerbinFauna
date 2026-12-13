@@ -8,6 +8,49 @@ namespace KerbinFauna
 	// work/kk/unity's KFFaunaBuild runs the same file over every exported creature.
 	public static class GaitProbe
 	{
+		public struct Contact { public Vector3 At; public float Pace; public int Count; }   // Pace: how fast it moves back over the ground, as a share of the animal's speed (1: it stays put)
+
+		/// <summary>Where the skin touches the ground in each 1/n of the clip's cycle, one contact per foot. fix: model to animal (metres,
+		/// +Z ahead); speed: the animal's, m/s; carrier, travel: a root motion to take out (Result.RootBone, RootDelta).</summary>
+		public static List<Contact>[] Contacts(GameObject inst, Animation anim, string clip, Matrix4x4 fix, float speed, string carrier, Vector3 travel, int n = 32)
+		{
+			var r = new List<Contact>[n];
+			AnimationState st = anim[clip];
+			SkinnedMeshRenderer[] skins = inst.GetComponentsInChildren<SkinnedMeshRenderer>();
+			Transform root = null;
+			if (carrier != null) foreach (Transform t in inst.GetComponentsInChildren<Transform>(true)) if (t.name == carrier) { root = t; break; }
+			foreach (AnimationState o in anim) { o.enabled = false; o.weight = 0f; }
+			st.enabled = true; st.weight = 1f;
+			var mesh = new Mesh(); var last = new List<Vector3>(); float lastLow = 0f;
+			for (int f = 0; f <= n; f++)
+			{
+				st.normalizedTime = Mathf.Min((float)f / n, 0.9999f); anim.Sample();
+				if (root != null) root.localPosition -= travel * ((float)f / n);
+				var now = new List<Vector3>(last.Count); float low = float.MaxValue, high = float.MinValue;
+				foreach (SkinnedMeshRenderer sr in skins)
+				{
+					sr.BakeMesh(mesh);
+					Matrix4x4 m = fix * inst.transform.worldToLocalMatrix * Matrix4x4.TRS(sr.transform.position, sr.transform.rotation, Vector3.one);
+					foreach (Vector3 v in mesh.vertices) { Vector3 p = m.MultiplyPoint3x4(v); now.Add(p); low = Mathf.Min(low, p.y); high = Mathf.Max(high, p.y); }
+				}
+				if (f > 0)
+				{
+					var feet = r[f - 1] = new List<Contact>(); float band = 0.015f * (high - low), near = 0.12f * (high - low);   // the band as in Measure
+					for (int k = 0; k < now.Count; k++)
+					{
+						if (last[k].y > lastLow + band || now[k].y > low + band) continue;
+						float pace = (last[k].z - now[k].z) / (st.length / n) / Mathf.Max(speed, 0.01f);
+						int i = feet.FindIndex(c => (new Vector2(c.At.x - last[k].x, c.At.z - last[k].z)).magnitude < near);
+						if (i < 0) { feet.Add(new Contact { At = last[k], Pace = pace, Count = 1 }); continue; }
+						Contact q = feet[i]; q.Count++; q.At += (last[k] - q.At) / q.Count; q.Pace += (pace - q.Pace) / q.Count; feet[i] = q;
+					}
+				}
+				last = now; lastLow = low;
+			}
+			st.enabled = false; Object.DestroyImmediate(mesh);
+			return r;
+		}
+
 		public struct Result { public float Speed, Contact; public int Samples; public string RootBone; public Vector3 RootDelta; public float Off; }   // RootDelta: the root bone's travel per cycle (parent space), when the clip carries root motion; Off: 0, or the degrees (90, -90, 180) the walk heads off the model's +Z
 
 		// the clip sampled at n points of its cycle; a vertex counts as planted while within `band` of that frame's lowest point
