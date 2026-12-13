@@ -37,7 +37,17 @@ namespace KerbinFauna
 		sealed class Visual
 		{
 			public GameObject prefab;   // null: no animated near tier
-			public readonly List<DrawPart> parts = new List<DrawPart>();
+			public readonly List<Level> levels = new List<Level> { new Level() };   // of detail: the model itself, then MODEL lods
+			public List<DrawPart> parts => levels[0].parts;
+			public List<Matrix4x4> draw => levels[0].draw;
+			public Dictionary<string, Flip> flips => levels[0].flips;   // far tier: gait clips baked into frames
+			// the level of detail for this size on screen that has the clip: a coarser one if it must, else a finer
+			public Level Far(int level, string clip)
+			{
+				for (int k = level; k < levels.Count; k++) if (levels[k].flips.ContainsKey(clip)) return levels[k];
+				for (int k = level - 1; k >= 0; k--) if (levels[k].flips.ContainsKey(clip)) return levels[k];
+				return null;
+			}
 			public Matrix4x4 fix = Matrix4x4.identity;   // model space -> animal space (feet at 0, +Z forward), incl. scale/rotation
 			public string idle, walk, run, graze, rest, alert, eat, fly, glide, takeoff, land, swim, stalk, die;
 			public double walkClipSpeed = 1.3, runClipSpeed = 10, runPlay = 1;   // runPlay: how much faster than made the run clip plays at a full run
@@ -45,9 +55,15 @@ namespace KerbinFauna
 			public float standPhase;   // no idle clip: where in the walk cycle a standing animal holds still (StandPhase)
 			public float restHold = -1f;   // a rest clip that lies down: where (normalized) it is lowest; played to there and held. -1: a calm loop
 			public readonly Dictionary<string, KeyValuePair<string, Vector3>> rootMotion = new Dictionary<string, KeyValuePair<string, Vector3>>();   // clip -> (bone, travel per cycle)
-			public readonly List<Matrix4x4> draw = new List<Matrix4x4>();
 			public readonly Stack<NearModel> pool = new Stack<NearModel>();
-			public readonly Dictionary<string, Flip> flips = new Dictionary<string, Flip>();   // far tier: gait clips baked into frames
+		}
+
+		sealed class Level
+		{
+			public Mesh[] meshes;   // for an animated model (Lods.Apply); null: the prefab's own
+			public List<DrawPart> parts = new List<DrawPart>();   // the idle pose
+			public readonly List<Matrix4x4> draw = new List<Matrix4x4>();
+			public readonly Dictionary<string, Flip> flips = new Dictionary<string, Flip>();
 		}
 
 		// a looping clip baked into a few meshes over its cycle: far animals walk and run too, drawn instanced like the idle pose
@@ -58,7 +74,7 @@ namespace KerbinFauna
 			public List<Matrix4x4>[] draw;
 		}
 
-		sealed class NearModel { public GameObject go; public Animation anim; public string clip; public Dictionary<string, Transform> rootBones; public bool seen = true; }
+		sealed class NearModel { public GameObject go; public Animation anim; public string clip; public Dictionary<string, Transform> rootBones; public bool seen = true; public int level; }
 
 		sealed class LiveHerd
 		{
@@ -161,8 +177,9 @@ namespace KerbinFauna
 			{
 				try
 				{
-					string mu = m.Get("mu"), bundlePath = m.Get("bundle"), asset = m.Get("asset");
-					if (!string.IsNullOrEmpty(mu)) prefab = GameDatabase.Instance.GetModelPrefab(mu);
+					string mu = m.Get("mu"), bundlePath = m.Get("bundle"), asset = m.Get("asset"), glb = m.Get("glb");
+					if (!string.IsNullOrEmpty(glb)) prefab = Glb(s, m).Prefab;
+					else if (!string.IsNullOrEmpty(mu)) prefab = GameDatabase.Instance.GetModelPrefab(mu);
 					else if (!string.IsNullOrEmpty(bundlePath) && !string.IsNullOrEmpty(asset))
 					{
 						AssetBundle ab = Bundle(bundlePath);
@@ -185,7 +202,9 @@ namespace KerbinFauna
 				if (m.Get("scale") != null) float.TryParse(m.Get("scale"), NumberStyles.Float, CultureInfo.InvariantCulture, out scale);
 				double[] rot = Catalogue.Vec(m.Get("rotation"));
 				Quaternion q = rot != null && rot.Length == 3 ? Quaternion.Euler((float)rot[0], (float)rot[1], (float)rot[2]) : Quaternion.identity;
-				v.fix = Matrix4x4.TRS(Vector3.zero, q, Vector3.one * scale);
+				double[] off = Catalogue.Vec(m.Get("offset"));
+				Vector3 stand = off != null && off.Length == 3 ? new Vector3((float)off[0], (float)off[1], (float)off[2]) : Vector3.zero;
+				v.fix = Matrix4x4.TRS(stand, q, Vector3.one * scale);
 				v.prefab = prefab;
 				CfgNode a = m.Nodes.Find(n => n.Name == "ANIMATION");
 				// the looping parts loop whatever their clips are called and however they were imported (a creator's "Walk" or
@@ -197,8 +216,6 @@ namespace KerbinFauna
 						AnimationClip c = pfa.GetClip(a?.Get(role) ?? role);
 						if (c != null) c.wrapMode = WrapMode.Loop;
 					}
-				// far tier: one static mesh per part in the idle pose (a skinned mesh's own vertices are its bind pose). BakeMesh keeps the
-				// renderer's scale, so it is placed with position and rotation only (same as work/kk/unity KFFaunaBuild's check render).
 				GameObject probe = Instantiate(prefab);
 				Animation pa = probe.GetComponentInChildren<Animation>();
 				AnimationState idleSt = pa == null ? null : pa[a?.Get("idle") ?? "idle"], walkSt = pa == null ? null : pa[a?.Get("walk") ?? "walk"];
@@ -206,18 +223,15 @@ namespace KerbinFauna
 				// no idle: a standing animal holds the walk where its feet are most level (not mid-stride with a hoof up)
 				if (idleSt == null && walkSt != null && s.Stats.Medium == Medium.Land) v.standPhase = LegRig.StandPhase(probe, pa, walkSt.name, m.Get("feet"));
 				if (st != null) { st.enabled = true; st.weight = 1f; st.normalizedTime = st == walkSt ? v.standPhase : 0f; pa.Sample(); st.enabled = false; }
-				Matrix4x4 toRoot = probe.transform.worldToLocalMatrix;
-				foreach (MeshFilter mf in probe.GetComponentsInChildren<MeshFilter>(true))
+				v.levels[0].parts = Snapshot(probe, null);
+				double[] lods = Catalogue.Vec(m.Get("lods"));
+				Mesh[][] meshes = lods == null ? null : Lods.Build(prefab, lods);
+				if (lods != null && meshes == null) Debug.LogWarning("[KerbinFauna] " + s.Name + ": its meshes can't be read, no levels of detail");
+				if (meshes != null)
 				{
-					MeshRenderer mr = mf.GetComponent<MeshRenderer>();
-					if (mr != null && mf.sharedMesh != null) v.parts.Add(Part(mf.sharedMesh, mr.sharedMaterials, toRoot * mf.transform.localToWorldMatrix));
-				}
-				foreach (SkinnedMeshRenderer sr in probe.GetComponentsInChildren<SkinnedMeshRenderer>(true))
-				{
-					if (sr.sharedMesh == null) continue;
-					var baked = new Mesh();
-					sr.BakeMesh(baked);
-					v.parts.Add(Part(baked, sr.sharedMaterials, toRoot * Matrix4x4.TRS(sr.transform.position, sr.transform.rotation, Vector3.one)));
+					v.levels[0].meshes = meshes[0];
+					for (int l = 1; l < meshes.Length; l++) { Lods.Apply(probe, meshes[l]); v.levels.Add(new Level { meshes = meshes[l], parts = Snapshot(probe, v.parts) }); }
+					Lods.Apply(probe, meshes[0]);
 				}
 				// no scale given: the model is sized to the config's size (downloads come in centimetres, inches, anything; a hound
 				// 2.5 km long in the import test). Within 5x it is left as made: a bird's size is its span, its idle pose folded (2.4x)
@@ -225,7 +239,7 @@ namespace KerbinFauna
 				float made = Mathf.Max(ext.x, ext.y, ext.z), want = (float)Math.Max(s.Width, Math.Max(s.Height, s.Length));
 				if (m.Get("scale") == null && made > 0 && want > 0 && (want / made > 5f || made / want > 5f))
 				{
-					scale = want / made; v.fix = Matrix4x4.TRS(Vector3.zero, q, Vector3.one * scale);
+					scale = want / made; v.fix = Matrix4x4.TRS(stand, q, Vector3.one * scale);
 					Debug.Log("[KerbinFauna] " + s.Name + ": model is " + made.ToString("G3", CultureInfo.InvariantCulture) + " across, size says " + want.ToString("G3", CultureInfo.InvariantCulture) + " m: drawn at scale " + scale.ToString("G3", CultureInfo.InvariantCulture) + " (MODEL scale = ... sets it yourself)");
 				}
 				if (a != null)
@@ -239,7 +253,8 @@ namespace KerbinFauna
 				if (v.fly != null && pa != null && pa[v.fly] != null && pa[v.fly].length > 0f) v.flapPlay = (float)(Herd.Wingbeat(s.Mass, s.Width) * pa[v.fly].length);
 				if (pa != null && v.rest != null && pa[v.rest] != null) { v.restHold = RestHold(probe, pa, v.rest); Debug.Log("[KerbinFauna] " + s.Name + " rest: " + (v.restHold >= 0f ? "lies down, held at " + v.restHold.ToString("F2", CultureInfo.InvariantCulture) : "a calm loop")); }
 				if (s.Stats.Medium == Medium.Land && pa != null) Legs(s, v, probe, pa, scale, m);
-				if (pa != null) Bake(s, v, probe, pa);
+				if (pa != null)
+					foreach (Level lv in v.levels) { if (lv.meshes != null) Lods.Apply(probe, lv.meshes); Bake(s, v, lv, probe, pa); }
 				DestroyImmediate(probe);
 				if (v.parts.Count > 0) return v;
 				Debug.LogWarning("[KerbinFauna] " + s.Name + ": model has no meshes, using a placeholder");
@@ -276,6 +291,7 @@ namespace KerbinFauna
 				if (g.RootBone != null) { v.rootMotion[c] = new KeyValuePair<string, Vector3>(g.RootBone, g.RootDelta); log.Add(c + " has root motion (stripped)"); }
 			}
 			probe.transform.SetParent(null, false); probe.transform.localRotation = Quaternion.identity; DestroyImmediate(frame);
+			if (string.Equals(m.Nodes.Find(n => n.Name == "ANIMATION")?.Get("measure"), "false", StringComparison.OrdinalIgnoreCase)) { w.Speed = (float)v.walkClipSpeed / scale; w.Off = 0; if (v.run != null) r.Speed = (float)v.runClipSpeed / scale; }   // the creator knows better
 			// planted feet slide backwards; sliding any other way the model faces sideways or back: say what to write (import test
 			// 2026-12-08: a Sketchfab hound came in facing +X)
 			float off = w.Off;
@@ -333,8 +349,34 @@ namespace KerbinFauna
 			return high - low > 0.1f * size ? at : -1f;
 		}
 
+		// every part in the pose the probe is in; a skinned mesh's own vertices are its bind pose. BakeMesh keeps the renderer's scale, so
+		// it is placed with position and rotation only (same as work/kk/unity KFFaunaBuild's check render). like: parts whose materials it shares
+		static List<DrawPart> Snapshot(GameObject probe, List<DrawPart> like)
+		{
+			Matrix4x4 toRoot = probe.transform.worldToLocalMatrix;
+			var parts = new List<DrawPart>();
+			void Add(Mesh mesh, Renderer r, Matrix4x4 local)
+			{
+				int i = parts.Count;
+				parts.Add(like == null ? Part(mesh, r.sharedMaterials, local) : new DrawPart { mesh = mesh, mats = like[i].mats, local = local, instanced = like[i].instanced });
+			}
+			foreach (MeshFilter mf in probe.GetComponentsInChildren<MeshFilter>(true))
+			{
+				MeshRenderer mr = mf.GetComponent<MeshRenderer>();
+				if (mr != null && mf.sharedMesh != null) Add(mf.sharedMesh, mr, toRoot * mf.transform.localToWorldMatrix);
+			}
+			foreach (SkinnedMeshRenderer sr in probe.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+			{
+				if (sr.sharedMesh == null) continue;
+				var baked = new Mesh();
+				sr.BakeMesh(baked);
+				Add(baked, sr, toRoot * Matrix4x4.TRS(sr.transform.position, sr.transform.rotation, Vector3.one));
+			}
+			return parts;
+		}
+
 		// the gait and flight clips baked into 8 frames each, 4 for heavy models, 400k vertices a species at most (heavier: see below)
-		static void Bake(SpeciesDef s, Visual v, GameObject probe, Animation pa)
+		static void Bake(SpeciesDef s, Visual v, Level lv, GameObject probe, Animation pa)
 		{
 			var clips = new List<string>();
 			foreach (string c in new[] { v.walk, v.run, v.stalk, v.swim, v.fly, v.glide }) if (c != null && pa[c] != null && !clips.Contains(c)) clips.Add(c);
@@ -344,7 +386,8 @@ namespace KerbinFauna
 			if (clips.Count == 0) return;
 			int verts = 0;
 			foreach (SkinnedMeshRenderer sr in probe.GetComponentsInChildren<SkinnedMeshRenderer>(true)) if (sr.sharedMesh != null) verts += sr.sharedMesh.vertexCount;
-			int all = verts * 8 * clips.Count <= 400000 ? 8 : verts * 4 * clips.Count <= 400000 ? 4 : 0, budget = 400000;
+			int most = v.levels.Count > 2 && lv == v.levels[v.levels.Count - 1] ? 4 : 8;   // the coarsest level is a few pixels tall
+			int all = verts * most * clips.Count <= 400000 ? most : verts * 4 * clips.Count <= 400000 ? 4 : 0, budget = 400000;
 			// too heavy for every clip: flight first (a far flier kept its standing pose and popped at the near range, pteranodon
 			// 2026-12-06), the glide held in one frame (its wings barely move); what doesn't fit keeps the idle pose
 			int Rank(string c) => c == v.fly ? 0 : c == v.glide ? 1 : c == v.walk ? 2 : c == v.rest || c == v.die ? 4 : 3;
@@ -356,7 +399,6 @@ namespace KerbinFauna
 				if (verts * k > budget) { clips.Remove(c); skipped.Add(c); } else budget -= verts * k;
 			}
 			if (skipped.Count > 0) Debug.Log("[KerbinFauna] " + s.Name + ": too heavy for far-tier animation of " + string.Join(", ", skipped.ToArray()) + " (" + verts + " vertices); far animals keep the idle pose there");
-			Matrix4x4 toRoot = probe.transform.worldToLocalMatrix;
 			var bones = new Dictionary<string, Transform>();
 			foreach (Transform t in probe.GetComponentsInChildren<Transform>(true)) if (!bones.ContainsKey(t.name)) bones[t.name] = t;
 			foreach (string c in clips)
@@ -372,29 +414,33 @@ namespace KerbinFauna
 					st.normalizedTime = c == v.die ? 0.999f : held ? v.restHold : (float)k / n;
 					pa.Sample();
 					if (v.rootMotion.TryGetValue(c, out var rm) && bones.TryGetValue(rm.Key, out Transform rb)) rb.localPosition -= rm.Value * ((float)k / n);   // walked in place
-					var parts = new List<DrawPart>();
-					int idx = 0;
-					foreach (MeshFilter mf in probe.GetComponentsInChildren<MeshFilter>(true))
-					{
-						MeshRenderer mr = mf.GetComponent<MeshRenderer>();
-						if (mr == null || mf.sharedMesh == null) continue;
-						parts.Add(new DrawPart { mesh = mf.sharedMesh, mats = v.parts[idx].mats, local = toRoot * mf.transform.localToWorldMatrix, instanced = v.parts[idx].instanced });
-						idx++;
-					}
-					foreach (SkinnedMeshRenderer sr in probe.GetComponentsInChildren<SkinnedMeshRenderer>(true))
-					{
-						if (sr.sharedMesh == null) continue;
-						var baked = new Mesh();
-						sr.BakeMesh(baked);
-						parts.Add(new DrawPart { mesh = baked, mats = v.parts[idx].mats, local = toRoot * Matrix4x4.TRS(sr.transform.position, sr.transform.rotation, Vector3.one), instanced = v.parts[idx].instanced });
-						idx++;
-					}
-					f.frames[k] = parts;
+					f.frames[k] = Snapshot(probe, v.parts);
 					f.draw[k] = new List<Matrix4x4>();
 				}
 				st.enabled = false;
-				v.flips[c] = f;
+				lv.flips[c] = f;
 			}
+		}
+
+		// MODEL { glb = path under GameData }; only the clips the creature uses
+		static GlbModel Glb(SpeciesDef s, CfgNode m)
+		{
+			string[] Split(string v) => Array.ConvertAll((v ?? "").Split(','), x => x.Trim());
+			CfgNode a = m.Nodes.Find(n => n.Name == "ANIMATION");
+			var only = new HashSet<string>(); if (a != null) foreach (var kv in a.Values) only.Add(kv.Value);
+			var cuts = new List<GlbModel.Cut>();
+			foreach (CfgNode c in m.Nodes)
+			{
+				if (c.Name != "CLIP") continue;
+				double[] t = Catalogue.Vec((c.Get("start") ?? "0") + "," + (c.Get("end") ?? "1e9")) ?? new[] { 0.0, 1e9 };
+				cuts.Add(new GlbModel.Cut { Name = c.Get("name"), From = c.Get("from"), Start = (float)t[0], End = (float)t[1] });
+			}
+			GlbModel g = GlbModel.Load(Path.Combine(KSPUtil.ApplicationRootPath, "GameData/" + m.Get("glb")), Creature() ?? Shader.Find("Standard"), a == null ? null : only, cuts, Split(m.Get("hide")));
+			foreach (string n in g.Notes) Debug.Log("[KerbinFauna] " + s.Name + ": " + n);
+			double[] tint = Catalogue.Vec(m.Get("tint"));
+			if (tint != null && tint.Length == 3)
+				foreach (Renderer r in g.Prefab.GetComponentsInChildren<Renderer>(true)) foreach (Material mt in r.sharedMaterials) if (tinted.Add(mt)) mt.color *= new Color((float)tint[0], (float)tint[1], (float)tint[2]);
+			return g;
 		}
 
 		static AssetBundle Bundle(string path)
@@ -418,6 +464,7 @@ namespace KerbinFauna
 			return File.Exists(six) ? six : file;
 		}
 
+		static readonly HashSet<Material> tinted = new HashSet<Material>();
 		static Shader creature;
 		static bool creatureTried;
 		// KerbinFauna/Creature (Shaders/Creature.shader: Standard + KSP's underwater fog), shipped in fauna.bundle
@@ -850,14 +897,18 @@ namespace KerbinFauna
 		{
 			foreach (Visual v in visuals.Values)
 			{
-				v.draw.Clear();
-				foreach (Flip f in v.flips.Values) foreach (List<Matrix4x4> l in f.draw) l.Clear();
+				foreach (Level lv in v.levels)
+				{
+					lv.draw.Clear();
+					foreach (Flip f in lv.flips.Values) foreach (List<Matrix4x4> l in f.draw) l.Clear();
+				}
 			}
 			Camera cam = FlightCamera.fetch != null ? FlightCamera.fetch.mainCamera : null;
 			Vector3d camPos = cam != null ? (Vector3d)cam.transform.position : Vector3d.zero;
 			if (cam != null) GeometryUtility.CalculateFrustumPlanes(cam, frustum);
 			// an animal under about 1.5 pixels is not drawn: size / distance below this angle
 			float minAngle = cam != null ? 1.5f * cam.fieldOfView * Mathf.Deg2Rad / Mathf.Max(Screen.height, 1) : 0f;
+			float tall = cam != null ? 0.5f / Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad) : 0f;   // size / distance -> share of the picture's height
 			double fogFar = FogFar();
 			nearCandidates.Clear();
 			foreach (LiveHerd h in herds)
@@ -898,25 +949,28 @@ namespace KerbinFauna
 						rot *= Quaternion.Euler(0f, 0f, -roll * Mathf.Rad2Deg);
 					}
 					if (vis.prefab != null && d < nearRange) nearCandidates.Add(new KeyValuePair<double, KeyValuePair<LiveHerd, int>>(d, new KeyValuePair<LiveHerd, int>(h, i)));
-					if (h.near[i] != null) { Pose(h, i, (Vector3)p, rot); continue; }
+					float share = tall * size / Mathf.Max((float)d, 1e-3f);
+					if (h.near[i] != null) { Detail(vis, h.near[i], share); Pose(h, i, (Vector3)p, rot); continue; }
+					int level = Lods.Pick(share, vis.levels.Count - 1);
 					Matrix4x4 at = Matrix4x4.TRS((Vector3)p, rot, Vector3.one * Mathf.Max(h.grow, 0.01f)) * vis.fix;
 					float speed = 0f;
-					string clip = vis.flips.Count > 0 ? Clip(h, i, vis, c => vis.flips.ContainsKey(c), out speed) : null;
-					if (a.Carcass && vis.die != null && vis.flips.TryGetValue(vis.die, out Flip dead)) dead.draw[0].Add(at);
-					else if (clip != null && speed > 0f && vis.flips.TryGetValue(clip, out Flip flip))   // standing: the idle pose
+					string clip = vis.flips.Count > 0 || vis.levels.Count > 1 ? Clip(h, i, vis, c => vis.Far(level, c) != null, out speed) : null;
+					if (a.Carcass && vis.die != null && vis.Far(level, vis.die) is Level dead) dead.flips[vis.die].draw[0].Add(at);
+					else if (clip != null && speed > 0f && vis.Far(level, clip) is Level lv)   // standing: the idle pose
 					{
+						Flip flip = lv.flips[clip];
 						h.phase[i] = Mathf.Repeat(h.phase[i] + dt * speed / Mathf.Max(flip.length, 0.05f), 1f);
 						flip.draw[(int)(h.phase[i] * flip.frames.Length) % flip.frames.Length].Add(at);
 					}
-					else vis.draw.Add(at);
+					else vis.levels[level].draw.Add(at);
 				}
 			}
 			UpdateNear();
 			ShadowCastingMode sc = Shadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
-			foreach (Visual v in visuals.Values)
+			foreach (Visual v in visuals.Values) foreach (Level lv in v.levels)
 			{
-				DrawAll(v.parts, v.draw, sc);
-				foreach (Flip f in v.flips.Values)
+				DrawAll(lv.parts, lv.draw, sc);
+				foreach (Flip f in lv.flips.Values)
 					for (int k = 0; k < f.frames.Length; k++) DrawAll(f.frames[k], f.draw[k], sc);
 			}
 		}
@@ -1401,6 +1455,14 @@ namespace KerbinFauna
 					foreach (var kv in vis.rootMotion) if (t.name == kv.Value.Key) nm.rootBones[kv.Key] = t;
 			}
 			return nm;
+		}
+
+		// an animated model's level of detail; a fifth smaller before it goes coarser, so it doesn't flicker at the border
+		static void Detail(Visual vis, NearModel m, float share)
+		{
+			int n = vis.levels.Count - 1, level = Math.Min(Lods.Pick(share, n), Math.Max(m.level, Lods.Pick(share * 1.2f, n)));
+			if (level == m.level) return;
+			Lods.Apply(m.go, vis.levels[level].meshes); m.level = level;
 		}
 
 		void Release(LiveHerd h, int i)

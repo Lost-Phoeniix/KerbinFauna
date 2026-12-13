@@ -67,13 +67,15 @@ namespace KerbinFauna.Logic
 			"walkSpeed", "runSpeed", "trotSpeed", "stalkSpeed", "accel", "lateralAccel", "pivotRate", "fleeRadius", "alertRadius",
 			"calmAfter", "spread", "range", "rangeSpeed", "endurance", "recovery", "huntRadius", "chaseRadius", "hungerTime", "eatTime", "meal",
 			"yawAccel", "vigilance", "cohesion", "escapeUphill", "alertNoise", "fleeNoise",
-			"medium", "flight", "flySpeed", "minFlySpeed", "climbRate", "flyHeight", "flightInterval", "swimDepth", "depthRange"
+			"medium", "flight", "flySpeed", "minFlySpeed", "climbRate", "flyHeight", "flightInterval", "swimDepth", "depthRange",
+			"author", "licence", "source"   // about the model: for people, not read by the game
 		};
 		static readonly HashSet<string> HabitatKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
 		{ "tags", "body", "biomes", "density", "minAltitude", "maxAltitude", "minLatitude", "maxLatitude" };
-		static readonly HashSet<string> ModelKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "mu", "bundle", "asset", "scale", "rotation", "feet", "ik", "school", "schoolPixels", "flock", "flockPixels", "migrationFlock", "migrationSeason", "migrationHeight", "migrationEvery", "migrationSpacing" };   // school: a swimmer drawn as a GPU school of that many fish (FishSchool); schoolPixels: its levels of detail; flock: a flier drawn as a GPU flock of that many birds (BirdFlock); flockPixels: its levels of detail; migration*: swarms of it flying to the equator in its season (Logic/Migration.cs, FaunaWorld.Migration.cs)
+		static readonly HashSet<string> ModelKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "mu", "glb", "bundle", "asset", "scale", "rotation", "offset", "tint", "lods", "hide", "feet", "ik", "school", "schoolPixels", "flock", "flockPixels", "migrationFlock", "migrationSeason", "migrationHeight", "migrationEvery", "migrationSpacing" };   // school: a swimmer drawn as a GPU school of that many fish (FishSchool); schoolPixels: its levels of detail; flock: a flier drawn as a GPU flock of that many birds (BirdFlock); flockPixels: its levels of detail; migration*: swarms of it flying to the equator in its season (Logic/Migration.cs, FaunaWorld.Migration.cs)
 		static readonly HashSet<string> AnimationKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-		{ "idle", "walk", "run", "graze", "rest", "alert", "eat", "fly", "glide", "takeoff", "land", "swim", "stalk", "die", "walkSpeed", "runSpeed", "runPlay" };
+		{ "idle", "walk", "run", "graze", "rest", "alert", "eat", "fly", "glide", "takeoff", "land", "swim", "stalk", "die", "walkSpeed", "runSpeed", "runPlay", "measure" };
+		static readonly HashSet<string> ClipKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "name", "from", "start", "end" };
 
 		/// <param name="disabled">species names switched off in the settings</param>
 		public void Load(IEnumerable<CfgNode> speciesNodes, IEnumerable<CfgNode> biomeNodes, IEnumerable<string> disabled)
@@ -146,10 +148,16 @@ namespace KerbinFauna.Logic
 					foreach (var kv in c.Values) if (!ModelKeys.Contains(kv.Key)) Warn(n, s.Name + " MODEL: unknown key '" + kv.Key + "'");
 					foreach (CfgNode a in c.Nodes)
 					{
+						if (a.Name == "CLIP")
+						{
+							foreach (var kv in a.Values) if (!ClipKeys.Contains(kv.Key)) Warn(n, s.Name + " CLIP: unknown key '" + kv.Key + "'");
+							if (a.Get("name") == null || a.Get("from") == null) Warn(n, s.Name + " CLIP: needs name and from");
+							continue;
+						}
 						if (a.Name != "ANIMATION") { Warn(n, s.Name + " MODEL: unknown node '" + a.Name + "'"); continue; }
 						foreach (var kv in a.Values) if (!AnimationKeys.Contains(kv.Key)) Warn(n, s.Name + " ANIMATION: unknown key '" + kv.Key + "'");
 					}
-					if (c.Get("mu") == null && (c.Get("bundle") == null || c.Get("asset") == null)) Warn(n, s.Name + " MODEL: needs mu, or bundle and asset");
+					if (c.Get("mu") == null && c.Get("glb") == null && (c.Get("bundle") == null || c.Get("asset") == null)) Warn(n, s.Name + " MODEL: needs glb, or mu, or bundle and asset");
 					continue;
 				}
 				if (c.Name != "HABITAT") { Warn(n, s.Name + ": unknown node '" + c.Name + "'"); continue; }
