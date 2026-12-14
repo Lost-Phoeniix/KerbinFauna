@@ -264,6 +264,13 @@ namespace KerbinFauna
 			return uv;
 		}
 
+		/// <summary>A texture at n x n, its colours readable.</summary>
+		public static Color[] Small(Texture t, int n)
+		{
+			var s = new Texture2D(n, n, TextureFormat.RGBA32, false); Copy(t, n, Vector2.one, Vector2.zero, s, 0, 0, Color.white, 0f);
+			Color[] c = s.GetPixels(); UnityEngine.Object.DestroyImmediate(s); return c;
+		}
+
 		// a piece of a texture (which may not be readable) into another one, tinted; see-through below half there if it was below `cut` here, else solid
 		static void Copy(Texture from, int size, Vector2 scale, Vector2 offset, Texture2D to, int x, int y, Color tint, float cut)
 		{

@@ -1715,11 +1715,7 @@ namespace KerbinFauna
 			SpeciesDef sp = TestSpecies(species);
 			CelestialBody b = FlightGlobals.currentMainBody;
 			if (sp == null || b == null) return false;
-			Spawn(b, sp, b.bodyName + "/test/" + species + "/" + herds.Count, b.GetLatitude(at), b.GetLongitude(at), count, herds.Count * 7919 + 13);
-			// a new herd stands round its grazing area, which can be hundreds of metres off: put these right at the spot
-			Herd h = herds[herds.Count - 1].herd;
-			h.GroupX = h.GroupY = 0;
-			for (int i = 0; i < h.A.Length; i++) { h.A[i].X = 3 * Math.Cos(i * 2.1); h.A[i].Y = 3 * Math.Sin(i * 2.1); }
+			SpawnAt(b, sp, "/test/", at, count);
 			return true;
 		}
 

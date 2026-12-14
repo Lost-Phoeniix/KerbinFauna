@@ -174,6 +174,7 @@ namespace KerbinFauna
 		{
 			foreach (LiveHerd h in herds)
 			{
+				if (Put(h)) continue;
 				Vector3d o = h.school != null || h.flock != null ? (Vector3d)SchoolFrame(h).MultiplyPoint3x4(h.school?.Centre ?? h.flock.Centre) : HerdWorld(h, 0, 0);   // a herd's is at sea level
 				Vector3d up = (o - h.body.position).normalized;
 				foreach (Vessel v in FlightGlobals.VesselsLoaded)

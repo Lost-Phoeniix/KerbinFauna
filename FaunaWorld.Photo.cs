@@ -11,7 +11,7 @@ namespace KerbinFauna
 	{
 		internal struct Subject { public SpeciesDef sp; public Vector3d at; public double size; public bool alert; public Moment moment; }
 
-		IEnumerable<LiveHerd> Flocks() => herds.Concat(swarms.SelectMany(w => w.flocks).Select(g => g.frame)).Where(h => h != null && h.flock != null);
+		IEnumerable<LiveHerd> Flocks() => herds.Concat(swarms.SelectMany(w => w.flocks).Select(g => g.frame)).Where(h => h != null && h.flock != null && !Put(h));
 
 		/// <summary>Everything within range of eye: each animal at its middle, sized by its biggest dimension; each GPU flock as its centre.</summary>
 		internal void Subjects(Vector3d eye, double range, List<Subject> into)
@@ -20,7 +20,7 @@ namespace KerbinFauna
 			double r2 = range * range;
 			foreach (LiveHerd h in herds)
 			{
-				if (h.school != null || h.flock != null || h.body != FlightGlobals.currentMainBody) continue;   // schools: under water, not photographed; flocks below
+				if (h.school != null || h.flock != null || h.body != FlightGlobals.currentMainBody || Put(h)) continue;   // schools: under water, not photographed; flocks below
 				Herd hd = h.herd;
 				Vector3d o = HerdWorld(h, 0, 0);
 				Vector3d up = (o - h.body.position).normalized;

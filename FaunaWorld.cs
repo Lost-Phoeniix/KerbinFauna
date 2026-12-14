@@ -151,15 +151,23 @@ namespace KerbinFauna
 				foreach (SpeciesDef s in catalogue.Species) if (catalogue.CanLiveOn(s, b.bodyName)) here.Add(s.Name);
 				if (here.Count > 0) lines.Add(b.bodyName + ": " + string.Join(", ", here.ToArray()));
 			}
+			try   // for the creature editor: what a hunter can outrun
+			{
+				var speeds = new ConfigNode(); foreach (SpeciesDef s in catalogue.Species) speeds.AddValue(s.Name, s.Stats.RunSpeed.ToString("0.##", CultureInfo.InvariantCulture));
+				string to = Path.Combine(KSPUtil.ApplicationRootPath, "GameData/KerbinFauna/PluginData"); Directory.CreateDirectory(to); speeds.Save(to + "/speeds.cfg");
+			}
+			catch (Exception e) { Debug.LogWarning("[KerbinFauna] speeds.cfg not written: " + e.Message); }
 			Debug.Log("[KerbinFauna] " + catalogue.Species.Count + " species. " + (lines.Count > 0 ? string.Join("; ", lines.ToArray()) : "No body has fauna (no FAUNA_BIOMES map or explicit HABITAT body matches)."));
 		}
 
 		internal static readonly Dictionary<string, ConfigNode> edited = new Dictionary<string, ConfigNode>(StringComparer.OrdinalIgnoreCase);   // saved in the creature editor since KSP read its files
+		internal static readonly HashSet<string> gone = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // deleted in the editor since then
+		internal static readonly Dictionary<string, ConfigNode> places = new Dictionary<string, ConfigNode>();   // FAUNA_BIOMES by body, saved in the editor since KSP read its files
 		static List<CfgNode> Nodes(string name)
 		{
 			var r = new List<CfgNode>();
-			foreach (UrlDir.UrlConfig u in GameDatabase.Instance.GetConfigs(name)) if (name != "FAUNA_SPECIES" || !edited.ContainsKey(u.config.GetValue("name") ?? "")) r.Add(Copy(u.config, u.url));
-			if (name == "FAUNA_SPECIES") foreach (ConfigNode n in edited.Values) r.Add(Copy(n, "creature editor"));
+			foreach (UrlDir.UrlConfig u in GameDatabase.Instance.GetConfigs(name)) if (name != "FAUNA_SPECIES" || !edited.ContainsKey(u.config.GetValue("name") ?? "") && !gone.Contains(u.config.GetValue("name") ?? "")) r.Add(Copy(u.config, u.url));
+			foreach (ConfigNode n in (name == "FAUNA_SPECIES" ? edited : name == "FAUNA_BIOMES" ? places : new Dictionary<string, ConfigNode>()).Values) r.Add(Copy(n, "creature editor"));   // later ones win
 			return r;
 		}
 
@@ -595,6 +603,15 @@ namespace KerbinFauna
 					if (d <= Math.Min(spawnRadius + cellSize, despawnRadius - 0.71 * cellSize)) cells.Add(new KeyValuePair<double, KeyValuePair<int, int>>(d, new KeyValuePair<int, int>(la, lo)));
 				}
 			cells.Sort((x, y) => x.Key.CompareTo(y.Key));
+			// the spots chosen by a creature's maker: one herd each, always there (over the cap too)
+			foreach (SpeciesDef s in here)
+				foreach (Habitat spot in s.Habitats)
+				{
+					if (spot.Spot == null || !string.Equals(spot.Body, b.bodyName, StringComparison.OrdinalIgnoreCase)) continue;
+					double lat = spot.Spot[0], lon = spot.Spot[1]; string key = b.bodyName + "/spot" + lat.ToString("F4", CultureInfo.InvariantCulture) + "," + lon.ToString("F4", CultureInfo.InvariantCulture) + "/" + s.Name;
+					if (live.ContainsKey(key) || !Stands(b, s, b.TerrainAltitude(lat, lon, true)) || (b.GetWorldSurfacePosition(lat, lon, ground) - vp).magnitude > Math.Min(spawnRadius + cellSize, despawnRadius - 100)) continue;
+					int seed = Catalogue.Seed(key); Spawn(b, s, key, lat, lon, new System.Random(seed).Next(s.HerdMin, s.HerdMax + 1), seed);
+				}
 			foreach (var cell in cells)
 				foreach (SpeciesDef s in here)
 				{
@@ -628,7 +645,7 @@ namespace KerbinFauna
 			if (av != null && (b.GetWorldSurfacePosition(lat, lon, b.TerrainAltitude(lat, lon, true)) - av.GetWorldPos3D()).magnitude > 1500) h.grow = 0;   // at a scene start herds are just there
 			var herd = new Herd(s.Stats, count, seed, ut)
 			{
-				Habitable = (x, y) => { ToLatLon(h, x, y, out double a, out double o); return Density(b, s, a, o) > 0; },
+				Habitable = (x, y) => { ToLatLon(h, x, y, out double a, out double o); return Put(h) ? Stands(b, s, b.TerrainAltitude(a, o, true)) : Lives(b, s, a, o); },
 				Height = s.Stats.EscapeUphill > 0 ? (x, y) => { ToLatLon(h, x, y, out double a, out double o); return b.TerrainAltitude(a, o, true); } : (Func<double, double, double>)null
 			};
 			herd.Settle();
@@ -659,10 +676,25 @@ namespace KerbinFauna
 		double Density(CelestialBody b, SpeciesDef s, double lat, double lon)
 		{
 			double alt = b.TerrainAltitude(lat, lon, true);
-			if (s.Stats.Medium == Medium.Water) { if (!b.ocean || alt > -(s.Stats.SwimDepth + s.Stats.DepthRange + 2)) return 0; }
-			else if (b.ocean && alt < 0) return 0;
-			else if (InClearing(b, lat, lon)) return 0;
-			return catalogue.Density(s, b.bodyName, ScienceUtil.GetExperimentBiome(b, lat, lon), alt, lat);
+			return Stands(b, s, alt) ? catalogue.Density(s, b.bodyName, ScienceUtil.GetExperimentBiome(b, lat, lon), alt, lat, s.Stats.Medium != Medium.Water && InClearing(b, lat, lon), () => Slope(b, lat, lon)) : 0;
+		}
+
+		static bool Stands(CelestialBody b, SpeciesDef s, double alt) => s.Stats.Medium == Medium.Water ? b.ocean && alt <= -(s.Stats.SwimDepth + s.Stats.DepthRange + 2) : !b.ocean || alt >= 0;
+
+		// degrees, over 30 m
+		internal static double Slope(CelestialBody b, double lat, double lon)
+		{
+			double d = 15 / b.Radius * (180 / Math.PI), o = d / Math.Max(Math.Cos(lat * Math.PI / 180), 1e-3);
+			double n = b.TerrainAltitude(lat + d, lon, true) - b.TerrainAltitude(lat - d, lon, true), e = b.TerrainAltitude(lat, lon + o, true) - b.TerrainAltitude(lat, lon - o, true);
+			return Math.Atan(Math.Sqrt(n * n + e * e) / 30) * (180 / Math.PI);
+		}
+
+		// by density, or within a spot chosen for it
+		bool Lives(CelestialBody b, SpeciesDef s, double lat, double lon)
+		{
+			foreach (Habitat h in s.Habitats)
+				if (h.Spot != null && string.Equals(h.Body, b.bodyName, StringComparison.OrdinalIgnoreCase) && h.Near(lat, lon, b.Radius) && Stands(b, s, b.TerrainAltitude(lat, lon, true))) return true;
+			return Density(b, s, lat, lon) > 0;
 		}
 
 		// the space centre and the launch sites (pads, runways, buildings): no land animals there, none walk in.

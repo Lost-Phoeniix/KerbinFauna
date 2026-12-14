@@ -28,7 +28,17 @@ namespace KerbinFauna.Logic
 	{
 		public HashSet<string> Tags = Names(null), Biomes = Names(null);
 		public string Body;   // null = any body that maps its biomes to the tags
-		public double Density = 0.1, MinAltitude = -1e9, MaxAltitude = 1e9, MinLatitude = 0, MaxLatitude = 90;
+		public double Density = 0.1, MinAltitude = -1e9, MaxAltitude = 1e9, MinLatitude = 0, MaxLatitude = 90, MinSlope = 0, MaxSlope = 90;
+		public bool LaunchSites;   // also at the space centre and the launch sites, which are kept clear otherwise
+		public double[] Spot;      // latitude, longitude, radius (m): one herd, always there; null: herds by density wherever the rest fits
+
+		/// <summary>Is this within the spot's radius?</summary>
+		public bool Near(double lat, double lon, double bodyRadius)
+		{
+			const double d = Math.PI / 180;
+			double a = Math.Sin((lat - Spot[0]) * d / 2), o = Math.Sin((lon - Spot[1]) * d / 2);
+			return 2 * bodyRadius * Math.Asin(Math.Min(1, Math.Sqrt(a * a + Math.Cos(lat * d) * Math.Cos(Spot[0] * d) * o * o))) <= Spot[2];
+		}
 
 		internal static HashSet<string> Names(string list)
 		{
@@ -71,7 +81,7 @@ namespace KerbinFauna.Logic
 			"author", "licence", "source"   // about the model: for people, not read by the game
 		};
 		static readonly HashSet<string> HabitatKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-		{ "tags", "body", "biomes", "density", "minAltitude", "maxAltitude", "minLatitude", "maxLatitude" };
+		{ "tags", "body", "biomes", "density", "minAltitude", "maxAltitude", "minLatitude", "maxLatitude", "minSlope", "maxSlope", "launchSites", "spot" };
 		static readonly HashSet<string> ModelKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "mu", "glb", "bundle", "asset", "scale", "rotation", "offset", "tint", "lods", "triangles", "hide", "feet", "ik", "school", "schoolPixels", "flock", "flockPixels", "migrationFlock", "migrationSeason", "migrationHeight", "migrationEvery", "migrationSpacing" };   // school: a swimmer drawn as a GPU school of that many fish (FishSchool); schoolPixels: its levels of detail; flock: a flier drawn as a GPU flock of that many birds (BirdFlock); flockPixels: its levels of detail; migration*: swarms of it flying to the equator in its season (Logic/Migration.cs, FaunaWorld.Migration.cs)
 		static readonly HashSet<string> AnimationKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
 		{ "idle", "walk", "run", "graze", "rest", "alert", "eat", "fly", "glide", "takeoff", "land", "swim", "stalk", "die", "walkSpeed", "runSpeed", "runPlay", "measure" };
@@ -165,6 +175,8 @@ namespace KerbinFauna.Logic
 				var h = new Habitat { Tags = Habitat.Names(c.Get("tags")), Biomes = Habitat.Names(c.Get("biomes")), Body = c.Get("body") };
 				D(c, "density", ref h.Density); D(c, "minAltitude", ref h.MinAltitude); D(c, "maxAltitude", ref h.MaxAltitude);
 				D(c, "minLatitude", ref h.MinLatitude); D(c, "maxLatitude", ref h.MaxLatitude);
+				D(c, "minSlope", ref h.MinSlope); D(c, "maxSlope", ref h.MaxSlope); bool.TryParse(c.Get("launchSites") ?? "", out h.LaunchSites);
+				if (c.Get("spot") != null && ((h.Spot = Vec(c.Get("spot"))) == null || h.Spot.Length != 3 || h.Body == null)) { Warn(n, s.Name + " HABITAT: spot needs a body and latitude, longitude, radius (m); skipped"); continue; }
 				if (h.Tags.Count == 0 && h.Body == null) Warn(n, s.Name + " HABITAT: needs tags or body (never matches)");
 				s.Habitats.Add(h);
 			}
@@ -184,8 +196,52 @@ namespace KerbinFauna.Logic
 			return false;
 		}
 
-		/// <summary>Herds per km² of this species at a spot (0 = it doesn't live here). The best matching habitat wins.</summary>
-		public double Density(SpeciesDef s, string body, string biome, double altitude, double latitude)
+		// what keeps a habitat from being this place, the nearest miss last
+		enum Miss { World, Place, Latitude, Low, High, Flat, Steep, LaunchSite, None }
+
+		static Miss Fits(Habitat h, string body, string b, HashSet<string> tags, double altitude, double lat, bool launchSite, Func<double> slope)
+		{
+			if (h.Body != null && !string.Equals(h.Body, body, StringComparison.OrdinalIgnoreCase)) return Miss.World;
+			if (h.Body != null ? h.Biomes.Count > 0 && !h.Biomes.Contains(b) : tags == null || !tags.Overlaps(h.Tags)) return Miss.Place;
+			if (lat < h.MinLatitude || lat > h.MaxLatitude) return Miss.Latitude;
+			if (altitude < h.MinAltitude) return Miss.Low;
+			if (altitude > h.MaxAltitude) return Miss.High;
+			if (slope != null && (h.MinSlope > 0 || h.MaxSlope < 90)) { double d = slope(); if (d < h.MinSlope) return Miss.Flat; if (d > h.MaxSlope) return Miss.Steep; }
+			return launchSite && !h.LaunchSites ? Miss.LaunchSite : Miss.None;
+		}
+
+		/// <summary>Why this species has no herds at a place (spots aside), in words for a player; null: it can live there.</summary>
+		public string Why(SpeciesDef s, string body, string biome, double altitude, double latitude, bool launchSite, Func<double> slope)
+		{
+			string b = Norm(biome); HashSet<string> tags = null;
+			if (biomeTags.TryGetValue(body, out var map)) map.TryGetValue(b, out tags);
+			Miss best = Miss.World; Habitat near = null;
+			foreach (Habitat h in s.Habitats)
+			{
+				if (h.Spot != null) continue;
+				Miss m = Fits(h, body, b, tags, altitude, Math.Abs(latitude), launchSite, slope);
+				if (m >= best) { best = m; near = h; }
+			}
+			if (near == null) return "It only lives at the spots chosen for it.";
+			string N(double v) => Math.Round(v).ToString("#,0", CultureInfo.InvariantCulture);
+			switch (best)
+			{
+				case Miss.None: return null;
+				case Miss.World: return "It doesn't live on this world.";
+				case Miss.Place:
+					if (near.Body == null && map == null) return "It lives where there is " + string.Join(", ", new List<string>(near.Tags).ToArray()) + ", but nobody noted such places for this world.";
+					return "This is " + biome + ". It lives in: " + string.Join(", ", new List<string>(near.Body != null ? near.Biomes : near.Tags).ToArray()) + ".";
+				case Miss.Latitude: return "It lives between " + N(near.MinLatitude) + "° and " + N(near.MaxLatitude) + "° from the equator; this is " + N(Math.Abs(latitude)) + "°.";
+				case Miss.Low: return "The land is too low here (" + N(altitude) + " m). It lives above " + N(near.MinAltitude) + " m.";
+				case Miss.High: return "The land is too high here (" + N(altitude) + " m). It lives below " + N(near.MaxAltitude) + " m.";
+				case Miss.Flat: return "It is too flat here. It lives on slopes over " + N(near.MinSlope) + "°.";
+				case Miss.Steep: return "It is too steep here. It lives on slopes under " + N(near.MaxSlope) + "°.";
+				default: return "The space centre and the launch sites are kept clear of animals.";
+			}
+		}
+
+		/// <summary>Herds per km² of this species at a place (0 = it doesn't live here; its spots don't count). The best matching habitat wins.</summary>
+		public double Density(SpeciesDef s, string body, string biome, double altitude, double latitude, bool launchSite = false, Func<double> slope = null)
 		{
 			string b = Norm(biome);
 			HashSet<string> tags = null;
@@ -193,11 +249,7 @@ namespace KerbinFauna.Logic
 			double best = 0, lat = Math.Abs(latitude);
 			foreach (Habitat h in s.Habitats)
 			{
-				if (altitude < h.MinAltitude || altitude > h.MaxAltitude || lat < h.MinLatitude || lat > h.MaxLatitude) continue;
-				bool match = h.Body != null
-					? string.Equals(h.Body, body, StringComparison.OrdinalIgnoreCase) && (h.Biomes.Count == 0 || h.Biomes.Contains(b))
-					: tags != null && tags.Overlaps(h.Tags);
-				if (match) best = Math.Max(best, h.Density);
+				if (h.Spot == null && h.Density > best && Fits(h, body, b, tags, altitude, lat, launchSite, slope) == Miss.None) best = h.Density;
 			}
 			return best;
 		}
