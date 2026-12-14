@@ -18,6 +18,7 @@ namespace KerbinFauna
 		public float Cruise = 9, MinSpeed = 5, MaxSpeed = 15, Accel = 5, Climb = 3, FlyHeight = 20, HomeRadius = 150, Wingbeat = 7, WalkSpeed = 0.17f;
 		public float Sep = 1.5f, Align = 1f, Coh = 0.6f, Sight, Spacing;   // Sight: how far a bird sees its neighbours (m); Spacing: how far apart flying birds keep (m)
 		public float SimHz = 30;
+		public bool Lands = true;   // false: it never comes down (its model has no pose to stand in, or it lives in the air)
 		public Vector2 Travel;   // not zero: the flock is on its way that way (frame xy) instead of roaming round its home
 		// the tallest treetop over the ground within a radius of a point (frame xy, m; 0 none): the flock cruises FlyHeight over it.
 		// shortcut: one height for the whole flock (asked every 5 s round its centre), so over a clearing next to a wood it stays high; per-cell canopy grid if that shows
@@ -162,6 +163,7 @@ namespace KerbinFauna
 			pos.SetData(p); posNext.SetData(p); vel.SetData(v); velNext.SetData(v); state.SetData(st); anim.SetData(an); roll.SetData(new float[count]);
 			Now = down ? Mode.Landed : Mode.Flying; ModeLeft = down ? 20 + 60 * (float)rng.NextDouble() : 20 + 30 * (float)rng.NextDouble();
 			if (down) { Centre = new Vector3(LandAt.x, LandAt.y, GroundHeight(LandAt.x, LandAt.y)); Grounded = Alive = count; }
+			else Centre = new Vector3(0, 0, GroundHeight(0, 0) + FlyHeight);   // left at sea level, a flock over land above 1.4 km was too far off to ever be moved or drawn
 		}
 
 		// the home area's ground grid over a new radius round a centre (frame xy), sampled at once (a flock on its way covers kilometres)
@@ -353,7 +355,7 @@ namespace KerbinFauna
 				if (Application.isPlaying) Debug.Log("[KerbinFauna] flock of " + Count + ": " + Now + " -> Flying (" + (scared ? "scared" : Now == Mode.Landed ? "time to go" : "no room to land") + ", " + Grounded + " of " + Alive + " down)");
 				flushed = scared; Now = Mode.Flying; ModeLeft = 25 + 35 * (float)rng.NextDouble();
 			}
-			else if (Now == Mode.Flying && ModeLeft <= 0) { if (PickLanding()) { Now = Mode.Landing; ModeLeft = 0; } else ModeLeft = 10; }
+			else if (Now == Mode.Flying && ModeLeft <= 0) { if (Lands && PickLanding()) { Now = Mode.Landing; ModeLeft = 0; } else ModeLeft = 10; }
 			else if (Now == Mode.Landing && Alive > 0 && (Grounded >= 0.9f * Alive || late)) { Now = Mode.Landed; ModeLeft = 30 + 60 * (float)rng.NextDouble(); }
 			Hop(frameDt);
 			int total = fine.w > 1 ? heights.Length : GridN * GridN;

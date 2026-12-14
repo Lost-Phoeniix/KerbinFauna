@@ -210,6 +210,22 @@ namespace KerbinFauna.Logic
 			return result;
 		}
 
+		/// <summary>Squared distance of point p to the triangle a, b, c (indices into pos).</summary>
+		public static double Off(float[] pos, int p, int a, int b, int c)
+		{
+			double px = pos[3 * p] - pos[3 * a], py = pos[3 * p + 1] - pos[3 * a + 1], pz = pos[3 * p + 2] - pos[3 * a + 2];
+			double ux = pos[3 * b] - pos[3 * a], uy = pos[3 * b + 1] - pos[3 * a + 1], uz = pos[3 * b + 2] - pos[3 * a + 2];
+			double vx = pos[3 * c] - pos[3 * a], vy = pos[3 * c + 1] - pos[3 * a + 1], vz = pos[3 * c + 2] - pos[3 * a + 2];
+			double uu = ux * ux + uy * uy + uz * uz, vv = vx * vx + vy * vy + vz * vz, uv = ux * vx + uy * vy + uz * vz, pu = px * ux + py * uy + pz * uz, pv = px * vx + py * vy + pz * vz;
+			double At(double s, double t) { double x = px - s * ux - t * vx, y = py - s * uy - t * vy, z = pz - s * uz - t * vz; return x * x + y * y + z * z; }
+			double In(double x) => x < 0 ? 0 : x > 1 ? 1 : x;
+			double det = uu * vv - uv * uv;
+			if (det > 1e-30) { double s = (vv * pu - uv * pv) / det, t = (uu * pv - uv * pu) / det; if (s >= 0 && t >= 0 && s + t <= 1) return At(s, t); }
+			// not over its face: the nearest of its three edges
+			double ww = uu + vv - 2 * uv, k = ww > 0 ? In((pv - pu - uv + uu) / ww) : 0;
+			return Math.Min(At(uu > 0 ? In(pu / uu) : 0, 0), Math.Min(At(0, vv > 0 ? In(pv / vv) : 0), At(1 - k, k)));
+		}
+
 		struct PointKey : IEquatable<PointKey>
 		{
 			readonly float x, y, z;

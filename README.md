@@ -53,12 +53,21 @@ The easy way in: a "Creature editor" button at the right side of KSP's main menu
    by itself.
 3. **Animations:** which clip is standing, walking, running and so on. They are guessed from the names; check them by pressing
    them. One long clip holding several animations can be cut into pieces.
-4. **Detail:** "Make the levels automatically" builds three coarser versions (50, 20 and 5 % of the triangles, fewer animation
-   frames). Show them side by side, or zoom out and watch them change as in flight.
+4. **Detail:** the triangle slider slims the model itself (your file stays as it is). Say how many milliseconds of a frame the
+   animals may cost, press "Test the speed", and the editor measures the whole herd or swarm and suggests how many triangles fit.
+   Change it and test again until you like both the look and the number. Then "Make the levels automatically" builds three coarser
+   versions for further away (50, 20 and 5 % of the triangles, fewer animation frames). Show them side by side, or zoom out and
+   watch them change as in flight.
 5. **Watch it** on moving ground, at the speed it will have in game. A disc under each foot is green while the foot stays put and red
    while it slides. Up to about 30 % off is normal even for good clips. "Slope" tilts the ground up to 35 degrees up or down. "Herd" lets a group of them live by their settings; "Scare them" makes them run.
-6. **Behaviour** and **Home:** food, prey, herd size, shyness, sleep, speeds in air and water, and where it lives.
-7. **Save & share:** saves `GameData/<folder>/<creature>/` with the model and its `.cfg`. It lives in the next flight.
+6. **Behaviour:** food, prey, herd size, shyness, sleep, speeds in air and water. "Draw it as one big swarm" turns an animal of the
+   air or the water into a GPU flock of up to 65,000 birds or school of up to 20,000 fish. A bird needs a flying clip, the others
+   are optional (without a standing or walking one it never lands); a fish's tail beat is made by the game, not by its clip.
+   Swarms need DirectX 11, like the mod's own.
+7. **Home:** kinds of places (any world whose maker noted them, see `FAUNA_BIOMES`), and any planet or moon by name, with its air,
+   ocean, gravity and biomes as the game has them. A flier on a world without air is allowed, with a warning. Bodies without
+   ground (Jool, the Sun) can't be picked yet.
+8. **Save & share:** saves `GameData/<folder>/<creature>/` with the model and its `.cfg`. It lives in the next flight.
 
 **Animal pack:** tick any of your creatures and press "Build the animal pack". `AnimalPacks/` in the KSP folder then holds a zip that
 installs like any mod (with `CREDITS.md` and a `.version` file) and a `.netkan` file for CKAN. Upload the zip to SpaceDock and
@@ -199,7 +208,7 @@ explicit `HABITAT { body = ... }`. `disabledBodies` in `settings.cfg` switches a
 
 - A `.mu` model is loaded by KSP's own database, like a part model. A bundle is loaded once per file and may hold many species.
 - `glb = MyMod/Beast/Beast.glb` (a path in `GameData`) is read by the mod itself (`GlbModel.cs`), with the materials' colours, textures
-  and glow. With it, or any other model: `offset = x, y, z` (m, moves the model under its place), `lods = 0.5, 0.2, 0.05` (levels of
+  and glow. With it, or any other model: `offset = x, y, z` (m, moves the model under its place), `triangles = 600` (a `.glb` drawn with at most that many), `lods = 0.5, 0.2, 0.05` (levels of
   detail with these shares of the triangles, shown below 25, 8 and 2.5 % of the picture's height). For a `.glb` only: `tint = r, g, b`,
   `hide = part, part`, and `CLIP { name = walk  from = Take 001  start = 1.2  end = 2.4 }` (a piece of a clip, in seconds).
   `ANIMATION { measure = false }` takes `walkSpeed` and `runSpeed` from the config instead of measuring them.
@@ -242,6 +251,8 @@ explicit `HABITAT { body = ... }`. `disabledBodies` in `settings.cfg` switches a
   herd stays in the ecology (hunting, scaring); craft and Kerbals in the water scare the school. Per frame a GPU pass culls the
   fish out of view, past the underwater fog or under a pixel; near fish are 26 triangles, far ones 4. Offline (35 cm fish,
   1080p, no shadows): 20000 fish about 0.2 ms simulation and 0.3-1 ms drawing a frame. Without compute shaders: a plain herd.
+- **Swarms of any model:** a species with `school` or `flock` but no `schoolPixels` or `flockPixels` gets its swarm meshes, levels and
+  clip texture made from its own model at load (`SwarmModel.cs`); several materials are put on one texture.
 - **Bird flocks:** `MODEL { flock = 150 }` on a flier draws each of its herds as a GPU flock of that many birds (`BirdFlock.cs`,
   `Shaders/BirdFlock.compute`/`.shader`, in `fauna.bundle`). The flock roams round its home, lands on a patch of dry, even ground,
   feeds there (pecks, looks round, walks a few steps), and takes off again on a timer or at once when a craft, a Kerbal or a
@@ -327,6 +338,7 @@ flipbook), so a new clip needs no numbers in any config:
 | `Logic/Ecosystem.cs` | Pure C#. All herds near the craft in one frame: predators find, chase and catch prey; prey watch predators. |
 | `FaunaWorld.cs` | Game side: cells, biomes, ground, sun, threats from craft, near/far drawing, animation, GPU schools and flocks, `FaunaScenario` (saved deaths). |
 | `FishSchool.cs` | Unity only (tested offline in `work/kk/unity`, `fauna-tools/fish-rig.ps1`). A GPU fish school: simulation, culling, drawing. |
+| `SwarmModel.cs` | Unity only. Any model made into what the two above draw. |
 | `BirdFlock.cs` | Unity only (tested offline in `work/kk/unity`, `fauna-tools/bird-rig.ps1`). A GPU bird flock: when to fly and land, the ground grids, simulation, culling, drawing. |
 | `FootIK.cs`, `GaitProbe.cs` | Unity only. Leg detection and standing pose; gait speeds from the clips (checked offline by `leg-check.ps1`). |
 | `FaunaApi.cs` | The public cross-mod API. |

@@ -22,7 +22,9 @@ namespace KerbinFauna
 		public GameObject Prefab;
 		public string Title = "", Author = "", Licence = "", Source = "";   // what the file says about itself (Sketchfab writes all four)
 		public readonly List<string> Clips = new List<string>(), Parts = new List<string>(), Notes = new List<string>();   // Notes: plain words for the creator
-		public int Triangles;
+		public int Triangles, Shown;   // in the file, and drawn (Reduce)
+		public int Asked = int.MaxValue;
+		Mesh[] whole, fewer;
 
 		static Transform shelf;   // inactive: what stands on it is a prefab, a copy of it wakes up
 
@@ -51,10 +53,27 @@ namespace KerbinFauna
 			return m;
 		}
 
+		/// <summary>Draws the model with at most this many triangles (int.MaxValue: all of them); again from the whole model each time.</summary>
+		public void Reduce(int triangles)
+		{
+			Drop(); Asked = triangles; Shown = Triangles;
+			if (triangles >= Triangles) return;
+			Mesh[][] m = Lods.Build(Prefab, new[] { Math.Max(triangles, 1) / (double)Triangles });
+			if (m == null) return;
+			whole = m[0]; fewer = m[1]; Lods.Apply(Prefab, fewer); Shown = Lods.Triangles(fewer);
+		}
+		void Drop()
+		{
+			if (fewer == null) return;
+			Lods.Apply(Prefab, whole); foreach (Mesh m in fewer) if (m != null) UnityEngine.Object.DestroyImmediate(m);
+			fewer = null;
+		}
+
 		public void Dispose()
 		{
 			if (Prefab != null)
 			{
+				Drop();
 				foreach (SkinnedMeshRenderer r in Prefab.GetComponentsInChildren<SkinnedMeshRenderer>(true)) UnityEngine.Object.DestroyImmediate(r.sharedMesh);
 				foreach (MeshFilter f in Prefab.GetComponentsInChildren<MeshFilter>(true)) UnityEngine.Object.DestroyImmediate(f.sharedMesh);
 				Animation a = Prefab.GetComponent<Animation>();
@@ -128,6 +147,7 @@ namespace KerbinFauna
 				skinned |= skin != null;
 				Build(nodes[i], mesh, skin);
 			}
+			Shown = Triangles;
 			if (Triangles == 0) throw new InvalidDataException("There is no visible mesh in this file.");
 			if (!skinned) Notes.Add("This model has no skeleton: its parts can move, but nothing bends.");
 			if (morphs) Notes.Add("Shape-key animation (faces, breathing) is not supported and was left out.");

@@ -79,7 +79,8 @@ namespace KerbinFauna
 			yield return WaitFor(() => HighLogic.LoadedScene == GameScenes.MAINMENU, 1800f, "main menu");
 			yield return new WaitForSecondsRealtime(3f);
 			if (scenes.Contains("editor")) yield return EditorScene(f.GetValue("glb"));
-			if (scenes == "editor") { Finish(); yield break; }
+			if (scenes.Contains("swarms")) foreach (string g in f.GetValue("glb").Split(';')) yield return SwarmEditor(g);
+			if (scenes == "editor" || scenes == "swarms") { Finish(); yield break; }
 			const string save = "kf_test";
 			Game game = GamePersistence.CreateNewGame(save, scenes.Contains("photo") || scenes.Contains("bestiary") || scenes.Contains("moments") ? Game.Modes.SCIENCE_SANDBOX : Game.Modes.SANDBOX, new GameParameters(), "Squad/Flags/default", GameScenes.SPACECENTER, EditorFacility.VAB);   // photo: R&D for the science
 			HighLogic.CurrentGame = game;
@@ -94,7 +95,7 @@ namespace KerbinFauna
 			yield return WaitFor(() => HighLogic.LoadedSceneIsFlight && FlightGlobals.ready && FlightGlobals.ActiveVessel != null && FaunaWorld.Instance != null, 600f, "flight");
 			yield return new WaitForSecondsRealtime(5f);
 			Note(FaunaWorld.Instance.TestCatalogue());
-			foreach (string s in scenes.Split(',')) if (s.Trim() != "editor") yield return Scene(s.Trim());
+			foreach (string s in scenes.Split(',')) if (s.Trim() != "editor" && s.Trim() != "swarms") yield return Scene(s.Trim());
 			Finish();
 		}
 
@@ -142,12 +143,49 @@ namespace KerbinFauna
 			e.Close(); yield return Picture("closed");
 		}
 
+		// the same for a swarm: "name=model.glb", a bird (it has a flying clip) or a fish. Made a swarm, its speed tested at 600 triangles, with the
+		// whole model and with what the editor says fits; filmed; given homes on other worlds; saved
+		IEnumerator SwarmEditor(string given)
+		{
+			string name = given.Substring(0, given.IndexOf('=')), glb = given.Substring(given.IndexOf('=') + 1); Note("== swarm editor: " + given);
+			FaunaWorld.CreatureEditor e = FaunaWorld.CreatureEditor.Instance; int n = 0;
+			IEnumerator Picture(string what) { yield return new WaitForSecondsRealtime(1.5f); ScreenCapture.CaptureScreenshot(Path.Combine(outDir, "swarm-" + name + "-" + n++.ToString("00") + "-" + what + ".png")); yield return new WaitForSecondsRealtime(0.5f); }
+			e.Open(); e.Import(glb); if (e.node == null) throw new Exception("import failed: " + e.status);
+			ConfigNode m = e.node.GetNode("MODEL"), a = m.GetNode("ANIMATION"); bool bird = a.HasValue("fly");
+			if (name == "Hunter")   // no swarm: a predator of the land, with levels of detail, on Duna
+			{
+				e.node.SetValue("title", name, true); e.node.SetValue("diet", "predator", true); e.node.SetValue("herdMax", "5", true); e.Size(2.5f); e.Rebuild(); e.Gather(); e.tab = 2;
+				yield return e.Bench(); yield return Picture("whole"); e.Keep(e.Fits); e.Rebuild(); e.Gather(); yield return e.Bench(); Note("  herd, tried, target " + e.target + " ms: " + e.Tried); yield return Picture("tested");
+				m.SetValue("lods", "0.5, 0.2, 0.05", true); e.Rebuild(); e.Settle(PSystemManager.Instance.localBodies.Find(b => b.bodyName == "Duna")); e.tab = 4; yield return Picture("home");
+				Note("  saved: " + e.Save("KFEditorTest/" + name + "/" + name + ".glb") + "; " + e.status); e.Close(); yield break;
+			}
+			e.node.SetValue("title", name, true); e.node.SetValue("mass", "0.2", true); e.node.SetValue("medium", bird ? "air" : "water", true);
+			if (bird) { e.node.SetValue("flyHeight", "15", true); e.node.SetValue("flySpeed", "9", true); e.node.SetValue("minFlySpeed", "5", true); }
+			else { a.SetValue("swim", e.TestClips()[0], true); e.node.SetValue("walkSpeed", "0.8", true); e.node.SetValue("runSpeed", "4", true); e.node.GetNode("HABITAT").SetValue("tags", "ocean", true); }
+			e.Size(0.35f); e.Rebuild(); e.Show(bird ? "fly" : "swim"); e.tab = 1; yield return Picture("single");
+			float t = Time.realtimeSinceStartup; e.Many(bird ? 2000 : 5000); Note("  a swarm after " + (Time.realtimeSinceStartup - t).ToString("F2", ci) + " s: " + e.TestSwarm()); e.tab = 3;
+			yield return new WaitForSecondsRealtime(4f); yield return Picture("swarm");
+			yield return e.Bench();
+			e.Keep(int.MaxValue); t = Time.realtimeSinceStartup; e.Rebuild(); Note("  the whole model after " + (Time.realtimeSinceStartup - t).ToString("F2", ci) + " s: " + e.TestSwarm());
+			if (e.TestSwarm().StartsWith("none", StringComparison.Ordinal)) { e.tab = 3; yield return Picture("refused"); } else { yield return e.Bench(); e.tab = 2; yield return Picture("whole"); }
+			e.Keep(Math.Max(e.Fits, 600)); e.Rebuild(); Note("  fits: " + e.TestSwarm()); yield return e.Bench(); Note("  tried, target " + e.target + " ms: " + e.Tried); e.tab = 2; yield return Picture("tested");
+			filming = true; StartCoroutine(ViewFilm("swarm-" + name));
+			IEnumerator Frames(int count, Action<float> each) { for (int k = 0; k < count; k++) { each((float)k / count); yield return null; } }
+			yield return Frames(240, u => e.yaw = 120f + 60f * u); yield return Frames(60, u => e.zoom = 0.5f * Mathf.Pow(0.4f, u)); yield return Frames(120, u => { }); e.zoom = 0.5f; e.Scare(); yield return Frames(150, u => { });
+			filming = false; yield return null;
+			foreach (string w in new[] { "Laythe", "Mun" }) e.Settle(PSystemManager.Instance.localBodies.Find(b => b.bodyName == w));
+			e.tab = 4; yield return Picture("home");
+			Note("  saved: " + e.Save("KFEditorTest/" + name + "/" + name + ".glb") + "; " + e.status); e.Close();
+		}
+
 		IEnumerator Scene(string id)
 		{
 			if (id == "parts") { Note("== parts"); yield return PartsShow(); yield break; }
 			if (id == "bestiary") { Note("== bestiary"); yield return BestiaryScene(); yield break; }   // last: it leaves flight
 			FaunaWorld w = FaunaWorld.Instance;
 			CelestialBody kerbin = FlightGlobals.GetHomeBody();
+			int elsewhere = id.IndexOf('@');   // <scene>:<species>@<body>: there instead
+			if (elsewhere > 0) { kerbin = FlightGlobals.GetBodyByName(id.Substring(elsewhere + 1)); id = id.Substring(0, elsewhere); }
 			double sunLon = kerbin.GetLongitude(Planetarium.fetch.Sun.position);
 			string target; double lonCentre = sunLon - 35, minLat = 0;   // mid-morning or afternoon: the sun well up, shadows readable
 			switch (id)
@@ -204,6 +242,8 @@ namespace KerbinFauna
 						lonCentre = w.TestSpecies(target)?.Stats.Activity == Activity.Night ? sunLon + 95 : sunLon - 50;
 						break;
 					}
+					// film_swarm:<species>: a GPU flock or school
+					if (id.StartsWith("film_swarm:", StringComparison.Ordinal)) { target = id.Substring(11); lonCentre = sunLon - 40; break; }
 					// film_night:<species>: a herd asleep at midnight, wide and close, its states logged
 					if (id.StartsWith("film_night:", StringComparison.Ordinal)) { target = id.Substring(11); lonCentre = sunLon + 180; break; }
 					// inspect:<species> for creators: one species, framed close from several sides, with its gap and foot numbers
@@ -227,11 +267,18 @@ namespace KerbinFauna
 			Note("== " + id + ": " + target + " habitat at " + lat.ToString("F2", ci) + ", " + lon.ToString("F2", ci) + " (" + ScienceUtil.GetExperimentBiome(kerbin, lat, lon) + ", ground " + kerbin.TerrainAltitude(lat, lon, true).ToString("F0", ci) + " m)");
 			// inspections need the species close by: thirty times the density (restored after the scene)
 			FaunaWorld.TestDensityScale = id.StartsWith("inspect:", StringComparison.Ordinal) || id.StartsWith("film_hunt:", StringComparison.Ordinal) || id.StartsWith("film_walk:", StringComparison.Ordinal) || id.StartsWith("film_night:", StringComparison.Ordinal) || id == "ksc" || id == "scare" || id == "photo" || id == "moments" || id == "hunt" || id == "film_gyrewing" || id == "film_plumebeak" || id == "film_sailcrest" || id == "film_emberkite" || id == "film_duskvane" ? 30 : id.StartsWith("film_", StringComparison.Ordinal) ? 6 : 1;
+			if (FlightGlobals.ActiveVessel.mainBody != kerbin)   // to another world first: its ground has to load
+			{
+				Hold(kerbin, lat, lon, water); FlightGlobals.fetch.SetVesselPosition(FlightGlobals.Bodies.IndexOf(kerbin), lat, lon, 5.0, Vector3.zero, false, true);
+				yield return WaitFor(() => FlightGlobals.ActiveVessel != null && FlightGlobals.ActiveVessel.mainBody == kerbin, 60f, "reaching " + kerbin.bodyName);
+				yield return new WaitForSecondsRealtime(10f);   // its ground loads; held all the while: dropped, it crashed
+			}
 			Hold(kerbin, lat, lon, water);
 			bool show = id.StartsWith("show_", StringComparison.Ordinal) || id.StartsWith("inspect:", StringComparison.Ordinal);
 			yield return Settle(w, show ? 15f : 6f);
 			Vessel v = FlightGlobals.ActiveVessel;
 			foreach (string line in w.TestHerds(v.GetWorldPos3D())) Note("  " + line);
+			Note("  at " + v.mainBody.bodyName + " " + v.latitude.ToString("F2", ci) + ", " + v.longitude.ToString("F2", ci) + ", " + v.heightFromTerrain.ToString("F1", ci) + " m up, " + target + " there: " + w.TestDensity(sp, v.mainBody, v.latitude, v.longitude));
 			Note("  " + w.TestGaps(300));
 			Note("  " + DrawnGround.Tree(kerbin, FlightGlobals.ActiveVessel.latitude, FlightGlobals.ActiveVessel.longitude));
 
@@ -965,6 +1012,18 @@ namespace KerbinFauna
 						Note("    " + species + " walking: " + w.TestJitterReport()); shake = null;
 						break;
 					}
+					if (id.StartsWith("film_swarm:", StringComparison.Ordinal))
+					{
+						w.TestSpawn(species, v.GetWorldPos3D() + sun * 150, 5); yield return new WaitForSecondsRealtime(4f);   // one close by
+						string f = id.Replace(':', '-'), what = w.TestSwarmOf(species, out _, out _); Note("    " + what);
+						if (what == "no swarm") break;
+						Func<Vector3d> mid = Smooth(() => { w.TestSwarmOf(species, out Vector3d c, out _); return c; });
+						if (w.TestSpecies(species).Stats.Medium == Medium.Water) { yield return Film(f, mid, orbit(20, 0, 4), 10f); yield return Film(f + "-close", mid, orbit(5, 0, 6), 8f); Note("    " + w.TestSwarmOf(species, out _, out _)); break; }
+						w.TestSwarmOf(species, out _, out Vector3d patch, 1); yield return Film(f + "-landing", () => patch, orbit(25, 5, 0), 20f, true);
+						Note("    " + w.TestSwarmOf(species, out _, out patch)); yield return Film(f + "-ground", () => patch, orbit(4, 1.5, 3), 8f);
+						w.TestSwarmOf(species, out _, out patch, 2); yield return Film(f + "-rising", () => patch, orbit(25, 3, 0), 6f, true); yield return Film(f + "-flying", mid, orbit(30, 4, 4), 12f);
+						Note("    " + w.TestSwarmOf(species, out _, out _)); break;
+					}
 					yield return Film(id, animal, orbit(near, eye, 5), 8f); break;
 			}
 		}
@@ -1315,7 +1374,7 @@ namespace KerbinFauna
 		// looking at the target. KSP's own camera smooths and clamps towards its target, which left animals at the edge of frame.
 		void Aim(Vector3d at, Vector3d camOffset)
 		{
-			CelestialBody b = FlightGlobals.GetHomeBody();
+			CelestialBody b = FlightGlobals.currentMainBody;
 			Vector3d cam = at + camOffset;
 			double la = b.GetLatitude(cam), lo = b.GetLongitude(cam);
 			if (DrawnGround.Sample(b, la, lo, out double g, out _) && b.GetAltitude(cam) < g + 1.0) cam = b.GetWorldSurfacePosition(la, lo, g + 1.0);
@@ -1412,6 +1471,21 @@ namespace KerbinFauna
 		// the GPU flock nearest `from`: its centre and its landing patch (world), and a line: mode, birds up and down, what the last frame
 		// drew (model + far bird), and how far the birds on the ground stand off the drawn ground right under each. sendToLand: a flock
 		// in the air is told to land now (its patch then picked). stay: a landed one stays down that many seconds unless scared.
+		// the nearest GPU swarm of a species: its middle and landing patch; order 1: land, 2: up
+		internal string TestSwarmOf(string species, out Vector3d centre, out Vector3d patch, int order = 0)
+		{
+			Vector3d from = FlightGlobals.ActiveVessel.GetWorldPos3D(); centre = patch = from;
+			LiveHerd h = herds.Where(x => x.sp.Name == species && (x.flock != null || x.school != null)).OrderBy(x => (HerdWorld(x, 0, 0) - from).magnitude).FirstOrDefault();
+			if (h == null) return "no swarm";
+			Matrix4x4 m = SchoolFrame(h); BirdFlock f = h.flock;
+			if (f == null) { centre = (Vector3d)m.MultiplyPoint3x4(h.school.Centre); return "school of " + h.school.Count + ", drawn by level " + string.Join(", ", h.school.DrawnNow().Select(x => x.ToString()).ToArray()); }
+			if (order == 1 && f.Now == BirdFlock.Mode.Flying) { f.ModeLeft = 0; f.Advance(0, new Vector4[0], 0); }
+			if (order == 2) f.ScareUp();
+			if (f.Now == BirdFlock.Mode.Landed) f.ModeLeft = 60;
+			centre = (Vector3d)m.MultiplyPoint3x4(f.Centre); patch = (Vector3d)m.MultiplyPoint3x4(new Vector3(f.LandAt.x, f.LandAt.y, f.GroundHeight(f.LandAt.x, f.LandAt.y)));
+			return "flock of " + f.Count + ": " + f.Now + ", " + f.Grounded + " down, width " + f.Width.ToString("F0") + " m, drawn by level " + string.Join(", ", f.DrawnNow().Select(x => x.ToString()).ToArray());
+		}
+
 		internal string TestFlock(Vector3d from, out Vector3d centre, out Vector3d patch, bool sendToLand = false, float stay = 0)
 		{
 			LiveHerd best = null; double bd = double.MaxValue;

@@ -4,15 +4,21 @@
 
 - Creature editor: a button at the side of the main menu. Open a `.glb` model (Sketchfab, Blender), pick its animations, size and
   behaviour, watch it walk on moving ground at its real speed, and save it. It lives in the next flight, no restart needed.
+- The editor makes swarms: a bird as a flock of up to 65,000, a fish as a school of up to 20,000, drawn by the graphics card.
+- A triangle slider with a speed test: say what the animals may cost, and the editor says how many triangles fit.
+- A planet picker: every planet and moon with its air, ocean, gravity and biomes.
 - Animal packs: the editor builds any number of your creatures into one zip for SpaceDock and CKAN, with credits.
 - Levels of detail, made automatically from any model: fewer triangles and animation frames the further away an animal is.
-- For creators: `MODEL` takes `glb`, `offset`, `tint`, `hide`, `lods` and `CLIP` nodes; `ANIMATION` takes `measure = false`;
+- For creators: `MODEL` takes `glb`, `triangles`, `offset`, `tint`, `hide`, `lods` and `CLIP` nodes; `ANIMATION` takes `measure = false`;
   species take `author`, `licence` and `source`.
 - Hunters only charge from where they can still catch their prey. A spent one slows down, walks on and lies down.
 - A killed animal leaves a body, and the hunters eat round it.
 - c04, ditch_dog, needletail and zerx are fast enough to catch their prey.
 - arma, c05, c07, dag and h03 are back, with working walks.
 - cragbuck is gone for good.
+- Fixed: no animals lived on land above about 2.8 km, and fewer than meant on highlands and mountains.
+- Fixed: bird flocks met in the air over land above about 1.4 km never moved and were never drawn.
+- Fixed: the Bestiary never counted a bird flock as met where the land is above 500 m.
 - Fixed: animals no longer change colour when they switch between the near and the far model.
 - Fixed: jaws (c07, dag), side arms (c05) and claws (the crabs) that hung still while the body moved.
 - For creators: `runPlay` (run clip played faster) and `die` (death clip) in `ANIMATION`.

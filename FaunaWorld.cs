@@ -56,6 +56,7 @@ namespace KerbinFauna
 			public float restHold = -1f;   // a rest clip that lies down: where (normalized) it is lowest; played to there and held. -1: a calm loop
 			public readonly Dictionary<string, KeyValuePair<string, Vector3>> rootMotion = new Dictionary<string, KeyValuePair<string, Vector3>>();   // clip -> (bone, travel per cycle)
 			public readonly Stack<NearModel> pool = new Stack<NearModel>();
+			public SwarmModel swarm; public string noSwarm;   // made for it at load (MODEL flock or school without meshes in a bundle); why it has none
 		}
 
 		sealed class Level
@@ -257,13 +258,21 @@ namespace KerbinFauna
 					double.TryParse(a.Get("walkSpeed") ?? "1.3", NumberStyles.Float, CultureInfo.InvariantCulture, out v.walkClipSpeed);
 					double.TryParse(a.Get("runSpeed") ?? "10", NumberStyles.Float, CultureInfo.InvariantCulture, out v.runClipSpeed);
 				}
-				// a flap clip made for another animal plays at this one's wingbeat (size = span, height, length)
-				if (v.fly != null && pa != null && pa[v.fly] != null && pa[v.fly].length > 0f) v.flapPlay = (float)(Herd.Wingbeat(s.Mass, s.Width) * pa[v.fly].length);
+				// a flap clip made for another animal plays at this one's wingbeat (size = span, height, length); a .glb's own clip as it was made
+				if (m.Get("glb") == null && v.fly != null && pa != null && pa[v.fly] != null && pa[v.fly].length > 0f) v.flapPlay = (float)(Herd.Wingbeat(s.Mass, s.Width) * pa[v.fly].length);
 				if (pa != null && v.rest != null && pa[v.rest] != null) { v.restHold = RestHold(probe, pa, v.rest); Debug.Log("[KerbinFauna] " + s.Name + " rest: " + (v.restHold >= 0f ? "lies down, held at " + v.restHold.ToString("F2", CultureInfo.InvariantCulture) : "a calm loop")); }
 				if (s.Stats.Medium == Medium.Land && pa != null) Legs(s, v, probe, pa, scale, m);
 				if (pa != null)
 					foreach (Level lv in v.levels) { if (lv.meshes != null) Lods.Apply(probe, lv.meshes); Bake(s, v, lv, probe, pa); }
 				DestroyImmediate(probe);
+				// a GPU swarm of a model that brings no swarm meshes of its own (flockPixels, schoolPixels): they are made here
+				if (SwarmSize(s) > 0 && m.Get("flockPixels") == null && m.Get("schoolPixels") == null)
+					try
+					{
+						v.swarm = s.Stats.Medium == Medium.Water ? SwarmModel.Fish(prefab, v.fix, v.swim) : SwarmModel.Bird(prefab, v.fix, (float)s.Length, v.fly, v.glide, v.idle, v.eat ?? v.graze, v.walk);
+						Debug.Log("[KerbinFauna] " + s.Name + ": swarm model of " + string.Join(", ", Array.ConvertAll(v.swarm.Triangles, x => x.ToString())) + " triangles, down to " + string.Join(", ", Array.ConvertAll(v.swarm.Pixels, x => x.ToString("F0", CultureInfo.InvariantCulture))) + " pixels");
+					}
+					catch (Exception e) { v.noSwarm = e.Message; Debug.LogWarning("[KerbinFauna] " + s.Name + ": drawn as a herd, not as a swarm: " + e.Message); }
 				if (v.parts.Count > 0) return v;
 				Debug.LogWarning("[KerbinFauna] " + s.Name + ": model has no meshes, using a placeholder");
 				v.prefab = null;
@@ -444,6 +453,7 @@ namespace KerbinFauna
 				cuts.Add(new GlbModel.Cut { Name = c.Get("name"), From = c.Get("from"), Start = (float)t[0], End = (float)t[1] });
 			}
 			GlbModel g = GlbModel.Load(file, Creature() ?? Shader.Find("Standard"), all || a == null ? null : only, cuts, Split(m.Get("hide")));
+			if (int.TryParse(m.Get("triangles") ?? "", NumberStyles.Integer, CultureInfo.InvariantCulture, out int most) && most > 0) g.Reduce(most);
 			double[] tint = Catalogue.Vec(m.Get("tint"));
 			var done = new HashSet<Material>();
 			if (tint != null && tint.Length == 3)
@@ -553,10 +563,11 @@ namespace KerbinFauna
 		{
 			CelestialBody b = v.mainBody;
 			Vector3d vp = v.GetWorldPos3D();
+			double ground = b.TerrainAltitude(v.latitude, v.longitude);   // distances at the height of the land here: measured to sea level, land over 2.8 km stayed empty
 			for (int i = herds.Count - 1; i >= 0; i--)
 			{
 				LiveHerd h = herds[i];
-				if (h.body != b || (HerdWorld(h, 0, 0) - vp).magnitude > despawnRadius) Despawn(i);
+				if (h.body != b || (b.GetWorldSurfacePosition(h.lat0, h.lon0, ground) - vp).magnitude > despawnRadius) Despawn(i);
 			}
 			if (frameBody != b) { empty.Clear(); frameBody = b; }
 			// the shared frame follows the craft; herd offsets are recomputed so interactions stay accurate nearby
@@ -578,7 +589,7 @@ namespace KerbinFauna
 				for (int dlo = -nLon; dlo <= nLon; dlo++)
 				{
 					int la = la0 + dla, lo = lo0 + dlo;
-					double d = (b.GetWorldSurfacePosition((la + 0.5) * cellDeg, (lo + 0.5) * cellDeg, 0) - vp).magnitude;
+					double d = (b.GetWorldSurfacePosition((la + 0.5) * cellDeg, (lo + 0.5) * cellDeg, ground) - vp).magnitude;
 					// a herd lies anywhere in its cell (up to 0.71 cell from the centre): made further out than despawnRadius it would be
 					// dropped and made again every second (KSP 2026-12-05: a 20000-fish school re-made every 3 s)
 					if (d <= Math.Min(spawnRadius + cellSize, despawnRadius - 0.71 * cellSize)) cells.Add(new KeyValuePair<double, KeyValuePair<int, int>>(d, new KeyValuePair<int, int>(la, lo)));
@@ -1027,10 +1038,11 @@ namespace KerbinFauna
 
 		// a GPU school for a swimmer whose MODEL has school = N (and a graphics card with compute shaders): N fish of the species' length
 		// at its swimming depth, around the herd's spot; its dive kept a metre off the sea floor there. Null: drawn as a plain herd.
-		FishSchool NewSchool(CelestialBody b, SpeciesDef s, double lat, double lon, int seed)
+		// how many of it the graphics card draws as one swarm (MODEL flock, school); 0: herds
+		static int SwarmSize(SpeciesDef s) => s.Stats.Medium != Medium.Land && int.TryParse(s.Model?.Get(s.Stats.Medium == Medium.Water ? "school" : "flock") ?? "", NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) ? Math.Min(n, s.Stats.Medium == Medium.Air ? 65536 : 524288) : 0;
+
+		static bool SchoolReady()
 		{
-			int count = 0;
-			if (s.Stats.Medium != Medium.Water || s.Model == null || !int.TryParse(s.Model.Get("school") ?? "", NumberStyles.Integer, CultureInfo.InvariantCulture, out count) || count <= 0) return null;
 			if (!schoolTried)
 			{
 				schoolTried = true;
@@ -1040,10 +1052,26 @@ namespace KerbinFauna
 				if (schoolShader != null && !schoolShader.isSupported) schoolShader = null;   // stock bundle is d3d11 only: OpenGL and Metal (stock Linux, Mac) get herds
 				if (schoolCompute == null || schoolShader == null) Debug.LogWarning("[KerbinFauna] fish schools off (compute shaders " + SystemInfo.supportsComputeShaders + ", school shaders in fauna.bundle " + (schoolCompute != null && schoolShader != null) + "): those swimmers are drawn as herds");
 			}
-			if (schoolCompute == null || schoolShader == null) return null;
+			return schoolCompute != null && schoolShader != null;
+		}
+
+		static FishSchool MakeSchool(SpeciesDef s, Visual v, int count, int seed, float depth, float range)
+		{
+			var fs = new FishSchool(schoolCompute, schoolShader, count, (float)s.Length, seed) { Depth = depth, DepthRange = range };
+			if (v.swarm == null) return fs;
+			fs.Cruise = (float)s.Stats.WalkSpeed; fs.Burst = Mathf.Max((float)s.Stats.RunSpeed, fs.Cruise); fs.HomeRadius = Mathf.Max(fs.HomeRadius, 1.5f * fs.Radius);
+			fs.UseModel(v.swarm.Levels, v.swarm.Pixels, v.swarm.Colour, null);
+			fs.Material.SetColor("_Color", v.swarm.Mean); fs.Material.SetColor("_Belly", v.swarm.Mean); fs.Material.SetColor("_Glow", Color.black);
+			return fs;
+		}
+
+		FishSchool NewSchool(CelestialBody b, SpeciesDef s, double lat, double lon, int seed)
+		{
+			int count = SwarmSize(s); Visual v = visuals[s];
+			if (s.Stats.Medium != Medium.Water || count <= 0 || v.noSwarm != null || !SchoolReady()) return null;
 			double floor = -b.TerrainAltitude(lat, lon, true);
 			float depth = (float)s.Stats.SwimDepth, range = Mathf.Clamp((float)(floor - 1 - s.Stats.SwimDepth) / 2f, 0.5f, (float)s.Stats.DepthRange);
-			var fs = new FishSchool(schoolCompute, schoolShader, count, (float)s.Length, seed) { Depth = depth, DepthRange = range };
+			FishSchool fs = MakeSchool(s, v, count, seed, depth, range);
 			// the nearer fish: the species' own model in levels of detail (<asset>_school_<k> in its bundle, finest first), each used down to
 			// the size on screen in MODEL schoolPixels (measured: work/kk KFFishRig), with its body's textures
 			string bundlePath = s.Model.Get("bundle"), asset = s.Model.Get("asset"), px = s.Model.Get("schoolPixels");
@@ -1139,14 +1167,8 @@ namespace KerbinFauna
 		static readonly Dictionary<Mesh, Vector3[]> bakedPerches = new Dictionary<Mesh, Vector3[]>();   // a tree model's perch spots, its own space
 		readonly Vector4[] flockThreats = new Vector4[16];
 
-		// a GPU flock for a flier whose MODEL has flock = N (and a graphics card with compute shaders): N birds of the species' size and
-		// flight round the herd's spot, on the ground as KSP draws it. Null: drawn as a plain herd.
-		// birds > 0: a migrating flock of that many, in the air (FaunaWorld.Migration.cs)
-		BirdFlock NewFlock(LiveHerd h, int seed, int birds = 0)
+		static bool FlockReady()
 		{
-			SpeciesDef s = h.sp;
-			int count = birds;
-			if (s.Stats.Medium != Medium.Air || s.Model == null || count <= 0 && (!int.TryParse(s.Model.Get("flock") ?? "", NumberStyles.Integer, CultureInfo.InvariantCulture, out count) || count <= 0)) return null;
 			if (!flockTried)
 			{
 				flockTried = true;
@@ -1157,7 +1179,31 @@ namespace KerbinFauna
 				BirdFlock.ShadowShader = ab?.LoadAsset<Shader>("BirdShadowShader");   // null (an older bundle): no soft shadows
 				if (flockCompute == null || flockShader == null) Debug.LogWarning("[KerbinFauna] bird flocks off (compute shaders " + SystemInfo.supportsComputeShaders + ", flock shaders in fauna.bundle " + (flockCompute != null && flockShader != null) + "): those fliers are drawn as herds");
 			}
-			if (flockCompute == null || flockShader == null) return null;
+			return flockCompute != null && flockShader != null;
+		}
+
+		static BirdFlock MakeFlock(SpeciesDef s, Visual v, int count, int seed, BirdFlock.GroundFn ground, BirdFlock.PerchFn perches, bool airborne)
+		{
+			SpeciesStats st = s.Stats; bool lands = v.swarm == null || v.swarm.Lands && st.Flight != Flight.Always;
+			var f = new BirdFlock(flockCompute, flockShader, count, (float)s.Length, seed, ground, perches, airborne || !lands)
+			{
+				Cruise = (float)st.FlySpeed, MinSpeed = (float)st.MinFlySpeed, MaxSpeed = (float)Math.Max(st.RunSpeed, 1.3 * st.FlySpeed), Accel = (float)st.Accel, Climb = (float)st.ClimbRate,
+				FlyHeight = (float)st.FlyHeight, HomeRadius = (float)Math.Min(st.Range * 0.4, 200), WalkSpeed = (float)st.WalkSpeed, Wingbeat = v.swarm != null ? (float)Herd.Wingbeat(s.Mass, v.swarm.Span) / v.swarm.Beats : (float)Herd.Wingbeat(s.Mass, s.Width)
+			};
+			if (v.swarm == null) return f;
+			f.Lands = lands; f.UseModel(v.swarm.Levels[0], v.swarm.Vat, v.swarm.Colour); f.ModelPixels = v.swarm.Pixels; f.ClipSeconds = v.swarm.Seconds; f.WalkSpeed = v.swarm.Walk;
+			f.Material.SetColor("_Color", v.swarm.Mean);
+			return f;
+		}
+
+		// a GPU flock for a flier whose MODEL has flock = N (and a graphics card with compute shaders): N birds of the species' size and
+		// flight round the herd's spot, on the ground as KSP draws it. Null: drawn as a plain herd.
+		// birds > 0: a migrating flock of that many, in the air (FaunaWorld.Migration.cs)
+		BirdFlock NewFlock(LiveHerd h, int seed, int birds = 0)
+		{
+			SpeciesDef s = h.sp;
+			int count = birds;
+			if (s.Stats.Medium != Medium.Air || count <= 0 && (count = SwarmSize(s)) <= 0 || visuals[s].noSwarm != null || !FlockReady()) return null;
 			CelestialBody b = h.body;
 			// the ground in the flock frame (SchoolFrame): the drawn terrain's height over the home point's tangent plane; water: its
 			// surface, and no landing there
@@ -1200,12 +1246,7 @@ namespace KerbinFauna
 				Debug.Log("[KerbinFauna] " + s.Name + " flock looks for branches within " + radius.ToString("F0", CultureInfo.InvariantCulture) + " m: " + spots.Count + " trees with perches (Parallax " + ParallaxTrees.Seen + "), " + n + " branches (up to twice the birds: the rest free to hop to)");
 				return n;
 			};
-			SpeciesStats st = s.Stats;
-			var f = new BirdFlock(flockCompute, flockShader, count, (float)s.Length, seed, ground, perches, birds > 0)
-			{
-				Cruise = (float)st.FlySpeed, MinSpeed = (float)st.MinFlySpeed, MaxSpeed = (float)st.RunSpeed, Accel = (float)st.Accel, Climb = (float)st.ClimbRate,
-				FlyHeight = (float)st.FlyHeight, HomeRadius = (float)Math.Min(st.Range * 0.4, 200), WalkSpeed = (float)st.WalkSpeed, Wingbeat = (float)Herd.Wingbeat(s.Mass, s.Width)
-			};
+			BirdFlock f = MakeFlock(s, visuals[s], count, seed, ground, perches, birds > 0);
 			// the near birds: the species' model and its clips as vertex animation (<asset>_flock, <asset>_flock_vat), its body's colour
 			// the treetops it cruises over: the tallest Parallax tree round it, its model's top over the ground at its foot
 			f.CanopyAt = (Vector2 c, float radius) =>
@@ -1232,7 +1273,7 @@ namespace KerbinFauna
 			if (mesh != null && vat != null) f.UseModel(mesh, vat, body != null && body.sharedMaterial != null ? body.sharedMaterial.mainTexture : null);
 			string px = s.Model.Get("flockPixels");   // the model's levels of detail (its submeshes), each from this wingspan on screen
 			if (px != null) f.ModelPixels = Array.ConvertAll(px.Split(','), p => float.Parse(p.Trim(), CultureInfo.InvariantCulture));
-			else Debug.LogWarning("[KerbinFauna] " + s.Name + ": no flock model in its bundle (" + asset + "_flock): the far birds only");
+			else if (visuals[s].swarm == null) Debug.LogWarning("[KerbinFauna] " + s.Name + ": no flock model in its bundle (" + asset + "_flock): the far birds only");
 			Debug.Log("[KerbinFauna] " + s.Name + ": flock of " + count + " birds, " + s.Length.ToString("F2", CultureInfo.InvariantCulture) + " m, wingbeat " + f.Wingbeat.ToString("F1", CultureInfo.InvariantCulture) + " Hz, " + (f.Now != BirdFlock.Mode.Landed ? "in the air" : f.Perched > 0 ? "landed, " + f.Perched + " on branches" : "on the ground"));
 			return f;
 		}

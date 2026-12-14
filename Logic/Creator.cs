@@ -7,6 +7,18 @@ namespace KerbinFauna.Logic
 {
 	public static class Creator
 	{
+		/// <summary>How many triangles a model may have to cost `target`, from speed tests of it (triangles and ms, the newest last).
+		/// One test: the cost goes by the triangles alone; more: what doesn't depend on them is known too.</summary>
+		public static int Fit(IList<int> triangles, IList<double> ms, double target, int most)
+		{
+			int n = triangles.Count - 1, o = -1;
+			for (int k = 0; k < n; k++) if (Math.Abs(triangles[k] - triangles[n]) > 0.1 * triangles[n]) o = k;   // the newest with another count
+			double each = o < 0 ? 0 : (ms[n] - ms[o]) / (triangles[n] - triangles[o]);
+			if (each <= 0) each = Math.Max(ms[n], 1e-3) / triangles[n];
+			double t = triangles[n] + (target - ms[n]) / each;
+			return (int)Math.Round(Math.Max(Math.Min(50, most), Math.Min(most, t)));
+		}
+
 		public static readonly string[] Roles = { "idle", "walk", "run", "graze", "eat", "rest", "alert", "stalk", "die", "fly", "glide", "takeoff", "land", "swim" };
 
 		// words artists use, best first
