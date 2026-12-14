@@ -146,11 +146,19 @@ namespace KerbinFauna
 
 			internal void Ask(SpeciesDef s) { who = s; asked = 0f; way = null; answer = said = ""; shown = 0f; own = null; }
 
+			// under the launch pad's mound, or in a house: the animals stand on the land below it
+			static bool Built(CelestialBody b, Vector3d at)
+			{
+				Vector3d up = (at - b.position).normalized; double ground = b.TerrainAltitude(b.GetLatitude(at), b.GetLongitude(at), true);
+				return Physics.Raycast(b.position + up * (b.Radius + ground + 300), -(Vector3)up, out RaycastHit hit, 299f, 1 << 15) && hit.collider.GetComponentInParent<PQSCity>() != null;
+			}
+
 			/// <summary>A herd of them 40 m ahead of the camera's view (a swimmer where the craft is).</summary>
 			internal void PutHere()
 			{
 				Vessel v = FlightGlobals.ActiveVessel; CelestialBody b = v.mainBody; Vector3d vp = v.GetWorldPos3D(), up = (vp - b.position).normalized;
-				Vector3d to = vp + Vector3d.Exclude(up, FlightCamera.fetch.mainCamera.transform.forward).normalized * (40 + 4 * who.Length);
+				Vector3d ahead = Vector3d.Exclude(up, FlightCamera.fetch.mainCamera.transform.forward).normalized, to = vp + ahead * (40 + 4 * who.Length);
+				for (int k = 0; k < 10 && Built(b, to); k++) to += ahead * 40;
 				if (v.heightFromTerrain > spawnRadius) { said = "Land first: you are too high."; return; }
 				if (!Stands(b, who, b.TerrainAltitude(b.GetLatitude(to), b.GetLongitude(to), true))) { said = who.Stats.Medium == Medium.Water ? "It needs deep water there." : "There is only water there."; return; }
 				FaunaWorld.Instance.SpawnAt(b, who, "/put/", to, Math.Max(who.HerdMin, Math.Min(who.HerdMax, 5))); asked = 0f;
@@ -173,7 +181,7 @@ namespace KerbinFauna
 			{
 				if (FaunaWorld.Instance == null || catalogue == null || hidden) return;
 				float ui = Screen.height / 1080f * Mathf.Clamp(GameSettings.UI_SCALE, 0.8f, 1.5f); Matrix4x4 was = GUI.matrix; GUI.skin = HighLogic.Skin; GUI.matrix = Matrix4x4.Scale(new Vector3(ui, ui, 1f));
-				if (text == null) text = new GUIStyle(GUI.skin.label) { fontSize = 15, wordWrap = true };
+				if (text == null) text = new GUIStyle(GUI.skin.label) { fontSize = 15, wordWrap = true, stretchWidth = true };
 				if (shown > 0 && way != null)
 				{
 					Vector3 p = FlightCamera.fetch.mainCamera.WorldToScreenPoint(way.Value); bool front = p.z > 0f;
@@ -196,7 +204,7 @@ namespace KerbinFauna
 				GUILayout.EndScrollView();
 				if (who != null)
 				{
-					GUILayout.Label(answer, text);
+					GUILayout.Label(who.Title + ": " + answer, text);
 					GUILayout.BeginHorizontal();
 					GUI.enabled = way != null; if (GUILayout.Button("Show me the way")) shown = 120f; GUI.enabled = true;
 					if (GUILayout.Button("Put some here")) next = PutHere;

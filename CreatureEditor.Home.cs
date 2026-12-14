@@ -50,7 +50,7 @@ namespace KerbinFauna
 				bool air = node.GetValue("medium") == "air", water = node.GetValue("medium") == "water";
 				CelestialBody open = Worlds().FirstOrDefault(b => b.bodyName == looking);
 				if (open != null) Map(open);
-				GUILayout.Label("On every world that has");
+				GUILayout.Label("On every world that has", GUILayout.ExpandWidth(true));
 				ConfigNode any = node.GetNodes("HABITAT").FirstOrDefault(n => !n.HasValue("body")), t = any ?? new ConfigNode("HABITAT"); HashSet<string> noted = Noted();
 				for (int i = 0; i < tags.Length; i += 3)
 				{
@@ -193,7 +193,7 @@ namespace KerbinFauna
 
 			void PlacesPart()
 			{
-				placing = GUILayout.Toggle(placing, " For planet makers: what the biomes of a world are like");
+				placing = GUILayout.Toggle(placing, " For planet makers: the biomes of a world");
 				if (!placing) return;
 				GUILayout.Label("Note which biome is grassland, desert and so on. Every animal that lives in such places, ours too, then lives on your world.", small);
 				List<CelestialBody> can = Worlds().Where(b => b.hasSolidSurface && b.BiomeMap != null).ToList();

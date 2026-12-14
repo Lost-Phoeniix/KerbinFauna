@@ -543,7 +543,7 @@ namespace KerbinFauna
 				if (one != null) { float big = 0.25f * (float)Math.Max(def.Length, def.Width); arrow.transform.localPosition = Tilt * new Vector3(0f, 0.01f * big, (float)def.Length * 0.5f + 0.6f * big); arrow.transform.localRotation = Tilt; arrow.transform.localScale = Vector3.one * big; }
 				kerbal.SetActive(one != null && !herding);
 				if (one == null) return;
-				kerbal.transform.localPosition = new Vector3((float)def.Width * 0.5f + 0.6f, 0f, 0f);
+				bool tall = def.Height > 3; kerbal.transform.localPosition = new Vector3(((float)def.Width * 0.5f + 0.6f) * (tall ? 1f : -1f), 0f, (float)def.Length * 0.5f);   // hides neither its head nor the arrow
 				one.near[0].go.SetActive(!herding);
 				float dt = paused ? 0f : Time.deltaTime;
 				if (Swarming) { if (hidden) Ground(mid.x, mid.y); else Swarm(dt); } else if (herding && many != null) Roam(dt); else Act(dt);
@@ -735,7 +735,7 @@ namespace KerbinFauna
 				float s = log ? Mathf.Exp(GUILayout.HorizontalSlider(Mathf.Log(at), Mathf.Log(lo), Mathf.Log(hi), GUILayout.Width(150))) : GUILayout.HorizontalSlider(at, lo, hi, GUILayout.Width(150));
 				bool moved = GUI.changed; GUI.changed |= was;
 				if (moved) v = whole ? Mathf.Round(s) : float.Parse(s.ToString("G3", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
-				moved |= Typed(label, ref v, (whole ? v.ToString("0") : Mathf.Abs(v) >= 100f ? v.ToString("#,0") : v.ToString("G3")) + unit, lo, whole);
+				moved |= Typed(label, ref v, (whole || lo < 0f && Mathf.Abs(v) < 1e-4f ? v.ToString("0;-0;0") : Mathf.Abs(v) >= 100f ? v.ToString("#,0") : v.ToString("G3")) + unit, lo, whole);
 				GUILayout.EndHorizontal();
 				return moved;
 			}
@@ -829,7 +829,7 @@ namespace KerbinFauna
 					return;
 				}
 				if (testing) { GUI.Box(new Rect(Panel + 20f, 20f, 380f, 34f), ""); GUI.Label(new Rect(Panel + 32f, 25f, 360f, 26f), "Testing the speed, about nine seconds..."); return; }
-				if (small == null) { small = new GUIStyle(GUI.skin.label) { fontSize = 15, wordWrap = true }; small.normal.textColor = new Color(0.85f, 0.87f, 0.9f); value = new GUIStyle(small) { wordWrap = false }; head = new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, fontSize = 16, wordWrap = false }; warn = new GUIStyle(small); warn.normal.textColor = new Color(1f, 0.75f, 0.3f); warnValue = new GUIStyle(warn) { wordWrap = false }; }
+				if (small == null) { small = new GUIStyle(GUI.skin.label) { fontSize = 15, wordWrap = true, stretchWidth = true }; small.normal.textColor = new Color(0.85f, 0.87f, 0.9f); value = new GUIStyle(small) { wordWrap = false, stretchWidth = false }; head = new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, fontSize = 16, wordWrap = false }; warn = new GUIStyle(small); warn.normal.textColor = new Color(1f, 0.75f, 0.3f); warnValue = new GUIStyle(warn) { wordWrap = false, stretchWidth = false }; }
 				Event e = Event.current; typing = GUIUtility.keyboardControl != 0;
 				if (typing && (e.type == EventType.KeyDown && (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.Escape) || e.type == EventType.MouseDown && OnPicture())) GUIUtility.keyboardControl = 0;
 				try
@@ -868,7 +868,7 @@ namespace KerbinFauna
 				}
 				string missing = node != null ? Missing() : "";
 				if (node != null) { string[] names = tabs.Select((x, k) => k == 1 && missing.Contains("clip") || k == 4 && missing.Contains("home") ? x + " !" : k == 5 && Unsaved ? x + " *" : x).ToArray(); int t = GUILayout.SelectionGrid(tab, names, 3); if (t != tab) next = () => { tab = t; cutting = false; scroll = Vector2.zero; status = ""; }; }
-				scroll = GUILayout.BeginScrollView(scroll);
+				scroll = GUILayout.BeginScrollView(scroll, GUIStyle.none, GUI.skin.verticalScrollbar);
 				if (node == null)
 				{
 					GUILayout.Label("Open a .glb file, the format Sketchfab and Blender export (glTF Binary). Take an animated model, with a walk if it is to walk.\n\nThe rest is done here: which animation is which, its size, its levels of detail, how it behaves and where it lives.");

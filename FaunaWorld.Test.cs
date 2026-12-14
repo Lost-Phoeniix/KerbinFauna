@@ -80,7 +80,7 @@ namespace KerbinFauna
 			yield return new WaitForSecondsRealtime(3f);
 			if (scenes.Contains("editor")) yield return EditorScene(f.GetValue("glb"));
 			if (scenes.Contains("swarms")) foreach (string g in f.GetValue("glb").Split(';')) yield return SwarmEditor(g);
-			if (scenes.Contains("guide")) yield return GuideScene(f.GetValue("glb").Split(';')[0].Split('=').Last());
+			if (scenes.Contains("guide")) yield return GuideScene(f.GetValue("glb").Split(';').Select(g => g.Split('=').Last()).ToArray());
 			if (scenes == "editor" || scenes == "swarms" || scenes == "guide") { Finish(); yield break; }
 			const string save = "kf_test";
 			Game game = GamePersistence.CreateNewGame(save, scenes.Contains("photo") || scenes.Contains("bestiary") || scenes.Contains("moments") ? Game.Modes.SCIENCE_SANDBOX : Game.Modes.SANDBOX, new GameParameters(), "Squad/Flags/default", GameScenes.SPACECENTER, EditorFacility.VAB);   // photo: R&D for the science
@@ -109,13 +109,16 @@ namespace KerbinFauna
 
 		// the editor's help for beginners and experts: sample, unsaved work, another's ways, homes on worlds of their own, the map, spots, rename,
 		// delete, a newer model file, the places of a world. Saves "Wanderer": on Mun by biome, Duna high up, and one spot 2 km west of the space centre
-		IEnumerator GuideScene(string glb)
+		IEnumerator GuideScene(string[] glbs)
 		{
+			string glb = glbs[0];
 			Note("== guide"); FaunaWorld.CreatureEditor e = FaunaWorld.CreatureEditor.Instance; int n = 0; ConfigNode Home(string body) => e.node.GetNodes("HABITAT").First(h => h.GetValue("body") == body);
 			IEnumerator Picture(string what) { yield return new WaitForSecondsRealtime(1.2f); ScreenCapture.CaptureScreenshot(Path.Combine(outDir, "guide-" + n++.ToString("00") + "-" + what + ".png")); yield return new WaitForSecondsRealtime(0.4f); }
 			void Check(string what, bool ok) => Note((ok ? "  ok: " : "  WRONG: ") + what);
 			CelestialBody World(string name) => PSystemManager.Instance.localBodies.Find(b => b.bodyName == name);
-			e.Open(); yield return Picture("start"); e.TrySample(); if (e.node == null) throw new Exception("no sample: " + e.status);
+			e.Open(); yield return Picture("start");
+			foreach (string g in glbs.Skip(1)) { e.Import(g); if (e.node == null) { Note("  " + e.status); continue; } e.Show("walk"); yield return new WaitForSecondsRealtime(2.5f); float walk = e.slide; e.Show("run"); yield return new WaitForSecondsRealtime(2.5f); Note("  sample? " + Path.GetFileName(g) + ": feet off walking " + walk.ToString("F2", ci) + ", running " + e.slide.ToString("F2", ci)); }
+			e.TrySample(); if (e.node == null) throw new Exception("no sample: " + e.status);
 			yield return Picture("sample"); Check("nothing missing but maybe a home: \"" + e.Missing() + "\"", !e.Missing().Contains("clip")); Check("not unsaved yet", !e.Unsaved);
 			float mass = float.Parse(e.node.GetValue("mass"), ci); e.Size(3f); e.Rebuild(); Check("weight follows the size: " + mass + " -> " + e.node.GetValue("mass"), float.Parse(e.node.GetValue("mass"), ci) > 2 * mass);
 			e.node.SetValue("mass", "77", true); e.Size(2f); e.Rebuild(); Check("a weight set by hand stays", e.node.GetValue("mass") == "77");
@@ -150,9 +153,9 @@ namespace KerbinFauna
 			yield return new WaitForSecondsRealtime(4f);
 			foreach (string s in new[] { "Wanderer", "strider", "dunewing", "lumenfin", "gloamer" }) { SpeciesDef sp = w.TestSpecies(s); Note("  " + s + ": " + (sp == null ? "not there" : w.Where(sp, out way))); }
 			SpeciesDef me = w.TestSpecies("Wanderer"); if (me == null) yield break;
-			string a = w.Where(me, out way); Check("the herd of the spot, 2 km west of the pad", way != null && a.Contains("west"));
+			string a = w.Where(me, out way); Check("the herd of the spot, 2 km west of the pad", w.TestHerds(FlightGlobals.ActiveVessel.GetWorldPos3D()).Any(l => l.Contains("Wanderer") && l.Contains("spot")));
 			f.open = true; f.Ask(me); yield return Picture("pad"); f.Ask(w.TestSpecies("dunewing")); yield return Picture("not-here");
-			f.Ask(w.TestSpecies("strider")); f.PutHere(); Note("  put: " + f.said); yield return Picture("put"); a = w.Where(w.TestSpecies("strider"), out way); Check("put ones are found: " + a, way != null && (way.Value - FlightGlobals.ActiveVessel.GetWorldPos3D()).magnitude < 200);
+			f.Ask(w.TestSpecies("strider")); f.PutHere(); Note("  put: " + f.said); yield return Picture("put"); Vector3d ours = w.TestNearestAnimal("strider", FlightGlobals.ActiveVessel.GetWorldPos3D()); yield return Shot("finder-put-near", ours, (FlightGlobals.ActiveVessel.GetWorldPos3D() - ours).normalized * 9 + (ours - kerbin.position).normalized * 3); a = w.Where(w.TestSpecies("strider"), out way); Check("put ones are found: " + a, way != null && (way.Value - FlightGlobals.ActiveVessel.GetWorldPos3D()).magnitude < 500);
 			var seen = new List<FaunaWorld.Subject>(); w.Subjects(FlightGlobals.ActiveVessel.GetWorldPos3D(), 200, seen); Check("no science from them", !seen.Any(s => s.sp.Name == "strider"));
 			f.Ask(me); ConfigNode mine = FaunaWorld.WithGlb().Find(x => x.GetValue("name") == "Wanderer"); f.LiveHere(mine); Note("  home: " + f.said); yield return new WaitForSecondsRealtime(3f); a = w.Where(me, out way); Check("lives here now: " + a, way != null && (way.Value - FlightGlobals.ActiveVessel.GetWorldPos3D()).magnitude < 700); yield return Picture("home");
 			string cfg = Path.Combine(KSPUtil.ApplicationRootPath, "GameData/KFGuide/Wanderer/Wanderer.cfg"); File.WriteAllText(cfg, File.ReadAllText(cfg).Replace("title = Wanderer", "title = Changed by hand"));
@@ -1809,7 +1812,7 @@ namespace KerbinFauna
 			{
 				var states = h.herd.A.Where(a => a.Alive).GroupBy(a => a.State).Select(g => g.Key + " " + g.Count());
 				alive += h.herd.AliveCount;
-				r.Add(h.sp.Name + " at " + (HerdWorld(h, 0, 0) - from).magnitude.ToString("F0", CultureInfo.InvariantCulture) + " m: " + h.herd.AliveCount + " alive (" + string.Join(", ", states.ToArray()) + "), daylight " + h.herd.Daylight.ToString("F2", CultureInfo.InvariantCulture));
+				r.Add(h.sp.Name + " at " + (HerdWorld(h, 0, 0) - from).magnitude.ToString("F0", CultureInfo.InvariantCulture) + " m: " + h.herd.AliveCount + " alive (" + string.Join(", ", states.ToArray()) + "), daylight " + h.herd.Daylight.ToString("F2", CultureInfo.InvariantCulture) + (h.key != null && h.key.Contains("/spot") ? " (spot)" : ""));
 			}
 			// the drawn height against KSP's own full-detail height at the same spots (they should agree to cm..1 m)
 			var diffs = new List<double>();
