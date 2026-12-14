@@ -74,10 +74,18 @@ namespace KerbinFauna
 			.Where(n => !gone.Contains(n.GetValue("name") ?? "") && n.GetNode("MODEL")?.GetValue("glb") != null && File.Exists(GlbOf(n))).ToList();
 		static string GlbOf(ConfigNode n) => Path.Combine(KSPUtil.ApplicationRootPath, "GameData/" + n.GetNode("MODEL").GetValue("glb"));
 
+		// what else the creature's .cfg holds: a file written by hand may have more than one creature
+		static ConfigNode Besides(ConfigNode n)
+		{
+			string cfg = Path.ChangeExtension(GlbOf(n), ".cfg"); var rest = new ConfigNode();
+			if (File.Exists(cfg)) foreach (ConfigNode o in (ConfigNode.Load(cfg) ?? throw new IOException("This file can't be read, so it is left as it is: " + cfg)).nodes) if (o.name != "FAUNA_SPECIES" || o.GetValue("name") != n.GetValue("name")) rest.AddNode(o.CreateCopy());
+			return rest;
+		}
+
 		/// <summary>Writes a creature's .cfg beside its .glb; it counts from now on.</summary>
 		static void Keep(ConfigNode n)
 		{
-			var root = new ConfigNode(); root.AddNode(n.CreateCopy()); string cfg = Path.ChangeExtension(GlbOf(n), ".cfg");
+			ConfigNode root = Besides(n); root.AddNode(n.CreateCopy()); string cfg = Path.ChangeExtension(GlbOf(n), ".cfg");
 			if (!root.Save(cfg, "Made with Kerbin Fauna's creature editor")) throw new IOException("The file could not be written: " + cfg);
 			edited[n.GetValue("name")] = n.CreateCopy(); gone.Remove(n.GetValue("name"));
 		}
@@ -155,6 +163,7 @@ namespace KerbinFauna
 				Vessel v = FlightGlobals.ActiveVessel; CultureInfo ci = CultureInfo.InvariantCulture; n = n.CreateCopy();
 				if (!Stands(v.mainBody, who, v.mainBody.TerrainAltitude(v.latitude, v.longitude, true))) { said = who.Stats.Medium == Medium.Water ? "It needs deep water." : "It can't live on water."; return; }
 				ConfigNode h = n.AddNode("HABITAT"); h.AddValue("body", v.mainBody.bodyName); h.AddValue("spot", v.latitude.ToString("F4", ci) + ", " + v.longitude.ToString("F4", ci) + ", " + radius.ToString("0", ci));
+				if (!File.Exists(Path.ChangeExtension(GlbOf(n), ".cfg"))) { said = "Its .cfg isn't beside its model: add the spot there yourself."; return; }
 				Keep(n);
 				who.Habitats.Add(new Habitat { Body = v.mainBody.bodyName, Spot = new[] { Math.Round(v.latitude, 4), Math.Round(v.longitude, 4), radius } }); asked = 0f;
 				said = "Saved. A herd of them lives within " + Far(radius) + " of here from now on.";

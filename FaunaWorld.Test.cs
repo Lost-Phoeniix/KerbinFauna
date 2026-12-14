@@ -133,6 +133,8 @@ namespace KerbinFauna
 			Check("every world keeps its own numbers", Home("Mun").GetValue("density") == "0.5" && Home("Duna").GetValue("density") == "0.3" && Home("Duna").GetValue("minAltitude") == "3000" && !Home("Mun").HasValue("minAltitude"));
 			e.looking = null; e.placing = true; e.Table(World("Duna")); yield return Picture("places"); e.placing = false;
 			e.node.SetValue("title", "Rover", true); e.Rebuild(); Check("saved: " + e.Save("KFGuide/Rover/Rover.glb"), true); e.Rebuild(); Check("saved is saved", !e.Unsaved && !File.Exists(kept));
+			string more = Path.Combine(KSPUtil.ApplicationRootPath, "GameData/KFGuide/Rover/Rover.cfg"); File.AppendAllText(more, "\nKF_OTHER\n{\n\tkeep = me\n}\n"); e.Save("KFGuide/Rover/Rover.glb"); Check("what else a file holds stays when saving", File.ReadAllText(more).Contains("keep = me"));
+			ConfigNode alone = ConfigNode.Load(more); alone.RemoveNodes("KF_OTHER"); alone.Save(more);
 			e.node.SetValue("title", "Wanderer", true); e.Rebuild(); e.tab = 5; yield return Picture("rename"); ConfigNode old = e.Made().Find(x => x.GetValue("name") == "Rover"); e.Save("KFGuide/Wanderer/Wanderer.glb"); e.Delete(old); e.Rebuild();
 			Check("renamed: the old one is gone, the new one there", !Directory.Exists(Path.Combine(KSPUtil.ApplicationRootPath, "GameData/KFGuide/Rover")) && File.Exists(Path.Combine(KSPUtil.ApplicationRootPath, "GameData/KFGuide/Wanderer/Wanderer.cfg")) && !e.Made().Exists(x => x.GetValue("name") == "Rover") && e.node != null);
 			string size = e.node.GetValue("size"); e.Swap(glb); e.Rebuild(); Note("  another model file: " + e.status); Check("its length stays", e.node.GetValue("size").Split(',')[2] == size.Split(',')[2]); e.tab = 0; yield return Picture("other-model");

@@ -1243,7 +1243,9 @@ namespace KerbinFauna
 				try
 				{
 					string id = n.GetValue("name"), glb = GlbOf(n), dir = Path.GetDirectoryName(glb), cfg = Path.ChangeExtension(glb, ".cfg");
-					File.Delete(glb); if (File.Exists(cfg)) File.Delete(cfg);
+					ConfigNode rest = Besides(n);
+					if (!WithGlb().Any(o => o.GetValue("name") != id && string.Equals(GlbOf(o), glb, StringComparison.OrdinalIgnoreCase))) File.Delete(glb);   // another may use the model
+					if (rest.CountNodes > 0) rest.Save(cfg); else File.Delete(cfg);
 					if (Directory.GetFileSystemEntries(dir).Length == 0) Directory.Delete(dir);
 					edited.Remove(id); gone.Add(id); packed.Remove(id); mine = null; others = null; zoo = null; catalogue = null; sure = null;
 					if (node != null && string.Equals(Path.GetFullPath(file), Path.GetFullPath(glb), StringComparison.OrdinalIgnoreCase)) { Drop(); FreeLods(); model?.Dispose(); model = null; modelKey = null; node = null; done = saved = null; Draft(); }
