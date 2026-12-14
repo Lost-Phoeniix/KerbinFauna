@@ -120,6 +120,13 @@ namespace KerbinFauna
 			foreach (string g in glbs.Skip(1)) { e.Import(g); if (e.node == null) { Note("  " + e.status); continue; } e.Show("walk"); yield return new WaitForSecondsRealtime(2.5f); float walk = e.slide; e.Show("run"); yield return new WaitForSecondsRealtime(2.5f); Note("  sample? " + Path.GetFileName(g) + ": feet off walking " + walk.ToString("F2", ci) + ", running " + e.slide.ToString("F2", ci)); }
 			e.TrySample(); if (e.node == null) throw new Exception("no sample: " + e.status);
 			yield return Picture("sample"); Check("nothing missing but maybe a home: \"" + e.Missing() + "\"", !e.Missing().Contains("clip")); Check("not unsaved yet", !e.Unsaved);
+			// the feet: found, one clicked away and back again, then ten thousand of them
+			Check("in KSP's own bar", e.InBar); e.tab = 0; e.Footing(true); yield return Picture("feet"); int found = e.FeetNow.Length; Check("feet found: " + string.Join(", ", e.FeetNow), found >= 2);
+			string gone1 = null; foreach (string f in e.FeetNow) { Vector3 p = e.FootAt(f); if (!e.ClickFoot(p)) continue; Note("  click on " + f + ": " + string.Join(", ", e.node.GetNode("MODEL").GetValues("feet"))); if (e.node.GetNode("MODEL").GetValue("feet").Split(',').Length < found) { gone1 = f; e.Rebuild(); yield return Picture("foot-gone"); Check("a green one clicked is gone: " + f, e.FeetNow.Length == found - 1 && !e.FeetNow.Contains(f)); e.ClickFoot(p); e.Rebuild(); yield return Picture("foot-back"); Check("clicked again it is back: " + string.Join(", ", e.FeetNow), e.FeetNow.Length == found); break; } e.node.GetNode("MODEL").RemoveValue("feet"); }
+			Check("one foot could be clicked", gone1 != null); e.node.GetNode("MODEL").RemoveValue("feet"); e.Rebuild(); e.Footing(false);
+			string few = e.node.GetValue("herdMax"); e.node.SetValue("herdMax", "10000", true); e.Rebuild(); e.tab = 3; e.Gather(); yield return new WaitForSecondsRealtime(3f); float t0 = Time.realtimeSinceStartup; int f0 = Time.frameCount; yield return Picture("herd-10000");
+			Check("a herd of " + e.Herding + " at " + ((Time.frameCount - f0) / (Time.realtimeSinceStartup - t0)).ToString("F0", ci) + " pictures a second", e.Herding == 10000); e.zoom = 0.15f; yield return Picture("herd-10000-near"); e.zoom = 1f; e.Show("walk");
+			if (few != null) e.node.SetValue("herdMax", few, true); else e.node.RemoveValue("herdMax"); e.Rebuild();
 			float mass = float.Parse(e.node.GetValue("mass"), ci); e.Size(3f); e.Rebuild(); Check("weight follows the size: " + mass + " -> " + e.node.GetValue("mass"), float.Parse(e.node.GetValue("mass"), ci) > 2 * mass);
 			e.node.SetValue("mass", "77", true); e.Size(2f); e.Rebuild(); Check("a weight set by hand stays", e.node.GetValue("mass") == "77");
 			bool gone = false; e.Leave(() => gone = true); Check("asks before unsaved work goes", !gone && e.leaving != null); yield return Picture("unsaved"); e.leaving = null;
@@ -166,6 +173,9 @@ namespace KerbinFauna
 			string cfg = Path.Combine(KSPUtil.ApplicationRootPath, "GameData/KFGuide/Wanderer/Wanderer.cfg"); Check("two homes given, two in the file besides the editor's", System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(cfg), "spot =").Count == 3); File.WriteAllText(cfg, File.ReadAllText(cfg).Replace("title = Wanderer", "title = Changed by hand"));
 			yield return new WaitForEndOfFrame(); float t = Time.realtimeSinceStartup; Note("  " + w.Reload() + " (" + (Time.realtimeSinceStartup - t).ToString("F1", ci) + " s)"); Check("the file's change counts", w.TestSpecies("Wanderer")?.Title == "Changed by hand"); f.Ask(w.TestSpecies("Wanderer")); yield return Picture("read-again"); f.open = false;
 			for (int k = 0; k < 5; k++) { yield return new WaitForEndOfFrame(); w.Reload(); yield return new WaitForSecondsRealtime(2f); GC.Collect(); Note("  read again: " + UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong() / 1048576 + " MB in Unity"); }
+			File.WriteAllText(cfg, System.Text.RegularExpressions.Regex.Replace(File.ReadAllText(cfg), "herdM(in|ax) = \\d+", "herdM$1 = 10000")); yield return new WaitForEndOfFrame(); t = Time.realtimeSinceStartup; w.Reload(); yield return new WaitForSecondsRealtime(6f);
+			t = Time.realtimeSinceStartup; int frames = Time.frameCount; yield return new WaitForSecondsRealtime(4f); Note("  with the big herd: " + ((Time.realtimeSinceStartup - t) * 1000 / (Time.frameCount - frames)).ToString("F1", ci) + " ms a picture; " + string.Join(" | ", w.TestHerds(FlightGlobals.ActiveVessel.GetWorldPos3D()).Where(l => l.Contains("Wanderer")).ToArray()));
+			Vector3d big; if (w.TestHerdCentre(0, FlightGlobals.ActiveVessel.GetWorldPos3D() + 2000 * Vector3d.Cross(FlightGlobals.ActiveVessel.GetWorldPos3D() - kerbin.position, Vector3d.up).normalized, out _, out big, "Wanderer")) { yield return Shot("finder-herd-10000", big, (FlightGlobals.ActiveVessel.GetWorldPos3D() - big).normalized * 60 + (big - kerbin.position).normalized * 25); t = Time.realtimeSinceStartup; frames = Time.frameCount; FlightCamera.fetch.DeactivateUpdate(); for (int k = 0; k < 120; k++) { Aim(big, (FlightGlobals.ActiveVessel.GetWorldPos3D() - big).normalized * 60 + (big - kerbin.position).normalized * 25); yield return null; } Note("  looking at it: " + ((Time.realtimeSinceStartup - t) * 1000 / (Time.frameCount - frames)).ToString("F1", ci) + " ms a picture"); FlightCamera.fetch.ActivateUpdate(); }
 			File.WriteAllBytes(Path.ChangeExtension(cfg, ".glb"), new byte[] { 1, 2, 3 }); yield return new WaitForEndOfFrame(); w.Reload(); Check("a broken model: a capsule, the others live", w.TestSpecies("Wanderer") != null && w.TestHasModel("strider"));
 		}
 
@@ -1074,6 +1084,8 @@ namespace KerbinFauna
 						shake = species;
 						yield return Film(id.Replace(':', '-'), animal, orbit(near, Math.Max(eye, Math.Min(0.8 * near, 3)), 4), 10f);   // small ones from higher: down into the grass
 						Note("    " + species + " walking: " + w.TestJitterReport()); shake = null;
+						IEnumerator Measure() { for (int k = 0; k < 8; k++) { yield return new WaitForSecondsRealtime(3f); yield return new WaitForEndOfFrame(); Note("    " + w.TestFeet(species, one)); } }
+						StartCoroutine(Measure()); lowest = 0.15; yield return Film(id.Replace(':', '-') + "-low", animal, orbit(2.2 * sp.Length + 0.5, 0.02 - 0.5 * sp.Height + 0.25 * sp.Height, 4), 8f); lowest = 1;   // from the ground: do the feet stand on it?
 						break;
 					}
 					if (id.StartsWith("film_swarm:", StringComparison.Ordinal))
@@ -1436,12 +1448,13 @@ namespace KerbinFauna
 
 		// the flight camera paused and placed by hand each frame: at the target + camOffset (kept a metre above the drawn ground),
 		// looking at the target. KSP's own camera smooths and clamps towards its target, which left animals at the edge of frame.
+		double lowest = 1;   // m: the camera never nearer to the ground
 		void Aim(Vector3d at, Vector3d camOffset)
 		{
 			CelestialBody b = FlightGlobals.currentMainBody;
 			Vector3d cam = at + camOffset;
 			double la = b.GetLatitude(cam), lo = b.GetLongitude(cam);
-			if (DrawnGround.Sample(b, la, lo, out double g, out _) && b.GetAltitude(cam) < g + 1.0) cam = b.GetWorldSurfacePosition(la, lo, g + 1.0);
+			if (DrawnGround.Sample(b, la, lo, out double g, out _) && b.GetAltitude(cam) < g + lowest) cam = b.GetWorldSurfacePosition(la, lo, g + lowest);
 			Transform t = FlightCamera.fetch.transform;
 			t.position = (Vector3)cam;
 			t.rotation = Quaternion.LookRotation((Vector3)(at - cam), (Vector3)(cam - b.position).normalized);
@@ -1852,6 +1865,31 @@ namespace KerbinFauna
 		// how far each animal's lowest point is above the drawn ground (+ floats, - clips into it), for every land animal on the ground
 		// within range of the camera: its mesh as drawn (the posed near model, or the baked far-tier mesh), the 12 lowest vertices
 		// each measured against DrawnGround right under it
+		// each foot of the nearest animal in full detail: how high its lowest skin is over the ground under it, as drawn and as KSP's colliders have it
+		internal string TestFeet(string species, Vector3d to)
+		{
+			LiveHerd h = null; int i = -1; double bd = double.MaxValue;
+			foreach (LiveHerd o in herds) if (o.sp.Name == species) for (int k = 0; k < o.near.Length; k++) if (o.near[k] != null) { double d = (AnimalWorld(o, k) - to).magnitude; if (d < bd) { bd = d; h = o; i = k; } }
+			if (h == null) return species + ": none near";
+			Visual v = visuals[h.sp]; NearModel m = h.near[i]; CelestialBody b = h.body; Vector3 upN = (Vector3)(AnimalWorld(h, i) - b.position).normalized;
+			GroundPlane(h, i, out Vector3 p0, out Vector3 n); Animal a = h.herd.A[i];
+			string s = species + " " + a.State + " clip " + m.clip + " lift " + (m.lift.x * 100).ToString("F1") + " tilt " + m.lift.y.ToString("F1") + " slope " + h.slopeX[i].ToString("F2") + "," + h.slopeY[i].ToString("F2") + " ground tilt " + Vector3.Angle(n, upN).ToString("F1") + " body tilt " + Vector3.Angle(m.go.transform.up, upN).ToString("F1") + " between " + Vector3.Angle(m.go.transform.rotation * Quaternion.Inverse(v.fix.rotation) * Vector3.up, n).ToString("F1") + " fix " + v.fix.rotation.eulerAngles + " | cm over drawn/collider:";
+			foreach (string f in v.feet ?? new string[0])
+			{
+				float low = float.MaxValue; Vector3 at = Vector3.zero;
+				foreach (SkinnedMeshRenderer sr in m.go.GetComponentsInChildren<SkinnedMeshRenderer>())
+				{
+					bool[] on = GaitProbe.Skin(sr, new[] { f }); if (on == null) continue; var mesh = new Mesh(); sr.BakeMesh(mesh); Vector3[] p = mesh.vertices; Destroy(mesh);
+					Matrix4x4 w = Matrix4x4.TRS(sr.transform.position, sr.transform.rotation, Vector3.one);
+					for (int k = 0; k < p.Length; k++) if (on[k]) { Vector3 q = w.MultiplyPoint3x4(p[k]); float y = Vector3.Dot(q - p0, n); if (y < low) { low = y; at = q; } }
+				}
+				string drawn = DrawnGround.Sample(b, b.GetLatitude(at), b.GetLongitude(at), out double g, out _) ? ((b.GetAltitude(at) - g) * 100).ToString("F1") : "-";
+				string coll = Physics.Raycast(at + upN * 20f, -upN, out RaycastHit hit, 60f, 1 << 15) ? ((hit.distance - 20f) * 100f).ToString("F1") : "-";
+				s += "  " + f + " " + drawn + "/" + coll;
+			}
+			return s;
+		}
+
 		internal string TestGaps(double range)
 		{
 			Camera cam = FlightCamera.fetch != null ? FlightCamera.fetch.mainCamera : null;

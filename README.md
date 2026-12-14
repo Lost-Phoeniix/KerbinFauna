@@ -46,15 +46,17 @@ Everything is config. Nothing needs code, and every file can live in your own mo
 
 ### The creature editor
 
-The easy way in: a "Creature editor" button at the right side of KSP's main menu. No Unity, no config files. No model at hand? Press
+The easy way in: the paw button in KSP's own bar at the edge of the main menu. No Unity, no config files. No model at hand? Press
 "Try it with the sample creature". The bottom line says what is still missing, "Next" leads through the tabs, pointing at a name
 explains it, and a click on any number lets you type it. Unsaved work is asked about before it goes, and a copy of it is kept.
 
 1. **Open a model file.** A `.glb` (glTF Binary), as Sketchfab and Blender export it. It should be animated. Not read: files whose
    meshes are compressed (Draco, meshopt) and shape keys; the editor says so. See-through parts (fins, feathers, fur) are cut out:
    what is less than half solid is a hole, the rest is solid. There is no half-clear glass.
-2. **Model:** its length next to a Kerbal, turning it, its feet on the ground, a tint, and switching off parts. A slab or sphere the model was shown on is switched off
+2. **Model:** its length next to a Kerbal, turning it, its feet, a tint, and switching off parts. A slab or sphere the model was shown on is switched off
    by itself. A model of more than 8,000 triangles is slimmed to that (see Detail). The yellow arrow on the ground shows its front. "Take a newer model file" swaps the model and keeps every setting.
+   Its feet are found by themselves. If it floats or sinks, press "Choose the feet": they light up green, a click on the model adds a
+   foot or takes one away, and every animation on the ground is set down on them.
 3. **Animations:** which clip is standing, walking, running and so on. They are guessed from the names; check them by pressing
    them. One long clip holding several animations can be cut into pieces.
 4. **Detail:** Low, Medium or High, and "Test the speed": the editor says whether your computer manages a whole herd or swarm of
@@ -253,7 +255,9 @@ explicit `HABITAT { body = ... }`. `disabledBodies` in `settings.cfg` switches a
   no foot IK (removed 2026-12-10: it lifted feet wrongly and jerked on Parallax's bumps). `work/kk/fauna-tools/leg-check.ps1`
   walks every creature over flat ground offline and reports per foot how far it moves backwards over the ground (0 for a good
   model). Legs are found automatically to pick the standing pose (the bones that come down to the ground in the walk clip; per
-  chain the top one is the ankle); `MODEL { feet = boneA, boneB, ... }` names them instead.
+  chain the top one is the ankle); `MODEL { feet = boneA, boneB, ... }` names them instead. Each standing,
+  walking and running clip is raised, lowered and tilted (15 degrees at most) until these feet
+  are on the ground (lying and dying: the body).
 - **Check a new creature in game:** `work/kk/fauna-ksptest/run.ps1 -Scenes inspect:<name>` finds its habitat, frames one animal from
   four sides and reports how far its lowest point sits from the ground. KSP.log lists, per species,
   the measured speeds and the feet found (`[KerbinFauna] <name> legs: ...`).
@@ -424,8 +428,8 @@ Unkerbal Things binds it in `FaunaBridge.cs`; the Moho worm's eruption eats anim
   frame of the quads' parent, round `positionPlanet`, descending by square containment on the cube face; `PQS.GetRelativePosition`
   was 20 degrees off in game) and intersects its triangles. It agrees with PQS's full-detail height to a median of 0.1 m. A miss
   falls back to `TerrainAltitude` (within about 1-3 m of the drawn mesh far away).
-- Leg detection is automatic but not perfect. Named feet in the config: gloamer, colossus. h08's walk holds all four
-  feet about 6 cm up, so it floats that much while walking.
+- Leg detection is automatic but not perfect. Named feet in the config: gloamer, colossus, needletail, h08, ditch_dog,
+  diranak, estrasson, hachtaha.
   Check a model with `inspect:<name>`.
 - Parallax's tessellation displacement near the camera (about +-10-20 cm) is not included; feet can sink into or float over
   its bumps by that much.

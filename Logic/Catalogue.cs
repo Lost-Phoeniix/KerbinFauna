@@ -148,6 +148,7 @@ namespace KerbinFauna.Logic
 			if (t.Diet == Diet.Predator && t.Medium == Medium.Air) Warn(n, s.Name + ": flying predators are not supported yet; it hunts like a land predator");
 			D(n, "huntRadius", ref t.HuntRadius); D(n, "chaseRadius", ref t.ChaseRadius); D(n, "hungerTime", ref t.HungerTime); D(n, "eatTime", ref t.EatTime); D(n, "meal", ref t.Meal);
 			if (s.HerdMin < 1 || s.HerdMax < s.HerdMin) { Warn(n, s.Name + ": herdMin/herdMax invalid, using 1/1"); s.HerdMin = s.HerdMax = Math.Max(1, s.HerdMin); }
+			if (s.HerdMax > 20000) { Warn(n, s.Name + ": herds of 20,000 are the most"); s.HerdMax = 20000; s.HerdMin = Math.Min(s.HerdMin, 20000); }
 			if (t.RunSpeed < t.WalkSpeed || t.Accel <= 0 || t.LateralAccel <= 0) Warn(n, s.Name + ": runSpeed < walkSpeed or accel/lateralAccel <= 0");
 
 			foreach (CfgNode c in n.Nodes)

@@ -151,7 +151,7 @@ namespace KerbinFauna
 						}
 				LastDebug = dbg.ToString();
 			}
-			if (feet.Count < 2) return null;
+			if (feet.Count < (named != null ? 1 : 2)) return null;
 			var rig = new LegRig { Feet = new string[feet.Count] };
 			for (int j = 0; j < feet.Count; j++) rig.Feet[j] = bones[feet[j]].name;
 			return rig;

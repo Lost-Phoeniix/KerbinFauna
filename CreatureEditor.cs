@@ -5,6 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using KerbinFauna.Logic;
+using KSP.UI.Screens;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -71,8 +72,21 @@ namespace KerbinFauna
 			readonly HashSet<string> packed = new HashSet<string>();
 			List<CfgNode> others; List<ConfigNode> mine;   // read again after a save
 
-			void Awake() => Instance = this;
-			void OnDestroy() { if (open) Close(); if (Instance == this) Instance = null; }
+			void Awake() { Instance = this; GameEvents.onGUIApplicationLauncherReady.Add(AddButton); if (ApplicationLauncher.Ready) AddButton(); }
+			void OnDestroy()
+			{
+				if (open) Close(); if (Instance == this) Instance = null;
+				GameEvents.onGUIApplicationLauncherReady.Remove(AddButton); if (button != null && ApplicationLauncher.Instance != null) ApplicationLauncher.Instance.RemoveModApplication(button);
+				if (icon != null) Destroy(icon);
+			}
+
+			// in KSP's own bar at the edge of the main menu
+			ApplicationLauncherButton button; Texture2D icon;
+			void AddButton()
+			{
+				if (button != null) return; if (icon == null) icon = Finder.Paw();
+				button = ApplicationLauncher.Instance.AddModApplication(() => { if (InputLockManager.IsLocked(ControlTypes.MAIN_MENU)) button.SetFalse(false); else if (!open) next = Open; }, () => { }, null, null, null, null, ApplicationLauncher.AppScenes.MAINMENU, icon);
+			}
 
 			// ---- open and close ----
 
@@ -110,7 +124,7 @@ namespace KerbinFauna
 
 			internal void Close()
 			{
-				open = false;
+				Footing(false); open = false; if (button != null) button.SetFalse(false);
 				InputLockManager.RemoveControlLock(Lock);
 				StopAllCoroutines(); untest?.Invoke(); untest = null; testing = hidden = false;
 				Drop(); FreeLods();
@@ -411,13 +425,14 @@ namespace KerbinFauna
 			// what stands on the stage goes, with the meshes baked for it
 			void Drop()
 			{
-				Still(); Disband(one); Disband(many); one = many = null; world.Members.Clear(); feet.Clear(); vis?.swarm?.Dispose();
+				Still(); Disband(one); Disband(many); one = many = null; world.Members.Clear(); feet.Clear(); vis?.swarm?.Dispose(); Unpaint();
+				if (vis != null) while (vis.pool.Count > 0) { NearModel m = vis.pool.Pop(); if (m.go != null) Destroy(m.go); }
 				if (vis != null && model != null) foreach (Level l in vis.levels) { Free(l.parts, l == vis.levels[0]); foreach (Flip f in l.flips.Values) foreach (List<DrawPart> frame in f.frames) Free(frame, false); }
 				if (def != null && visuals != null) visuals.Remove(def);
 				vis = null; def = null;
 			}
 
-			static void Disband(LiveHerd h) { if (h != null) foreach (NearModel m in h.near) if (m.go != null) Destroy(m.go); }
+			static void Disband(LiveHerd h) { if (h != null) foreach (NearModel m in h.near) if (m?.go != null) Destroy(m.go); }
 
 			void FreeLods()
 			{
@@ -428,13 +443,16 @@ namespace KerbinFauna
 			LiveHerd Band(int n)
 			{
 				var h = new LiveHerd { sp = def, member = new Ecosystem.Member { Herd = new Herd(def.Stats, n, 1, 0), Species = def }, near = new NearModel[n], phase = new float[n] };
-				for (int i = 0; i < n; i++)
-				{
-					NearModel m = h.near[i] = MakeNear(vis);
-					m.go.transform.SetParent(stage.transform, false); m.go.SetActive(true);
-					foreach (Transform t in m.go.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = Layer;
-				}
+				for (int i = 0; i < Math.Min(n, nearMax); i++) h.near[i] = Staged();
 				return h;
+			}
+
+			NearModel Staged()
+			{
+				NearModel m = vis.pool.Count > 0 ? vis.pool.Pop() : MakeNear(vis);
+				m.go.transform.SetParent(stage.transform, false); m.go.SetActive(true); m.clip = null;
+				foreach (Transform t in m.go.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = Layer;
+				return m;
 			}
 
 			internal void Gather()
@@ -445,7 +463,7 @@ namespace KerbinFauna
 				if (vis.swarm != null && t.Medium == Medium.Air && FlockReady()) birds = MakeFlock(def, vis, n, 7, (float x, float y, out float z) => { z = 0f; return true; }, null, true);
 				else if (vis.swarm != null && t.Medium == Medium.Water && SchoolReady()) fishes = MakeSchool(def, vis, n, 7, (float)t.SwimDepth, (float)t.DepthRange);
 				if (Swarming) { slope = 0f; mid = birds != null ? new Vector3(0f, 0f, birds.FlyHeight) : new Vector3(0f, 0f, -fishes.Depth); wide = birds != null ? 3f * (float)def.Length * Mathf.Pow(n, 1f / 3f) : fishes.Radius; return; }
-				many = Band(Mathf.Clamp(def.HerdMax, 1, nearMax)); world.Members.Add(many.member);
+				many = Band(def.HerdMax); world.Members.Add(many.member);
 			}
 
 			void Still() { birds?.Dispose(); fishes?.Dispose(); birds = null; fishes = null; scared = 0f; }
@@ -521,7 +539,7 @@ namespace KerbinFauna
 				GameObject probe = Instantiate(vis.prefab);
 				Animation pa = probe.GetComponentInChildren<Animation>();
 				vis.rootMotion.TryGetValue(clip, out var rm);
-				if (pa != null && pa[clip] != null) feet[clip] = GaitProbe.Contacts(probe, pa, clip, vis.fix, (float)(clip == vis.run ? vis.runClipSpeed : vis.walkClipSpeed), rm.Key, rm.Value);
+				if (pa != null && pa[clip] != null) feet[clip] = GaitProbe.Contacts(probe, pa, clip, vis.fix, (float)(clip == vis.run ? vis.runClipSpeed : vis.walkClipSpeed), rm.Key, rm.Value, 32, Picked() ? vis.feet : null);
 				DestroyImmediate(probe);
 			}
 
@@ -536,7 +554,8 @@ namespace KerbinFauna
 				if (!open) return;
 				if (node != null && GUIUtility.hotControl == 0 && !typing) Rebuild();
 				if (testing && one == null) return;
-				Look();
+				if (footing && (one == null || tab != 0 || herding || role != "idle" || solo != null)) Footing(false);
+				Look(); if (footing) PickFeet();
 				RenderSettings.ambientLight = Color.white * Mathf.Lerp(0.08f, 0.36f, Mathf.InverseLerp(-5f, 30f, light));
 				sun.intensity = Mathf.Lerp(0f, 0.95f, Mathf.InverseLerp(-5f, 12f, light)); sun.transform.rotation = Quaternion.Euler(Mathf.Max(light, 3f), 200f, 0f);
 				bool sea = node != null && node.GetValue("medium") == "water";   // a swimmer is shown in the sea
@@ -618,7 +637,7 @@ namespace KerbinFauna
 				Ground(0f, way);
 				share = 0.5f / Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad) * Mathf.Max((float)def.Length, height) / Mathf.Max(0.001f, (cam.transform.position - Vector3.up * height * 0.5f).magnitude);
 				if (side) { if (m.level != 0) { Lods.Apply(m.go, vis.levels[0].meshes); m.level = 0; } Row(speed, dt); }
-				else if (vis.levels.Count > 1) Detail(vis, m, share);
+				else if (vis.levels.Count > 1 && !footing) Detail(vis, m, share);
 				shown = m.level;
 			}
 
@@ -641,24 +660,38 @@ namespace KerbinFauna
 
 			bool Scattered => def.Stats.Spread * 1.5 > 30 * def.Length;   // small animals far apart: in a view of them all they are specks, so it follows one
 
+			int[] order = new int[0]; float[] far = new float[0];   // a big herd by distance from the eye
 			// the real herd logic on flat ground
 			void Roam(float dt)
 			{
-				if (testing) foreach (NearModel m in many.near) m.go.SetActive(!hidden);
+				if (testing) foreach (NearModel m in many.near) m?.go.SetActive(!hidden);
 				if (hidden) return;
 				herdTime += dt; if (dt > 0f) world.Step(Math.Min(dt, 0.1), herdTime);
 				Animal[] a = many.member.Herd.A; Vector3 mid = Vector3.zero;
 				Vector3 At(Animal b) => new Vector3((float)b.X, (float)b.Z, (float)b.Y);
 				if (Scattered) mid = At(a[0]); else foreach (Animal b in a) mid += At(b) / a.Length;
+				Vector3 Here(int i) { Vector3 p = At(a[i]) - mid; p.y += p.z * Rise; return p; }
+				if (a.Length > nearMax)
+				{
+					// as in flight: the nearest get a full animated model, the rest are drawn as far animals
+					if (order.Length != a.Length) { order = new int[a.Length]; far = new float[a.Length]; }
+					for (int i = 0; i < a.Length; i++) { order[i] = i; far[i] = (Here(i) - cam.transform.position).sqrMagnitude; }
+					Array.Sort(far, order);
+					for (int k = nearMax; k < a.Length; k++) if (many.near[order[k]] != null) Release(many, order[k]);
+					for (int k = 0; k < nearMax; k++) if (many.near[order[k]] == null) many.near[order[k]] = Staged();
+				}
+				ClearFar(vis); float tall = 0.5f / Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad) * (float)Math.Max(def.Length, def.Height);
 				for (int i = 0; i < a.Length; i++)
 				{
-					Vector3 up = Lie(a[i]) * Vector3.up, p = At(a[i]) - mid; p.y += p.z * Rise;
+					Vector3 up = Lie(a[i]) * Vector3.up, p = Here(i);
 					Quaternion q = Quaternion.LookRotation(Vector3.ProjectOnPlane(new Vector3((float)Math.Cos(a[i].Heading), 0f, (float)Math.Sin(a[i].Heading)), up), up) * Quaternion.Euler(0f, 0f, -(float)Bank(def, a[i]));
-					NearModel m = many.near[i];
+					NearModel m = many.near[i]; float big = tall / Mathf.Max(0.001f, (cam.transform.position - p).magnitude);
+					if (m == null) { if (big * Screen.height > 1.5f) FarOne(many, i, vis, Lods.Pick(big, vis.levels.Count - 1), Matrix4x4.TRS(p, q, Vector3.one) * vis.fix, dt); continue; }
 					Pose(many, i, p, q, vis);
-					if (vis.levels.Count > 1) Detail(vis, m, 0.5f / Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad) * (float)Math.Max(def.Length, def.Height) / Mathf.Max(0.001f, (cam.transform.position - p).magnitude));
+					if (vis.levels.Count > 1) Detail(vis, m, big);
 					if (paused && m.anim != null && m.clip != null && m.anim[m.clip] != null) m.anim[m.clip].speed = 0f;
 				}
+				DrawFar(vis, ShadowCastingMode.On, Layer);
 				Ground(mid.x, mid.z); ground.transform.localPosition = Vector3.down * mid.y;
 			}
 
@@ -675,7 +708,7 @@ namespace KerbinFauna
 			{
 				if (!open || one == null) return;
 				if (solo == null) StayPut(one.near[0], vis);
-				if (many != null) foreach (NearModel m in many.near) StayPut(m, vis);
+				if (many != null) foreach (NearModel m in many.near) if (m != null) StayPut(m, vis);
 				Marks();
 			}
 
@@ -713,7 +746,7 @@ namespace KerbinFauna
 				float size = 1f; Vector3 at = Vector3.up * 0.5f;
 				if (def != null)
 				{
-					size = herding ? Mathf.Clamp((float)def.Stats.Spread * 1.5f, 6f * (float)def.Length, 30f * (float)def.Length) : (float)Math.Max(def.Length, Math.Max(def.Height, def.Width)); at = Vector3.up * (float)def.Height * 0.5f;
+					size = herding ? Mathf.Max(Mathf.Clamp((float)def.Stats.Spread * 1.5f, 6f * (float)def.Length, 30f * (float)def.Length), many == null ? 0f : 0.9f * (float)def.Length * Mathf.Sqrt(many.near.Length)) : (float)Math.Max(def.Length, Math.Max(def.Height, def.Width)); at = Vector3.up * (float)def.Height * 0.5f;
 					if (Swarming) { size = Mathf.Max(wide * 1.3f, 5f * (float)def.Length); at = Vector3.up * Mathf.Max(0f, mid.z + Lifted); }
 					if (side) { at += Beside(vis.levels.Count - 1) * 0.5f; size *= 0.75f * vis.levels.Count; }
 				}
@@ -828,7 +861,6 @@ namespace KerbinFauna
 				float w = Screen.width / ui, h = Screen.height / ui;
 				if (!open)
 				{
-					if (!InputLockManager.IsLocked(ControlTypes.MAIN_MENU) && GUI.Button(new Rect(w - 190f, h * 0.45f, 180f, 44f), "Creature editor")) next = Open;
 					return;
 				}
 				if (testing) { GUI.Box(new Rect(Panel + 20f, 20f, 380f, 34f), ""); GUI.Label(new Rect(Panel + 32f, 25f, 360f, 26f), "Testing the speed, about nine seconds..."); return; }
@@ -924,12 +956,137 @@ namespace KerbinFauna
 				Turns("Turn", By("< 90", 0f, -90f, 0f), By("< 5", 0f, -5f, 0f), By("5 >", 0f, 5f, 0f), By("90 >", 0f, 90f, 0f));
 				Turns("Tip over", By("Forward", 90f, 0f, 0f), By("Back", -90f, 0f, 0f), By("Left", 0f, 0f, 90f), By("Right", 0f, 0f, -90f));
 				if (Slide("Feet up or down", ref lift, -0.25f * length, 0.25f * length, " m")) Size(length);
+				FeetPart();
 				GUILayout.Space(6); GUILayout.Label("Tint");
 				double[] t3 = Catalogue.Vec(m.GetValue("tint")); if (t3 == null || t3.Length != 3) t3 = new[] { 1.0, 1.0, 1.0 };
 				for (int i = 0; i < 3; i++) { float v = (float)t3[i]; if (Slide(new[] { "Red", "Green", "Blue" }[i], ref v, 0f, 1.5f)) { t3[i] = v; m.SetValue("tint", string.Join(", ", t3.Select(x => N((float)x)).ToArray()), true); } }
 				if (model == null || model.Parts.Count < 2) return;
 				GUILayout.Space(6); GUILayout.Label("Parts shown (switch off a backdrop or a stand)", GUILayout.ExpandWidth(true));
 				foreach (string p in model.Parts) Tick(m, "hide", p, p, false);
+			}
+
+			// ---- the feet: every clip on the ground is set down on them (FaunaWorld.Stand). Found by themselves, or clicked on the model ----
+
+			internal bool footing; string under = ""; Vector3 pressed; GameObject painted;
+			sealed class Skin { public SkinnedMeshRenderer sr; public Mesh own, copy; public Material[] mats; public int[] tris; public BoneWeight[] weights; }
+			readonly List<Skin> paint = new List<Skin>();
+			bool Picked() => !string.IsNullOrEmpty(node.GetNode("MODEL").GetValue("feet"));
+			internal string[] FeetNow => vis?.feet ?? new string[0];
+
+			internal void Footing(bool on)
+			{
+				if (!on) { Unpaint(); footing = false; return; }
+				Show("idle"); footing = true; under = "";
+			}
+
+			void FeetPart()
+			{
+				if (vis == null || node.GetValue("medium") == "water") return;
+				if (vis.prefab.GetComponentInChildren<SkinnedMeshRenderer>() == null) { GUILayout.Label("This model has no bones, so it has no feet to choose. Its lowest point is the ground.", small); return; }
+				GUILayout.BeginHorizontal(); GUILayout.Label("Feet: " + FeetNow.Length + (Picked() ? " chosen" : " found"), GUILayout.Width(135));
+				if (GUILayout.Button(footing ? "Done" : "Choose the feet...")) next = () => Footing(!footing);
+				GUILayout.EndHorizontal();
+				if (!footing) return;
+				GUILayout.Label("Green parts are its feet: in every animation they are set down on the ground. Click a part of the animal to make it a foot, click a green one to take it away.", small);
+				foreach (string f in FeetNow)
+				{
+					GUILayout.BeginHorizontal(); GUILayout.Label(f, small, GUILayout.Width(180)); string up = Above(f);
+					GUI.enabled = up != null; if (GUILayout.Button(new GUIContent("Up the leg", "Takes the next bone up, so more of the leg counts as foot."))) next = () => SetFeet(FeetNow.Select(x => x == f ? up : x));
+					GUI.enabled = true; if (GUILayout.Button("Remove")) next = () => SetFeet(FeetNow.Where(x => x != f));
+					GUILayout.EndHorizontal();
+				}
+				GUILayout.Label(under.Length > 0 ? "Under the mouse: " + under : " ", small);
+				if (Picked() && GUILayout.Button("Find them by itself again")) next = () => node.GetNode("MODEL").RemoveValue("feet");
+			}
+
+			string Above(string bone)
+			{
+				foreach (SkinnedMeshRenderer sr in vis.prefab.GetComponentsInChildren<SkinnedMeshRenderer>())
+					foreach (Transform b in sr.bones) if (b != null && b.name == bone && Array.IndexOf(sr.bones, b.parent) >= 0) return b.parent.name;
+				return null;
+			}
+
+			void SetFeet(IEnumerable<string> names)
+			{
+				string[] n = names.Distinct().ToArray();
+				if (n.Length == 0) { status = "One foot has to stay. Choose the right one first, then remove this one."; return; }
+				status = ""; node.GetNode("MODEL").SetValue("feet", string.Join(", ", n), true);
+			}
+
+			// what is under the mouse lights up yellow, a click (not a drag, that turns the view) adds or removes it
+			void PickFeet()
+			{
+				Skin s = null; int v = -1; string now = "";
+				if (painted != one.near[0].go) { Unpaint(); Copies(); under = null; }
+				if (OnPicture() && GUIUtility.hotControl == 0 && Hit(Input.mousePosition, out s, out v)) now = s.sr.bones[s.weights[v].boneIndex0].name;
+				if (now != under) { under = now; Paint(); }
+				if (Input.GetMouseButtonDown(0)) pressed = Input.mousePosition;
+				if (Input.GetMouseButtonUp(0) && s != null && (Input.mousePosition - pressed).magnitude < 6f) Choose(s, v);
+			}
+
+			void Choose(Skin s, int v)
+			{
+				string bone = s.sr.bones[s.weights[v].boneIndex0].name, lit = FeetNow.FirstOrDefault(f => GaitProbe.Skin(s.sr, new[] { f })?[v] == true);
+				SetFeet(lit != null ? FeetNow.Where(f => f != lit) : FeetNow.Concat(new[] { bone }));
+			}
+			internal bool InBar => button != null; internal int Herding => many?.near.Length ?? 0;
+			internal Vector3 FootAt(string bone) => Middle(bone);
+			Vector3 Middle(string bone)   // of the foot's skin on the screen
+			{
+				Vector3 sum = Vector3.zero; int n = 0; var mesh = new Mesh();
+				foreach (Skin s in paint) { bool[] on = GaitProbe.Skin(s.sr, new[] { bone }); if (on == null) continue; s.sr.BakeMesh(mesh); Vector3[] p = mesh.vertices; Matrix4x4 m = Matrix4x4.TRS(s.sr.transform.position, s.sr.transform.rotation, Vector3.one); for (int i = 0; i < p.Length; i++) if (on[i]) { sum += m.MultiplyPoint3x4(p[i]); n++; } }
+				Destroy(mesh); return cam.WorldToScreenPoint(sum / Mathf.Max(n, 1));
+			}
+			internal bool ClickFoot(Vector3 mouse) { if (!Hit(mouse, out Skin s, out int v)) return false; Choose(s, v); return true; }
+
+			// copies of the meshes with two more layers of faces: the feet, and what is under the mouse
+			void Copies()
+			{
+				NearModel m = one.near[0]; painted = m.go;
+				if (m.level != 0) { Lods.Apply(m.go, vis.levels[0].meshes); m.level = 0; }
+				foreach (SkinnedMeshRenderer sr in m.go.GetComponentsInChildren<SkinnedMeshRenderer>())
+				{
+					Mesh own = sr.sharedMesh; if (own == null || !own.isReadable || own.boneWeights.Length == 0) continue;
+					var s = new Skin { sr = sr, own = own, copy = Instantiate(own), mats = sr.sharedMaterials, tris = own.triangles, weights = own.boneWeights };
+					int n = own.subMeshCount; s.copy.subMeshCount = n + 2; sr.sharedMesh = s.copy;
+					sr.sharedMaterials = Enumerable.Range(0, n).Select(k => s.mats[Math.Min(k, s.mats.Length - 1)]).Concat(new[] { green, yellow }).ToArray(); paint.Add(s);
+				}
+			}
+
+			void Paint()
+			{
+				foreach (Skin s in paint)
+					for (int k = 0; k < 2; k++)
+					{
+						bool[] on = GaitProbe.Skin(s.sr, k == 0 ? FeetNow : new[] { under }); var t = new List<int>();
+						if (on != null) for (int i = 0; i < s.tris.Length; i += 3) if ((on[s.tris[i]] ? 1 : 0) + (on[s.tris[i + 1]] ? 1 : 0) + (on[s.tris[i + 2]] ? 1 : 0) >= 2) { t.Add(s.tris[i]); t.Add(s.tris[i + 1]); t.Add(s.tris[i + 2]); }
+						s.copy.SetTriangles(t, s.own.subMeshCount + k, false);
+					}
+			}
+
+			void Unpaint()
+			{
+				foreach (Skin s in paint) { if (s.sr != null) { s.sr.sharedMesh = s.own; s.sr.sharedMaterials = s.mats; } Destroy(s.copy); }
+				paint.Clear(); painted = null;
+			}
+
+			// the nearest face of the animal, in the pose it is in, under this point of the screen; vertex: that corner of it nearest to the point
+			bool Hit(Vector3 mouse, out Skin skin, out int vertex)
+			{
+				skin = null; vertex = -1; float best = float.MaxValue; Ray ray = cam.ScreenPointToRay(mouse); var mesh = new Mesh();
+				foreach (Skin s in paint)
+				{
+					s.sr.BakeMesh(mesh); Vector3[] p = mesh.vertices;
+					Matrix4x4 m = Matrix4x4.TRS(s.sr.transform.position, s.sr.transform.rotation, Vector3.one).inverse; Vector3 o = m.MultiplyPoint3x4(ray.origin), d = m.MultiplyVector(ray.direction);
+					for (int i = 0; i < s.tris.Length; i += 3)
+					{
+						Vector3 a = p[s.tris[i]], e = p[s.tris[i + 1]] - a, f = p[s.tris[i + 2]] - a, h = Vector3.Cross(d, f); float det = Vector3.Dot(e, h); if (Mathf.Abs(det) < 1e-12f) continue;
+						Vector3 q = o - a, r = Vector3.Cross(q, e); float u = Vector3.Dot(q, h) / det, w = Vector3.Dot(d, r) / det, at = Vector3.Dot(f, r) / det;
+						if (u < 0f || w < 0f || u + w > 1f || at <= 0f || at >= best) continue;
+						best = at; skin = s; vertex = s.tris[1f - u - w >= Mathf.Max(u, w) ? i : u >= w ? i + 1 : i + 2];
+					}
+				}
+				Destroy(mesh); return skin != null;
 			}
 
 			static readonly Dictionary<string, string> means = new Dictionary<string, string>
@@ -1187,6 +1344,7 @@ namespace KerbinFauna
 				Choice("Awake", node, "activity", "day", "day", "night", "always");
 				bool swarm = vis != null && vis.swarm != null;
 				if (!swarm) Range("Smallest herd", "Biggest herd", node, "herdMin", "herdMax", 4f, 10f, 1f, 60f, "", true);
+				if (!swarm && F(node, "herdMax", 10f) > maxAnimals) GUILayout.Label("The game keeps about " + maxAnimals.ToString("#,0") + " animals round you. A herd this big comes whole, but little else lives beside it. Test its speed under Detail; 20,000 are the most.", warn);
 				Slide("Weight", node, "mass", 100f, 0.02f, 50000f, " kg", true);
 				Slide("Runs away at", node, "fleeRadius", 120f, 2f, 500f, " m", true);
 				float eyes = F(node, "vigilance", 0.3f), near = F(node, "cohesion", 0.5f);
@@ -1345,7 +1503,7 @@ namespace KerbinFauna
 			{
 				string s = "Clip \"" + solo + "\"  " + soloAt.ToString("0.0") + " s";
 				if (Swarming) s = "A swarm of " + SwarmSize(def).ToString("#,0") + (birds != null && birds.Now != BirdFlock.Mode.Flying ? ", " + birds.Grounded.ToString("#,0") + " on the ground" : "");
-				else if (herding) s = "A herd of " + (many?.near.Length ?? 0) + (slope == 0f ? " on flat ground" : " on a slope of " + slope.ToString("0") + "°");
+				else if (herding) s = "A herd of " + (many?.near.Length ?? 0).ToString("#,0") + (slope == 0f ? " on flat ground" : " on a slope of " + slope.ToString("0") + "°");
 				else if (solo == null)
 				{
 					double v = Speed(role);

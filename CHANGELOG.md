@@ -2,7 +2,7 @@
 
 ## 1.1.0
 
-- Creature editor: a button at the side of the main menu. Open a `.glb` model (Sketchfab, Blender), pick its animations, size and
+- Creature editor: a paw button in KSP's own bar in the main menu. Open a `.glb` model (Sketchfab, Blender), pick its animations, size and
   behaviour, watch it walk on moving ground at its real speed, and save it. It lives in the next flight, no restart needed.
 - The editor makes swarms: a bird as a flock of up to 65,000, a fish as a school of up to 20,000, drawn by the graphics card.
 - A triangle slider with a speed test: say what the animals may cost, and the editor says how many triangles fit.
@@ -24,6 +24,11 @@
 - arma, c05, c07, dag and h03 are back, with working walks.
 - cragbuck is gone for good.
 - One broken model no longer keeps all other animals from loading.
+- Animals stand on their feet in every animation; some floated up to 14 cm (Bloatback, lurcher, ditch_dog), and clips that lean
+  are tilted until front and hind feet are down (the Bloatback's and gloamer's hind feet hung up to 20 cm). In the editor you can choose
+  the feet by clicking them on the model.
+- The Bloatback walks at its real pace: its speed was measured on its tail, so its feet slid.
+- Herds may be as big as 20,000. The nearest 30 animals move in full detail.
 - Fixed: no animals lived on land above about 2.8 km, and fewer than meant on highlands and mountains.
 - Fixed: bird flocks met in the air over land above about 1.4 km never moved and were never drawn.
 - Fixed: the Bestiary never counted a bird flock as met where the land is above 500 m.

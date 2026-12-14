@@ -130,7 +130,7 @@ namespace KerbinFauna
 				InputLockManager.RemoveControlLock("kfFinder"); Destroy(icon); if (Instance == this) Instance = null;
 			}
 
-			static Texture2D Paw()
+			internal static Texture2D Paw()
 			{
 				var t = new Texture2D(38, 38, TextureFormat.RGBA32, false); var c = new[] { new Vector3(19, 13, 9), new Vector3(7, 20, 4), new Vector3(14, 29, 4.5f), new Vector3(24, 29, 4.5f), new Vector3(31, 20, 4) };
 				for (int y = 0; y < 38; y++) for (int x = 0; x < 38; x++) t.SetPixel(x, y, new Color(0.85f, 0.9f, 0.7f, c.Max(o => Mathf.Clamp01(o.z - new Vector2(x - o.x, (y - o.y) * (o.z > 8 ? 1.3f : 1f)).magnitude + 0.5f))));

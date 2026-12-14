@@ -79,15 +79,17 @@ namespace KerbinFauna.Logic
 		int alive;
 		// neighbour grid, rebuilt every step: spacing and herding only look at the 3x3 cells round an animal, so their cost grows with
 		// the herd's size, not its square (a school of thousands stays affordable). Cells are four body lengths, at least the spacing.
-		readonly Dictionary<long, int> cellHead = new Dictionary<long, int>();
-		readonly int[] cellNext;
+		// Found by hash in plain arrays, not a Dictionary: nine look-ups an animal were a good part of the cost of a herd of ten thousand.
+		readonly int[] cellHead, cellNext; readonly long[] cellOf;
 		readonly double cell;
 		readonly double spread;   // the area it grazes over: the species' spread, or more for a big herd (about 20 m² a strider)
 
 		public Herd(SpeciesStats s, int count, int seed, double time)
 		{
 			S = s; rng = new Random(seed); A = new Animal[count];
-			cellNext = new int[count];
+			cellNext = new int[count]; cellOf = new long[count];
+			int slots = 16; while (slots < 2 * count) slots *= 2;
+			cellHead = new int[slots];
 			cell = Math.Max(s.BodyLength * 4, 0.5);
 			spread = Math.Max(s.Spread, s.BodyLength * 1.4 * Math.Sqrt(count));
 			p1 = rng.NextDouble() * 6.28; p2 = rng.NextDouble() * 6.28; p3 = rng.NextDouble() * 6.28; p4 = rng.NextDouble() * 6.28;
@@ -236,13 +238,13 @@ namespace KerbinFauna.Logic
 						if (A[i].Alive && (A[i].State == AnimalState.Graze || (A[i].State == AnimalState.Walk && !A[i].Settle))) { A[i].State = AnimalState.Stalk; A[i].Timer = 900; }
 			}
 			if (S.Medium == Medium.Air) FlockPlan(dt);
-			cellHead.Clear();
+			for (int i = 0; i < cellHead.Length; i++) cellHead[i] = -1;
 			for (int i = 0; i < A.Length; i++)
 			{
 				if (!A[i].Alive) continue;
 				long k = CellKey(A[i].X, A[i].Y);
-				cellNext[i] = cellHead.TryGetValue(k, out int h) ? h : -1;
-				cellHead[k] = i;
+				int slot = Slot(k);
+				cellOf[i] = k; cellNext[i] = cellHead[slot]; cellHead[slot] = i;
 			}
 			for (int i = 0; i < A.Length; i++) if (A[i].Alive) Think(i, dt, check);
 		}
@@ -641,10 +643,10 @@ namespace KerbinFauna.Logic
 			for (long gx = cx - 1; gx <= cx + 1; gx++)
 				for (long gy = cy - 1; gy <= cy + 1; gy++)
 				{
-					if (!cellHead.TryGetValue(Key(gx, gy), out int j)) continue;
-					for (; j >= 0; j = cellNext[j])
+					long k = Key(gx, gy);
+					for (int j = cellHead[Slot(k)]; j >= 0; j = cellNext[j])
 					{
-						if (j == i || !A[j].Alive) continue;
+						if (cellOf[j] != k || j == i || !A[j].Alive) continue;
 						double ox = A[i].X - A[j].X, oy = A[i].Y - A[j].Y, oz = A[i].Z - A[j].Z, d = Math.Sqrt(ox * ox + oy * oy + oz * oz);
 						if (d < min && d > 1e-6) { px += ox / d * (min - d) / min; py += oy / d * (min - d) / min; }
 					}
@@ -664,10 +666,10 @@ namespace KerbinFauna.Logic
 			for (long gx = cx - 1; gx <= cx + 1; gx++)
 				for (long gy = cy - 1; gy <= cy + 1; gy++)
 				{
-					if (!cellHead.TryGetValue(Key(gx, gy), out int j)) continue;
-					for (; j >= 0; j = cellNext[j])
+					long k = Key(gx, gy);
+					for (int j = cellHead[Slot(k)]; j >= 0; j = cellNext[j])
 					{
-						if (j == i || !A[j].Alive || Dist(A[i].X - A[j].X, A[i].Y - A[j].Y) > cell) continue;
+						if (cellOf[j] != k || j == i || !A[j].Alive || Dist(A[i].X - A[j].X, A[i].Y - A[j].Y) > cell) continue;
 						lx += A[j].X; ly += A[j].Y; n++;
 						if (A[j].State == AnimalState.Flee) { hx += Math.Cos(A[j].Heading); hy += Math.Sin(A[j].Heading); }
 					}
@@ -676,6 +678,7 @@ namespace KerbinFauna.Logic
 		}
 
 		long CellKey(double x, double y) => Key((long)Math.Floor(x / cell), (long)Math.Floor(y / cell));
+		int Slot(long key) => (int)(((ulong)key * 0x9E3779B97F4A7C15UL) >> 40) & (cellHead.Length - 1);
 		static long Key(long gx, long gy) => (gx << 32) ^ (gy & 0xffffffffL);
 
 		/// <summary>Physical step. The turn rate eases towards the rate that reaches the wanted heading without overshoot,
