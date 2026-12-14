@@ -19,6 +19,14 @@ namespace KerbinFauna.Logic
 			return (int)Math.Round(Math.Max(Math.Min(50, most), Math.Min(most, t)));
 		}
 
+		/// <summary>Whether two speed tests can't both hold: the finer model was much cheaper, or the same one cost much more or less.
+		/// The computer changed its speed in between (a hot laptop, battery).</summary>
+		public static bool Disagree(int triangles, double ms, int other, double otherMs)
+		{
+			if (Math.Abs(ms - otherMs) < 0.2 || Math.Max(ms, otherMs) < 1.3 * Math.Min(ms, otherMs)) return false;   // the tests' own noise
+			return Math.Abs(triangles - other) <= 0.1 * other || triangles > other == ms < otherMs;
+		}
+
 		public static readonly string[] Roles = { "idle", "walk", "run", "graze", "eat", "rest", "alert", "stalk", "die", "fly", "glide", "takeoff", "land", "swim" };
 
 		// words artists use, best first

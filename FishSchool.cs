@@ -155,7 +155,7 @@ namespace KerbinFauna
 			{
 				sinceSummary = 0; summaryPending = true; requestedAt = Time.realtimeSinceStartup;
 				AsyncGPUReadback.Request(vel, r => { if (!r.hasError) velCache = r.GetData<Vector4>().ToArray(); });
-				AsyncGPUReadback.Request(pos, r => { summaryPending = false; if (r.hasError) ReadbackErrors++; else { Readbacks++; Summarise(r.GetData<Vector4>().ToArray(), velCache); } });
+				AsyncGPUReadback.Request(pos, r => { summaryPending = false; if (!pos.IsValid()) return; if (r.hasError) ReadbackErrors++; else { Readbacks++; Summarise(r.GetData<Vector4>().ToArray(), velCache); } });
 			}
 			cs.SetBuffer(kCount, "_Pos", pos);
 			cs.SetBuffer(kScatter, "_Pos", pos); cs.SetBuffer(kScatter, "_Vel", vel);

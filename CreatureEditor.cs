@@ -471,7 +471,7 @@ namespace KerbinFauna
 			internal IEnumerator Bench()
 			{
 				string on = modelKey + node.GetNode("MODEL").GetValue("lods") + def.Length + "|" + SwarmSize(def) + "|" + def.HerdMax;
-				if (on != triedOn) { triedOn = on; triedWith.Clear(); triedMs.Clear(); }
+				if (on != triedOn) { triedOn = on; triedWith.Clear(); triedMs.Clear(); } speedChanged = false;
 				testing = true; int sync = QualitySettings.vSyncCount, most = Application.targetFrameRate;
 				untest = () => { QualitySettings.vSyncCount = sync; Application.targetFrameRate = most; };
 				QualitySettings.vSyncCount = 0; Application.targetFrameRate = -1;
@@ -491,11 +491,14 @@ namespace KerbinFauna
 					if (hidden) without = Middle(times); else if (pass > 5) adds.Add(Middle(times) - without);   // each against the moment before it
 				}
 				Destroy(dot); hidden = false; untest(); untest = null; testing = false;
-				double ms = measured = Math.Max(0.0, Middle(adds)); int same = triedWith.IndexOf(model.Shown);
+				double ms = measured = Math.Max(0.0, Middle(adds));
+				if (triedWith.Where((t, k) => Creator.Disagree(model.Shown, ms, t, triedMs[k])).Any()) { speedChanged = true; triedWith.Clear(); triedMs.Clear(); }
+				int same = triedWith.IndexOf(model.Shown);
 				if (same >= 0) { ms = (ms + triedMs[same]) / 2; triedWith.RemoveAt(same); triedMs.RemoveAt(same); }   // tested again: one result, not two that disagree
 				triedWith.Add(model.Shown); triedMs.Add(ms);
 			}
 			internal double measured;   // ms, the last test alone
+			internal bool speedChanged;   // the last test showed the computer runs at another speed than before
 			internal List<string> TestClips() => model.Clips;
 			internal string TestSwarm() => vis?.swarm == null ? "none: " + vis?.noSwarm : string.Join(" / ", vis.swarm.Triangles.Select(x => x.ToString()).ToArray()) + " triangles, " + vis.swarm.Pixels.Select(x => x.ToString("0")).Aggregate((x, y) => x + " / " + y) + " pixels, span " + vis.swarm.Span.ToString("0.00") + " m, " + vis.swarm.Beats + " beats a clip, lands " + vis.swarm.Lands + ", walks " + vis.swarm.Walk.ToString("0.00") + " m/s";
 			internal string Tried => string.Join("; ", triedWith.Select((t, k) => t.ToString("#,0") + " triangles: " + triedMs[k].ToString("0.00") + " ms").ToArray());
@@ -543,7 +546,7 @@ namespace KerbinFauna
 				if (one != null) { float big = 0.25f * (float)Math.Max(def.Length, def.Width); arrow.transform.localPosition = Tilt * new Vector3(0f, 0.01f * big, (float)def.Length * 0.5f + 0.6f * big); arrow.transform.localRotation = Tilt; arrow.transform.localScale = Vector3.one * big; }
 				kerbal.SetActive(one != null && !herding);
 				if (one == null) return;
-				bool tall = def.Height > 3; kerbal.transform.localPosition = new Vector3(((float)def.Width * 0.5f + 0.6f) * (tall ? 1f : -1f), 0f, (float)def.Length * 0.5f);   // hides neither its head nor the arrow
+				bool tall = def.Height > 3; kerbal.transform.localPosition = new Vector3(((float)def.Width * 0.5f + 0.6f) * (tall ? 1f : -1f), 0f, (float)def.Length * 0.5f + (tall ? 0f : 1f));   // hides neither its head nor the arrow
 				one.near[0].go.SetActive(!herding);
 				float dt = paused ? 0f : Time.deltaTime;
 				if (Swarming) { if (hidden) Ground(mid.x, mid.y); else Swarm(dt); } else if (herding && many != null) Roam(dt); else Act(dt);
@@ -925,7 +928,7 @@ namespace KerbinFauna
 				double[] t3 = Catalogue.Vec(m.GetValue("tint")); if (t3 == null || t3.Length != 3) t3 = new[] { 1.0, 1.0, 1.0 };
 				for (int i = 0; i < 3; i++) { float v = (float)t3[i]; if (Slide(new[] { "Red", "Green", "Blue" }[i], ref v, 0f, 1.5f)) { t3[i] = v; m.SetValue("tint", string.Join(", ", t3.Select(x => N((float)x)).ToArray()), true); } }
 				if (model == null || model.Parts.Count < 2) return;
-				GUILayout.Space(6); GUILayout.Label("Parts shown (switch off a backdrop or a stand)");
+				GUILayout.Space(6); GUILayout.Label("Parts shown (switch off a backdrop or a stand)", GUILayout.ExpandWidth(true));
 				foreach (string p in model.Parts) Tick(m, "hide", p, p, false);
 			}
 
@@ -1035,6 +1038,7 @@ namespace KerbinFauna
 						int n = (int)Math.Max(50, SwarmSize(def) * target / ms); int tens = (int)Math.Pow(10, Math.Max(0, (int)Math.Log10(n) - 1)); n = n / tens * tens;   // two digits
 						if (GUILayout.Button("Use " + n.ToString("#,0") + " animals: should just fit")) next = () => { m.SetValue(node.GetValue("medium") == "water" ? "school" : "flock", N(n), true); };
 					}
+					if (speedChanged) GUILayout.Label("Your computer runs at another speed than in the test before (heat or battery), so the older results are gone.", warn);
 					GUILayout.Label("Measured on this computer, close to the animals. For a pack, leave room for slower ones.", small);
 				}
 				GUILayout.Space(6); advanced = GUILayout.Toggle(advanced, " Advanced: the numbers");

@@ -232,7 +232,7 @@ namespace KerbinFauna
 			e.Keep(int.MaxValue); t = Time.realtimeSinceStartup; e.Rebuild(); Note("  the whole model after " + (Time.realtimeSinceStartup - t).ToString("F2", ci) + " s: " + e.TestSwarm());
 			if (e.TestSwarm().StartsWith("none", StringComparison.Ordinal)) { e.tab = 3; yield return Picture("refused"); } else { yield return e.Bench(); e.tab = 2; yield return Picture("whole"); }
 			e.Keep(Math.Max(e.Fits, 600)); e.Rebuild(); Note("  fits: " + e.TestSwarm());
-			string again = ""; for (int k = 0; k < 5; k++) { yield return e.Bench(); again += e.measured.ToString("F2", ci) + " "; } Note("  the same test five times, ms: " + again); Note("  tried, target " + e.target + " ms: " + e.Tried); e.tab = 2; yield return Picture("tested");
+			string again = ""; for (int k = 0; k < 5; k++) { yield return e.Bench(); again += e.measured.ToString("F2", ci) + " "; } Note("  the same test five times, ms: " + again + (e.speedChanged ? "(speed changed)" : "")); Note("  tried, target " + e.target + " ms: " + e.Tried); e.tab = 2; yield return Picture("tested");
 			filming = true; StartCoroutine(ViewFilm("swarm-" + name));
 			IEnumerator Frames(int count, Action<float> each) { for (int k = 0; k < count; k++) { each((float)k / count); yield return null; } }
 			yield return Frames(240, u => e.yaw = 120f + 60f * u); yield return Frames(60, u => e.zoom = 0.5f * Mathf.Pow(0.4f, u)); yield return Frames(120, u => { }); e.zoom = 0.5f; e.Scare(); yield return Frames(150, u => { });
