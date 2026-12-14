@@ -96,7 +96,7 @@ namespace KerbinFauna.Logic
 			var names = new List<string>(); foreach (Animal a in animals) names.Add(a.Title);
 			return "identifier: " + id + "\nname: " + Quote(pack) + "\nabstract: " + Quote(animals.Count + (animals.Count == 1 ? " animal" : " animals") + " for Kerbin Fauna: " + string.Join(", ", names.ToArray())) + "\nauthor: " + Quote(Or(author, "unknown"))
 				+ "\n# Replace 0000 with your mod's number on SpaceDock (the number in its web address)\n$kref: '#/ckan/spacedock/0000'\n$vref: '#/ckan/ksp-avc'\nlicense:\n  - " + string.Join("\n  - ", licences.ToArray())
-				+ "\ntags:\n  - config\n  - graphics\ndepends:\n  - name: KerbinFauna\n    min_version: 1.2.0\ninstall:\n  - find: " + id + "\n    install_to: GameData\n";
+				+ "\ntags:\n  - config\n  - graphics\ndepends:\n  - name: KerbinFauna\n    min_version: 1.1.0\ninstall:\n  - find: " + id + "\n    install_to: GameData\n";
 		}
 
 		static string Quote(string s) => "\"" + s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\n", " ").Replace("\r", "") + "\"";

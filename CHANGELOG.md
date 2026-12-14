@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.2.0
+## 1.1.0
 
 - Creature editor: a button at the side of the main menu. Open a `.glb` model (Sketchfab, Blender), pick its animations, size and
   behaviour, watch it walk on moving ground at its real speed, and save it. It lives in the next flight, no restart needed.
@@ -8,9 +8,6 @@
 - Levels of detail, made automatically from any model: fewer triangles and animation frames the further away an animal is.
 - For creators: `MODEL` takes `glb`, `offset`, `tint`, `hide`, `lods` and `CLIP` nodes; `ANIMATION` takes `measure = false`;
   species take `author`, `licence` and `source`.
-
-## 1.1.0
-
 - Hunters only charge from where they can still catch their prey. A spent one slows down, walks on and lies down.
 - A killed animal leaves a body, and the hunters eat round it.
 - c04, ditch_dog, needletail and zerx are fast enough to catch their prey.
