@@ -1,6 +1,7 @@
 // "Why don't I see it?": a window in flight (toolbar button) that says where the nearest animals of a kind are, or why there are
 // none; shows the way, puts some here to look at, gives a creature of the player's own a home here, and reads changed files again.
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -126,7 +127,7 @@ namespace KerbinFauna
 			{
 				GameEvents.onHideUI.Remove(Hide); GameEvents.onShowUI.Remove(Unhide); GameEvents.onGUIApplicationLauncherReady.Remove(AddButton);
 				if (button != null && ApplicationLauncher.Instance != null) ApplicationLauncher.Instance.RemoveModApplication(button);
-				Destroy(icon); if (Instance == this) Instance = null;
+				InputLockManager.RemoveControlLock("kfFinder"); Destroy(icon); if (Instance == this) Instance = null;
 			}
 
 			static Texture2D Paw()
@@ -138,6 +139,8 @@ namespace KerbinFauna
 
 			void Update()
 			{
+				Vector2 mouse = Input.mousePosition / Scale; mouse.y = Screen.height / Scale - mouse.y;   // the wheel scrolls the list, not the camera
+				bool over = open && !hidden && at.Contains(mouse); if (over != locked) { locked = over; if (over) InputLockManager.SetControlLock(ControlTypes.CAMERACONTROLS, "kfFinder"); else InputLockManager.RemoveControlLock("kfFinder"); }
 				Action now = next; next = null;
 				try { now?.Invoke(); } catch (Exception e) { said = e.Message; Debug.LogWarning("[KerbinFauna] finder: " + e); }
 				shown -= Time.unscaledDeltaTime;
@@ -172,15 +175,18 @@ namespace KerbinFauna
 				if (!Stands(v.mainBody, who, v.mainBody.TerrainAltitude(v.latitude, v.longitude, true))) { said = who.Stats.Medium == Medium.Water ? "It needs deep water." : "It can't live on water."; return; }
 				ConfigNode h = n.AddNode("HABITAT"); h.AddValue("body", v.mainBody.bodyName); h.AddValue("spot", v.latitude.ToString("F4", ci) + ", " + v.longitude.ToString("F4", ci) + ", " + radius.ToString("0", ci));
 				if (!File.Exists(Path.ChangeExtension(GlbOf(n), ".cfg"))) { said = "Its .cfg isn't beside its model: add the spot there yourself."; return; }
-				Keep(n);
+				Keep(n); own = null;   // a second spot goes on top of this one
 				who.Habitats.Add(new Habitat { Body = v.mainBody.bodyName, Spot = new[] { Math.Round(v.latitude, 4), Math.Round(v.longitude, 4), radius } }); asked = 0f;
 				said = "Saved. A herd of them lives within " + Far(radius) + " of here from now on.";
 			}
 
+			// at the frame's end: what this frame draws is drawn by then, and the old models can go
+			IEnumerator ReadAgain() { yield return new WaitForEndOfFrame(); string name = who?.Name; said = FaunaWorld.Instance.Reload(); list = null; own = null; who = catalogue.Species.Find(s => s.Name == name); }
+
 			void OnGUI()
 			{
 				if (FaunaWorld.Instance == null || catalogue == null || hidden) return;
-				float ui = Screen.height / 1080f * Mathf.Clamp(GameSettings.UI_SCALE, 0.8f, 1.5f); Matrix4x4 was = GUI.matrix; GUI.skin = HighLogic.Skin; GUI.matrix = Matrix4x4.Scale(new Vector3(ui, ui, 1f));
+				float ui = Scale; Matrix4x4 was = GUI.matrix; GUI.skin = HighLogic.Skin; GUI.matrix = Matrix4x4.Scale(new Vector3(ui, ui, 1f));
 				if (text == null) text = new GUIStyle(GUI.skin.label) { fontSize = 15, wordWrap = true, stretchWidth = true };
 				if (shown > 0 && way != null)
 				{
@@ -218,12 +224,12 @@ namespace KerbinFauna
 						if (GUILayout.Button("Let a herd always live here")) next = () => LiveHere(n);
 					}
 				}
-				if ((own ?? (own = WithGlb())).Count > 0 && GUILayout.Button("Read my creatures' files again")) next = () => { string name = who?.Name; said = FaunaWorld.Instance.Reload(); list = null; own = null; who = catalogue.Species.Find(s => s.Name == name); };
+				if ((own ?? (own = WithGlb())).Count > 0 && GUILayout.Button("Read my creatures' files again")) next = () => StartCoroutine(ReadAgain());
 				if (said.Length > 0) GUILayout.Label(said, text);
 				if (GUILayout.Button("Close")) { open = false; if (button != null) button.SetFalse(false); }
 				GUI.DragWindow();
 			}
-			string listed;
+			string listed; bool locked; static float Scale => Screen.height / 1080f * Mathf.Clamp(GameSettings.UI_SCALE, 0.8f, 1.5f);
 		}
 	}
 }

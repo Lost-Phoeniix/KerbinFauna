@@ -56,6 +56,7 @@ namespace KerbinFauna
 			public float restHold = -1f;   // a rest clip that lies down: where (normalized) it is lowest; played to there and held. -1: a calm loop
 			public readonly Dictionary<string, KeyValuePair<string, Vector3>> rootMotion = new Dictionary<string, KeyValuePair<string, Vector3>>();   // clip -> (bone, travel per cycle)
 			public readonly Stack<NearModel> pool = new Stack<NearModel>();
+			public GlbModel glb;   // read for this one alone
 			public SwarmModel swarm; public string noSwarm;   // made for it at load (MODEL flock or school without meshes in a bundle); why it has none
 		}
 
@@ -142,8 +143,11 @@ namespace KerbinFauna
 			catalogue = new Catalogue();
 			catalogue.Load(Nodes("FAUNA_SPECIES"), Nodes("FAUNA_BIOMES"), disabledSpecies);
 			foreach (string w in catalogue.Warnings) Debug.LogWarning("[KerbinFauna] " + w);
+			if (visuals != null) foreach (Visual v in visuals.Values) Free(v);
 			visuals = new Dictionary<SpeciesDef, Visual>();
-			foreach (SpeciesDef s in catalogue.Species) visuals[s] = LoadVisual(s);
+			foreach (SpeciesDef s in catalogue.Species)
+				try { visuals[s] = LoadVisual(s); }
+				catch (Exception e) { Debug.LogError("[KerbinFauna] " + s.Name + ": its model can't be used, a capsule stands in: " + e); s.Model = null; visuals[s] = LoadVisual(s); }   // one bad model must not take the others along
 			var lines = new List<string>();
 			foreach (CelestialBody b in FlightGlobals.Bodies)
 			{
@@ -158,6 +162,24 @@ namespace KerbinFauna
 			}
 			catch (Exception e) { Debug.LogWarning("[KerbinFauna] speeds.cfg not written: " + e.Message); }
 			Debug.Log("[KerbinFauna] " + catalogue.Species.Count + " species. " + (lines.Count > 0 ? string.Join("; ", lines.ToArray()) : "No body has fauna (no FAUNA_BIOMES map or explicit HABITAT body matches)."));
+		}
+
+		// what was made for a model at load goes when all are loaded anew (over 200 MB each time); what its bundle or part model owns stays
+		static void Free(Visual v)
+		{
+			while (v.pool.Count > 0) { NearModel m = v.pool.Pop(); if (m.go != null) Destroy(m.go); }
+			foreach (DrawPart p in v.parts) foreach (Material mt in p.mats) Destroy(mt);
+			if (v.prefab == null) return;   // the capsule is Unity's
+			var made = new HashSet<Mesh>();
+			foreach (Level l in v.levels)
+			{
+				foreach (DrawPart p in l.parts) made.Add(p.mesh);
+				foreach (Flip f in l.flips.Values) foreach (List<DrawPart> frame in f.frames) foreach (DrawPart p in frame) made.Add(p.mesh);
+				if (l != v.levels[0] && l.meshes != null) made.UnionWith(l.meshes);
+			}
+			foreach (MeshFilter f in v.prefab.GetComponentsInChildren<MeshFilter>(true)) made.Remove(f.sharedMesh);
+			foreach (Mesh m in made) if (m != null) Destroy(m);
+			v.swarm?.Dispose(); v.glb?.Dispose();
 		}
 
 		internal static readonly Dictionary<string, ConfigNode> edited = new Dictionary<string, ConfigNode>(StringComparer.OrdinalIgnoreCase);   // saved in the creature editor since KSP read its files
@@ -194,7 +216,7 @@ namespace KerbinFauna
 					{
 						GlbModel g = Glb(m, Path.Combine(KSPUtil.ApplicationRootPath, "GameData/" + glb), false);
 						foreach (string n in g.Notes) Debug.Log("[KerbinFauna] " + s.Name + ": " + n);
-						prefab = g.Prefab;
+						prefab = g.Prefab; v.glb = g;
 					}
 					else if (!string.IsNullOrEmpty(mu)) prefab = GameDatabase.Instance.GetModelPrefab(mu);
 					else if (!string.IsNullOrEmpty(bundlePath) && !string.IsNullOrEmpty(asset))
@@ -489,6 +511,9 @@ namespace KerbinFauna
 			string six = Path.ChangeExtension(file, null) + "-unity6-" + os + Path.GetExtension(file);
 			return File.Exists(six) ? six : file;
 		}
+
+		// the swarm shaders are made for DirectX 11 only; OpenGL has compute shaders too, but would run nothing
+		static bool SwarmsRun => SystemInfo.supportsComputeShaders && SystemInfo.graphicsDeviceType == GraphicsDeviceType.Direct3D11;
 
 		static Shader creature;
 		static bool creatureTried;
@@ -1078,7 +1103,7 @@ namespace KerbinFauna
 			if (!schoolTried)
 			{
 				schoolTried = true;
-				AssetBundle ab = SystemInfo.supportsComputeShaders ? Bundle("KerbinFauna/fauna.bundle") : null;
+				AssetBundle ab = SwarmsRun ? Bundle("KerbinFauna/fauna.bundle") : null;
 				schoolCompute = ab?.LoadAsset<ComputeShader>("FishSchoolCompute");
 				schoolShader = ab?.LoadAsset<Shader>("FishSchoolShader");
 				if (schoolShader != null && !schoolShader.isSupported) schoolShader = null;   // stock bundle is d3d11 only: OpenGL and Metal (stock Linux, Mac) get herds
@@ -1206,7 +1231,7 @@ namespace KerbinFauna
 			if (!flockTried)
 			{
 				flockTried = true;
-				AssetBundle ab = SystemInfo.supportsComputeShaders ? Bundle("KerbinFauna/fauna.bundle") : null;
+				AssetBundle ab = SwarmsRun ? Bundle("KerbinFauna/fauna.bundle") : null;
 				flockCompute = ab?.LoadAsset<ComputeShader>("BirdFlockCompute");
 				flockShader = ab?.LoadAsset<Shader>("BirdFlockShader");
 				if (flockShader != null && !flockShader.isSupported) flockShader = null;   // stock bundle is d3d11 only: OpenGL and Metal (stock Linux, Mac) get herds

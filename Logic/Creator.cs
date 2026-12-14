@@ -104,7 +104,7 @@ namespace KerbinFauna.Logic
 		public static string Netkan(string id, string pack, string author, IList<Animal> animals)
 		{
 			var licences = new List<string>();
-			foreach (Animal a in animals) { string l = Licence(a.Licence); if (!ckan.Contains(l)) l = "unknown"; if (!licences.Contains(l)) licences.Add(l); }
+			foreach (Animal a in animals) { string l = Licence(a.Licence).Replace(' ', '-'); if (!ckan.Contains(l)) l = "unknown"; if (!licences.Contains(l)) licences.Add(l); }
 			var names = new List<string>(); foreach (Animal a in animals) names.Add(a.Title);
 			return "identifier: " + id + "\nname: " + Quote(pack) + "\nabstract: " + Quote(animals.Count + (animals.Count == 1 ? " animal" : " animals") + " for Kerbin Fauna: " + string.Join(", ", names.ToArray())) + "\nauthor: " + Quote(Or(author, "unknown"))
 				+ "\n# Replace 0000 with your mod's number on SpaceDock (the number in its web address)\n$kref: '#/ckan/spacedock/0000'\n$vref: '#/ckan/ksp-avc'\nlicense:\n  - " + string.Join("\n  - ", licences.ToArray())

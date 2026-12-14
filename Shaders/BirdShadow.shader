@@ -16,6 +16,7 @@ Shader "KerbinFauna/BirdShadow"
 			#pragma vertex vert
 			#pragma fragment frag
 			#pragma target 4.5
+			#pragma only_renderers d3d11
 			#include "UnityCG.cginc"
 			float4x4 unity_Projector;
 			Texture2D<float> _Shade;

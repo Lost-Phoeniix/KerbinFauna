@@ -141,6 +141,10 @@ namespace KerbinFauna
 			e.node.SetValue("title", "Wanderer", true); e.Rebuild(); e.tab = 5; yield return Picture("rename"); ConfigNode old = e.Made().Find(x => x.GetValue("name") == "Rover"); e.Save("KFGuide/Wanderer/Wanderer.glb"); e.Delete(old); e.Rebuild();
 			Check("renamed: the old one is gone, the new one there", !Directory.Exists(Path.Combine(KSPUtil.ApplicationRootPath, "GameData/KFGuide/Rover")) && File.Exists(Path.Combine(KSPUtil.ApplicationRootPath, "GameData/KFGuide/Wanderer/Wanderer.cfg")) && !e.Made().Exists(x => x.GetValue("name") == "Rover") && e.node != null);
 			string size = e.node.GetValue("size"); e.Swap(glb); e.Rebuild(); Note("  another model file: " + e.status); Check("its length stays", e.node.GetValue("size").Split(',')[2] == size.Split(',')[2]); e.tab = 0; yield return Picture("other-model");
+			// a name without Latin letters, twice; a file kept short
+			e.Edit(e.Made().Find(x => x.GetValue("name") == "Wanderer")); e.node.SetValue("title", "Лиса", true); string fox = e.FileName("Лиса"); e.Save("KFGuide/" + fox + "/" + fox + ".glb"); e.Rebuild();
+			Check("a Cyrillic name saves as " + fox + ", another gets " + e.FileName("Волк"), fox == "Creature1" && e.FileName("Лиса") == "Creature1" && e.FileName("Волк") == "Creature2" && e.Made().Exists(x => x.GetValue("title") == "Лиса"));
+			e.Delete(e.Made().Find(x => x.GetValue("name") == fox)); foreach (string g in glbs.Where(g => g.Contains("goldfish"))) { e.Import(g); Check("a heavy model is slimmed: " + e.status, e.node.GetNode("MODEL").GetValue("triangles") == "8000"); yield return Picture("heavy"); }
 			e.leaving = null; e.Edit(e.Made().Find(x => x.GetValue("name") == "Wanderer")); e.choosing = true; yield return Picture("my-creatures"); e.choosing = false; e.Close(); yield return new WaitForSecondsRealtime(1f);
 		}
 
@@ -158,8 +162,11 @@ namespace KerbinFauna
 			f.Ask(w.TestSpecies("strider")); f.PutHere(); Note("  put: " + f.said); yield return Picture("put"); Vector3d ours = w.TestNearestAnimal("strider", FlightGlobals.ActiveVessel.GetWorldPos3D()); yield return Shot("finder-put-near", ours, (FlightGlobals.ActiveVessel.GetWorldPos3D() - ours).normalized * 9 + (ours - kerbin.position).normalized * 3); a = w.Where(w.TestSpecies("strider"), out way); Check("put ones are found: " + a, way != null && (way.Value - FlightGlobals.ActiveVessel.GetWorldPos3D()).magnitude < 500);
 			var seen = new List<FaunaWorld.Subject>(); w.Subjects(FlightGlobals.ActiveVessel.GetWorldPos3D(), 200, seen); Check("no science from them", !seen.Any(s => s.sp.Name == "strider"));
 			f.Ask(me); ConfigNode mine = FaunaWorld.WithGlb().Find(x => x.GetValue("name") == "Wanderer"); f.LiveHere(mine); Note("  home: " + f.said); yield return new WaitForSecondsRealtime(3f); a = w.Where(me, out way); Check("lives here now: " + a, way != null && (way.Value - FlightGlobals.ActiveVessel.GetWorldPos3D()).magnitude < 700); yield return Picture("home");
-			string cfg = Path.Combine(KSPUtil.ApplicationRootPath, "GameData/KFGuide/Wanderer/Wanderer.cfg"); File.WriteAllText(cfg, File.ReadAllText(cfg).Replace("title = Wanderer", "title = Changed by hand"));
-			float t = Time.realtimeSinceStartup; Note("  " + w.Reload() + " (" + (Time.realtimeSinceStartup - t).ToString("F1", ci) + " s)"); Check("the file's change counts", w.TestSpecies("Wanderer")?.Title == "Changed by hand"); f.Ask(w.TestSpecies("Wanderer")); yield return Picture("read-again"); f.open = false;
+			f.LiveHere(FaunaWorld.WithGlb().Find(x => x.GetValue("name") == "Wanderer"));
+			string cfg = Path.Combine(KSPUtil.ApplicationRootPath, "GameData/KFGuide/Wanderer/Wanderer.cfg"); Check("two homes given, two in the file besides the editor's", System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(cfg), "spot =").Count == 3); File.WriteAllText(cfg, File.ReadAllText(cfg).Replace("title = Wanderer", "title = Changed by hand"));
+			yield return new WaitForEndOfFrame(); float t = Time.realtimeSinceStartup; Note("  " + w.Reload() + " (" + (Time.realtimeSinceStartup - t).ToString("F1", ci) + " s)"); Check("the file's change counts", w.TestSpecies("Wanderer")?.Title == "Changed by hand"); f.Ask(w.TestSpecies("Wanderer")); yield return Picture("read-again"); f.open = false;
+			for (int k = 0; k < 5; k++) { yield return new WaitForEndOfFrame(); w.Reload(); yield return new WaitForSecondsRealtime(2f); GC.Collect(); Note("  read again: " + UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong() / 1048576 + " MB in Unity"); }
+			File.WriteAllBytes(Path.ChangeExtension(cfg, ".glb"), new byte[] { 1, 2, 3 }); yield return new WaitForEndOfFrame(); w.Reload(); Check("a broken model: a capsule, the others live", w.TestSpecies("Wanderer") != null && w.TestHasModel("strider"));
 		}
 
 		// the creature editor at the main menu: a .glb taken in, every tab and act photographed, saved, opened again, packed

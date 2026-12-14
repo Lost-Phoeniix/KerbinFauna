@@ -4,6 +4,7 @@
 // home, and physical limits (speed, acceleration, turn rate). Driven by FishSchool.cs.
 // The grid is a counting sort, the usual GPU particle method: count the fish per cell, prefix-sum the counts into start offsets,
 // copy every fish into a cell-ordered array; the neighbour search then reads each cell's fish from one contiguous block.
+#pragma only_renderers d3d11
 #pragma kernel Clear
 #pragma kernel Count
 #pragma kernel ScanBlocks

@@ -9,9 +9,10 @@ Model sources and licences: `CREDITS.md`.
 
 ## Install
 
-1. You need KSP 1.12 (made and tested on 1.12.5). Fish schools and bird flocks need DirectX 11, which is KSP's default on Windows.
+1. You need KSP 1.12 (made and tested on 1.12.5). Fish schools and bird flocks need DirectX 11, which is KSP's default on Windows;
+   on Linux, Mac or with `-force-glcore` they are drawn as ordinary herds. Only Windows has been tested.
 2. Unzip the release and copy its `GameData/KerbinFauna` folder into your KSP `GameData` folder. When updating, delete the old
-   `GameData/KerbinFauna` first.
+   `GameData/KerbinFauna` first. Creatures you made are safe: they are in folders of their own (`GameData/MyAnimals`).
 3. Optional: Module Manager gives Kerbals on EVA the digital camera.
 
 To remove the mod, delete `GameData/KerbinFauna`. Craft that carry its wildlife cameras need them taken off first.
@@ -53,7 +54,7 @@ explains it, and a click on any number lets you type it. Unsaved work is asked a
    meshes are compressed (Draco, meshopt) and shape keys; the editor says so. See-through parts (fins, feathers, fur) are cut out:
    what is less than half solid is a hole, the rest is solid. There is no half-clear glass.
 2. **Model:** its length next to a Kerbal, turning it, its feet on the ground, a tint, and switching off parts. A slab or sphere the model was shown on is switched off
-   by itself. The yellow arrow on the ground shows its front. "Take a newer model file" swaps the model and keeps every setting.
+   by itself. A model of more than 8,000 triangles is slimmed to that (see Detail). The yellow arrow on the ground shows its front. "Take a newer model file" swaps the model and keeps every setting.
 3. **Animations:** which clip is standing, walking, running and so on. They are guessed from the names; check them by pressing
    them. One long clip holding several animations can be cut into pieces.
 4. **Detail:** Low, Medium or High, and "Test the speed": the editor says whether your computer manages a whole herd or swarm of

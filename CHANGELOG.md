@@ -23,6 +23,7 @@
 - c04, ditch_dog, needletail and zerx are fast enough to catch their prey.
 - arma, c05, c07, dag and h03 are back, with working walks.
 - cragbuck is gone for good.
+- One broken model no longer keeps all other animals from loading.
 - Fixed: no animals lived on land above about 2.8 km, and fewer than meant on highlands and mountains.
 - Fixed: bird flocks met in the air over land above about 1.4 km never moved and were never drawn.
 - Fixed: the Bestiary never counted a bird flock as met where the land is above 500 m.

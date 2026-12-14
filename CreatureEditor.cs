@@ -115,7 +115,6 @@ namespace KerbinFauna
 				StopAllCoroutines(); untest?.Invoke(); untest = null; testing = hidden = false;
 				Drop(); FreeLods();
 				if (model != null) { model.Dispose(); model = null; modelKey = null; }
-				if (catalogue == null) visuals = null;
 				if (stage != null) Destroy(stage);
 				marks.Clear();
 				foreach (UnityEngine.Object o in new UnityEngine.Object[] { soilTex, soil, green, red, front, yellow, map }) if (o != null) Destroy(o);
@@ -185,6 +184,7 @@ namespace KerbinFauna
 						DestroyImmediate(probe);
 						if (off != 0f) Turn(0f, -off, 0f);
 					}
+					if (g.Triangles > 8000) { Keep(8000); g.Notes.Add("Slimmed from " + g.Triangles.ToString("#,0") + " triangles to 8,000, so that a herd doesn't slow the game. More or less: see Detail."); }
 					float made = natural.size.z;
 					Size(made > 0.05f && made < 30f ? made : 1.5f);   // the size it was made in, if that is an animal's; else (centimetres, inches) a deer's
 					node.SetValue("mass", N(Heft(Catalogue.Vec(node.GetValue("size")))));
@@ -241,7 +241,7 @@ namespace KerbinFauna
 				string was = file; float length = Length;
 				try
 				{
-					file = path; modelKey = null; Load(); Measure(); Size(length); done = null;   // the same path may hold a newer file
+					file = path; modelKey = null; Load(); if (model.Triangles > 8000 && !node.GetNode("MODEL").HasValue("triangles")) Keep(8000); Measure(); Size(length); done = null;   // the same path may hold a newer file
 					ConfigNode a = node.GetNode("MODEL").GetNode("ANIMATION"); var lost = new List<string>();
 					if (a != null) foreach (string r in Creator.Roles) if (a.HasValue(r) && !model.Clips.Contains(a.GetValue(r))) { lost.Add(means[r] + " (" + a.GetValue(r) + ")"); a.RemoveValue(r); }
 					status = "The new model is in, the settings stay." + (lost.Count > 0 ? " It has no clip any more for: " + string.Join(", ", lost.ToArray()) + "." : "") + " Save to keep it.";
@@ -863,7 +863,7 @@ namespace KerbinFauna
 					GUILayout.Label("Your changes to " + Called(node) + " are not saved.", warn);
 					GUILayout.BeginHorizontal();
 					if (GUILayout.Button("Back, to save them")) next = () => { leaving = null; tab = 5; };
-					if (GUILayout.Button("Throw them away")) next = () => { Action go = leaving; leaving = null; saved = done; Draft(); go(); };
+					if (GUILayout.Button("Throw them away")) next = () => { Action go = leaving; leaving = null; Drop(); FreeLods(); node = null; done = saved = null; Draft(); go(); };
 					GUILayout.EndHorizontal();
 				}
 				string missing = node != null ? Missing() : "";
@@ -1201,12 +1201,14 @@ namespace KerbinFauna
 			{
 				Field("Name", "title"); Field("Model by", "author"); Field("Licence", "licence"); Field("From", "source");
 				GUILayout.Label("Who made the model, and under which licence? Sketchfab writes both into its files. You can save and share without them; the credits then say \"not given\". Whether you may share a model is up to its licence.", small);
-				folder = Creator.Id(Words("Folder", folder, 200f));
-				string id = Creator.Id(node.GetValue("title") ?? ""), target = folder + "/" + id + "/" + id + ".glb", to = Path.Combine(GameData, target);
+				folder = Creator.Id(Words("Folder", folder, 200f)); if (folder.Length == 0) GUILayout.Label("The folder needs a name of Latin letters or digits.", warn);
+				string title = (node.GetValue("title") ?? "").Trim(), id = title.Length > 0 ? FileName(title) : ""; if (id.Length == 0) GUILayout.Label("Give it a name first.", warn);
+				string target = folder + "/" + id + "/" + id + ".glb", to = Path.Combine(GameData, target);
 				bool own = string.Equals(node.GetNode("MODEL").GetValue("glb"), target, StringComparison.OrdinalIgnoreCase), there = !own && File.Exists(to), taken = !own && !there && Others().Any(n => string.Equals(n.Get("name"), id, StringComparison.OrdinalIgnoreCase));
-				if (taken) GUILayout.Label("There is already a creature called " + id + " in another folder. Give this one another name.", warn);
+				if (taken) GUILayout.Label("There is already a creature called " + id + " in another folder. " + (string.Equals(id, node.GetValue("name"), StringComparison.OrdinalIgnoreCase) && node.GetNode("MODEL").GetValue("glb").IndexOf('/') > 0 ? "If that is this one: change its .cfg there by hand, then press \"Read my creatures' files again\" in flight. Or give this one another name." : "Give this one another name."), warn);
 				if (there && sure != target) { GUILayout.Label("There is already a creature called " + id + " in that folder.", warn); if (GUILayout.Button("Replace it")) next = () => sure = target; }
-				GUI.enabled = id.Length > 0 && folder.Length > 0 && !taken && (!there || sure == target);
+				bool ours = string.Equals(folder, "KerbinFauna", StringComparison.OrdinalIgnoreCase); if (ours) GUILayout.Label("Take another folder: the next update of Kerbin Fauna would delete your creature with this one.", warn);
+				GUI.enabled = id.Length > 0 && folder.Length > 0 && !ours && !taken && (!there || sure == target);
 				ConfigNode before = own || node.GetNode("MODEL").GetValue("glb").IndexOf('/') < 0 ? null : Made().FirstOrDefault(n => string.Equals(n.GetNode("MODEL").GetValue("glb"), node.GetNode("MODEL").GetValue("glb"), StringComparison.OrdinalIgnoreCase));
 				if (before != null)
 				{
@@ -1216,6 +1218,15 @@ namespace KerbinFauna
 				if (GUILayout.Button(before != null ? "Save it as a second creature" : "Save the creature", GUILayout.Height(34))) next = () => Save(target);
 				GUI.enabled = true;
 				GUILayout.Space(14); PackPart();
+			}
+
+			// a name without Latin letters makes no file name: Creature1 and so on, or the one it has
+			internal string FileName(string title)
+			{
+				string id = Creator.Id(title); if (id.Any(char.IsLetter)) return id;
+				string had = node.GetValue("name") ?? ""; if (had.StartsWith("Creature", StringComparison.Ordinal) && node.GetNode("MODEL").GetValue("glb").IndexOf('/') > 0 && Made().Any(n => n.GetValue("name") == had && Called(n) == title)) return had;
+				int k = 1; while (Others().Any(n => string.Equals(n.Get("name"), "Creature" + k, StringComparison.OrdinalIgnoreCase))) k++;
+				return "Creature" + k;
 			}
 
 			internal bool Save(string target)
@@ -1228,7 +1239,6 @@ namespace KerbinFauna
 					node.SetValue("name", id, true); node.GetNode("MODEL").SetValue("glb", target, true);
 					FaunaWorld.Keep(node);
 					file = to; packed.Add(id); others = null; mine = null; done = null; last = null; sure = null; fresh = true;
-					// shortcut: the flight after a save loads every creature anew and the old models stay in memory, until someone edits dozens in one sitting
 					catalogue = null;
 					status = "Saved in GameData/" + folder + "/" + id + ". It lives in your next flight; no restart needed. The paw button there tells where they are." + (node.GetValue("medium") != "water" && !node.GetNodes("HABITAT").Any(h => h.GetValue("launchSites") == "true") ? " Not at the space centre: the land round it is kept clear, unless you tick it under Home." : "");
 					return true;
@@ -1265,6 +1275,8 @@ namespace KerbinFauna
 				packName = Words("Pack name", packName); packVersion = Words("Version", packVersion, 80f); packAuthor = Words("Your name", packAuthor);
 				List<ConfigNode> chosen = Made().Where(n => packed.Contains(n.GetValue("name"))).ToList();
 				foreach (ConfigNode n in chosen) if (string.IsNullOrEmpty(n.GetValue("licence"))) GUILayout.Label(Called(n) + " has no licence noted. It goes in all the same, but CKAN may ask about it.", warn);
+				if (Creator.Id(packName).Length < 2) GUILayout.Label("The pack's name needs two Latin letters or more: its file and CKAN use them.", warn);
+				else if (Creator.Id(packName) == "MyAnimals") GUILayout.Label("Give the pack a name of its own: two packs called My Animals would overwrite each other.", warn);
 				if (packAuthor.Trim().Length == 0) GUILayout.Label("Your name is empty: CKAN would list the pack without its maker.", warn);
 				GUI.enabled = chosen.Count > 0 && Creator.Id(packName).Length > 1;
 				if (GUILayout.Button("Build the animal pack", GUILayout.Height(34))) next = () => Pack(chosen);

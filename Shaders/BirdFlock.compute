@@ -12,6 +12,7 @@
 // a free branch in another tree (BirdFlock gives it one). It takes off scared when a threat comes within reach, or when birds within
 // a few metres go up scared (_Alarm): only the few near a threat start, the alarm runs through the flock as a wave. Told to fly, a few
 // start and the rest follow the same way (or go in their own time, a few seconds on).
+#pragma only_renderers d3d11
 #pragma kernel Step
 #pragma kernel Cull
 #pragma kernel Clear
