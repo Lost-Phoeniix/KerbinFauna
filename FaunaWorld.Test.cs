@@ -80,7 +80,8 @@ namespace KerbinFauna
 			yield return new WaitForSecondsRealtime(3f);
 			if (scenes.Contains("editor")) yield return EditorScene(f.GetValue("glb"));
 			if (scenes.Contains("swarms")) foreach (string g in f.GetValue("glb").Split(';')) yield return SwarmEditor(g);
-			if (scenes == "editor" || scenes == "swarms") { Finish(); yield break; }
+			if (scenes.Contains("guide")) yield return GuideScene(f.GetValue("glb").Split(';')[0].Split('=').Last());
+			if (scenes == "editor" || scenes == "swarms" || scenes == "guide") { Finish(); yield break; }
 			const string save = "kf_test";
 			Game game = GamePersistence.CreateNewGame(save, scenes.Contains("photo") || scenes.Contains("bestiary") || scenes.Contains("moments") ? Game.Modes.SCIENCE_SANDBOX : Game.Modes.SANDBOX, new GameParameters(), "Squad/Flags/default", GameScenes.SPACECENTER, EditorFacility.VAB);   // photo: R&D for the science
 			HighLogic.CurrentGame = game;
@@ -95,7 +96,7 @@ namespace KerbinFauna
 			yield return WaitFor(() => HighLogic.LoadedSceneIsFlight && FlightGlobals.ready && FlightGlobals.ActiveVessel != null && FaunaWorld.Instance != null, 600f, "flight");
 			yield return new WaitForSecondsRealtime(5f);
 			Note(FaunaWorld.Instance.TestCatalogue());
-			foreach (string s in scenes.Split(',')) if (s.Trim() != "editor" && s.Trim() != "swarms") yield return Scene(s.Trim());
+			foreach (string s in scenes.Split(',')) if (s.Trim() == "finder") yield return FinderScene(); else if (s.Trim() != "editor" && s.Trim() != "swarms" && s.Trim() != "guide") yield return Scene(s.Trim());
 			Finish();
 		}
 
@@ -104,6 +105,56 @@ namespace KerbinFauna
 			Note("done");
 			File.WriteAllText(Path.Combine(outDir, "DONE"), "ok");
 			Application.Quit();
+		}
+
+		// the editor's help for beginners and experts: sample, unsaved work, another's ways, homes on worlds of their own, the map, spots, rename,
+		// delete, a newer model file, the places of a world. Saves "Wanderer": on Mun by biome, Duna high up, and one spot 2 km west of the space centre
+		IEnumerator GuideScene(string glb)
+		{
+			Note("== guide"); FaunaWorld.CreatureEditor e = FaunaWorld.CreatureEditor.Instance; int n = 0; ConfigNode Home(string body) => e.node.GetNodes("HABITAT").First(h => h.GetValue("body") == body);
+			IEnumerator Picture(string what) { yield return new WaitForSecondsRealtime(1.2f); ScreenCapture.CaptureScreenshot(Path.Combine(outDir, "guide-" + n++.ToString("00") + "-" + what + ".png")); yield return new WaitForSecondsRealtime(0.4f); }
+			void Check(string what, bool ok) => Note((ok ? "  ok: " : "  WRONG: ") + what);
+			CelestialBody World(string name) => PSystemManager.Instance.localBodies.Find(b => b.bodyName == name);
+			e.Open(); yield return Picture("start"); e.TrySample(); if (e.node == null) throw new Exception("no sample: " + e.status);
+			yield return Picture("sample"); Check("nothing missing but maybe a home: \"" + e.Missing() + "\"", !e.Missing().Contains("clip")); Check("not unsaved yet", !e.Unsaved);
+			float mass = float.Parse(e.node.GetValue("mass"), ci); e.Size(3f); e.Rebuild(); Check("weight follows the size: " + mass + " -> " + e.node.GetValue("mass"), float.Parse(e.node.GetValue("mass"), ci) > 2 * mass);
+			e.node.SetValue("mass", "77", true); e.Size(2f); e.Rebuild(); Check("a weight set by hand stays", e.node.GetValue("mass") == "77");
+			bool gone = false; e.Leave(() => gone = true); Check("asks before unsaved work goes", !gone && e.leaving != null); yield return Picture("unsaved"); e.leaving = null;
+			string kept = Path.Combine(KSPUtil.ApplicationRootPath, "GameData/KerbinFauna/PluginData/unsaved.cfg"); Check("a copy of it on the disk", File.Exists(kept));
+			e.Close(); e.Open(); yield return Picture("go-on"); ConfigNode d = ConfigNode.Load(kept); e.Edit(d.GetNode("FAUNA_SPECIES"), d.GetValue("file")); Check("taken up again, still unsaved", e.node.GetValue("mass") == "77" && e.Unsaved);
+			e.tab = 3; e.copying = true; yield return Picture("behave-like"); e.copying = false; e.every = true; yield return Picture("all-settings"); e.every = false;
+			e.node.SetValue("diet", "predator", true); e.Rebuild(); yield return Picture("prey"); e.node.SetValue("diet", "grazer", true);
+			e.tab = 2; yield return Picture("detail"); e.advanced = true; yield return Picture("detail-advanced"); e.advanced = false;
+			e.tab = 4; foreach (ConfigNode h in e.node.GetNodes("HABITAT")) h.SetValue("density", "0.3", true);
+			float t = Time.realtimeSinceStartup; e.looking = "Kerbin"; e.Rebuild(); yield return null; yield return null; yield return WaitFor(() => !e.mapping, 120f, "the map"); Note("  Kerbin's map after " + (Time.realtimeSinceStartup - t).ToString("F1", ci) + " s, lives on " + e.fits + " %"); yield return Picture("map-kerbin");
+			e.Settle(World("Mun")).SetValue("biomes", "Midlands", true); e.Settle(World("Duna")).SetValue("minAltitude", "3000", true); Home("Mun").SetValue("density", "0.5", true);
+			CelestialBody kerbin = World("Kerbin"); double west = -74.557 - 2000 / kerbin.Radius * (180 / Math.PI); e.Spot(kerbin, -0.097, west);
+			foreach (string w in new[] { "Mun", "Duna" }) { e.looking = w; e.Rebuild(); yield return null; yield return null; yield return WaitFor(() => !e.mapping, 120f, "the map"); yield return Picture("map-" + w); Note("  " + w + ": lives on " + e.fits + " %"); }
+			Check("every world keeps its own numbers", Home("Mun").GetValue("density") == "0.5" && Home("Duna").GetValue("density") == "0.3" && Home("Duna").GetValue("minAltitude") == "3000" && !Home("Mun").HasValue("minAltitude"));
+			e.looking = null; e.placing = true; e.Table(World("Duna")); yield return Picture("places"); e.placing = false;
+			e.node.SetValue("title", "Rover", true); e.Rebuild(); Check("saved: " + e.Save("KFGuide/Rover/Rover.glb"), true); e.Rebuild(); Check("saved is saved", !e.Unsaved && !File.Exists(kept));
+			e.node.SetValue("title", "Wanderer", true); e.Rebuild(); e.tab = 5; yield return Picture("rename"); ConfigNode old = e.Made().Find(x => x.GetValue("name") == "Rover"); e.Save("KFGuide/Wanderer/Wanderer.glb"); e.Delete(old); e.Rebuild();
+			Check("renamed: the old one is gone, the new one there", !Directory.Exists(Path.Combine(KSPUtil.ApplicationRootPath, "GameData/KFGuide/Rover")) && File.Exists(Path.Combine(KSPUtil.ApplicationRootPath, "GameData/KFGuide/Wanderer/Wanderer.cfg")) && !e.Made().Exists(x => x.GetValue("name") == "Rover") && e.node != null);
+			string size = e.node.GetValue("size"); e.Swap(glb); e.Rebuild(); Note("  another model file: " + e.status); Check("its length stays", e.node.GetValue("size").Split(',')[2] == size.Split(',')[2]); e.tab = 0; yield return Picture("other-model");
+			e.leaving = null; e.Edit(e.Made().Find(x => x.GetValue("name") == "Wanderer")); e.choosing = true; yield return Picture("my-creatures"); e.choosing = false; e.Close(); yield return new WaitForSecondsRealtime(1f);
+		}
+
+		// "Why don't I see it?" in flight: the answers at the pad and at the Wanderer's spot, animals put there, a home given, files read again
+		IEnumerator FinderScene()
+		{
+			Note("== finder"); FaunaWorld w = FaunaWorld.Instance; FaunaWorld.Finder f = FaunaWorld.Finder.Instance; CelestialBody kerbin = FlightGlobals.GetHomeBody(); Vector3d? way; int n = 0;
+			IEnumerator Picture(string what) { yield return new WaitForSecondsRealtime(1.5f); ScreenCapture.CaptureScreenshot(Path.Combine(outDir, "finder-" + n++.ToString("00") + "-" + what + ".png")); yield return new WaitForSecondsRealtime(0.4f); }
+			void Check(string what, bool ok) => Note((ok ? "  ok: " : "  WRONG: ") + what);
+			yield return new WaitForSecondsRealtime(4f);
+			foreach (string s in new[] { "Wanderer", "strider", "dunewing", "lumenfin", "gloamer" }) { SpeciesDef sp = w.TestSpecies(s); Note("  " + s + ": " + (sp == null ? "not there" : w.Where(sp, out way))); }
+			SpeciesDef me = w.TestSpecies("Wanderer"); if (me == null) yield break;
+			string a = w.Where(me, out way); Check("the herd of the spot, 2 km west of the pad", way != null && a.Contains("west"));
+			f.open = true; f.Ask(me); yield return Picture("pad"); f.Ask(w.TestSpecies("dunewing")); yield return Picture("not-here");
+			f.Ask(w.TestSpecies("strider")); f.PutHere(); Note("  put: " + f.said); yield return Picture("put"); a = w.Where(w.TestSpecies("strider"), out way); Check("put ones are found: " + a, way != null && (way.Value - FlightGlobals.ActiveVessel.GetWorldPos3D()).magnitude < 200);
+			var seen = new List<FaunaWorld.Subject>(); w.Subjects(FlightGlobals.ActiveVessel.GetWorldPos3D(), 200, seen); Check("no science from them", !seen.Any(s => s.sp.Name == "strider"));
+			f.Ask(me); ConfigNode mine = FaunaWorld.WithGlb().Find(x => x.GetValue("name") == "Wanderer"); f.LiveHere(mine); Note("  home: " + f.said); yield return new WaitForSecondsRealtime(3f); a = w.Where(me, out way); Check("lives here now: " + a, way != null && (way.Value - FlightGlobals.ActiveVessel.GetWorldPos3D()).magnitude < 700); yield return Picture("home");
+			string cfg = Path.Combine(KSPUtil.ApplicationRootPath, "GameData/KFGuide/Wanderer/Wanderer.cfg"); File.WriteAllText(cfg, File.ReadAllText(cfg).Replace("title = Wanderer", "title = Changed by hand"));
+			float t = Time.realtimeSinceStartup; Note("  " + w.Reload() + " (" + (Time.realtimeSinceStartup - t).ToString("F1", ci) + " s)"); Check("the file's change counts", w.TestSpecies("Wanderer")?.Title == "Changed by hand"); f.Ask(w.TestSpecies("Wanderer")); yield return Picture("read-again"); f.open = false;
 		}
 
 		// the creature editor at the main menu: a .glb taken in, every tab and act photographed, saved, opened again, packed

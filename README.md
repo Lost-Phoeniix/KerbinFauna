@@ -45,30 +45,41 @@ Everything is config. Nothing needs code, and every file can live in your own mo
 
 ### The creature editor
 
-The easy way in: a "Creature editor" button at the right side of KSP's main menu. No Unity, no config files.
+The easy way in: a "Creature editor" button at the right side of KSP's main menu. No Unity, no config files. No model at hand? Press
+"Try it with the sample creature". The bottom line says what is still missing, "Next" leads through the tabs, pointing at a name
+explains it, and a click on any number lets you type it. Unsaved work is asked about before it goes, and a copy of it is kept.
 
 1. **Open a model file.** A `.glb` (glTF Binary), as Sketchfab and Blender export it. It should be animated. Not read: files whose
    meshes are compressed (Draco, meshopt) and shape keys; the editor says so. See-through parts (fins, feathers, fur) are cut out:
    what is less than half solid is a hole, the rest is solid. There is no half-clear glass.
 2. **Model:** its length next to a Kerbal, turning it, its feet on the ground, a tint, and switching off parts. A slab or sphere the model was shown on is switched off
-   by itself.
+   by itself. The yellow arrow on the ground shows its front. "Take a newer model file" swaps the model and keeps every setting.
 3. **Animations:** which clip is standing, walking, running and so on. They are guessed from the names; check them by pressing
    them. One long clip holding several animations can be cut into pieces.
-4. **Detail:** the triangle slider slims the model itself (your file stays as it is). Say how many milliseconds of a frame the
-   animals may cost, press "Test the speed", and the editor measures the whole herd or swarm and suggests how many triangles fit.
+4. **Detail:** Low, Medium or High, and "Test the speed": the editor says whether your computer manages a whole herd or swarm of
+   them, and how many would fit if not. Under "Advanced" the triangle slider slims the model itself (your file stays as it is). Say
+   how many milliseconds of a frame the animals may cost, press "Test the speed", and the editor measures the whole herd or swarm and suggests how many triangles fit.
    Change it and test again until you like both the look and the number. Then "Make the levels automatically" builds three coarser
    versions for further away (50, 20 and 5 % of the triangles, fewer animation frames). Show them side by side, or zoom out and
    watch them change as in flight.
 5. **Watch it** on moving ground, at the speed it will have in game. A disc under each foot is green while the foot stays put and red
    while it slides; "Feet hold" means less than 30 % off, which is normal even for good clips. "Slope" tilts the ground up to 35 degrees up or down. "Herd" lets a group of them live by their settings; "Scare them" makes them run.
-6. **Behaviour:** food, prey, herd size, shyness, sleep, speeds in air and water. "Draw it as one big swarm" turns an animal of the
+6. **Behaviour:** start with "Behave like one of these animals", then change what you like: food, prey, herd size, shyness, sleep, speeds in air and water. "Draw it as one big swarm" turns an animal of the
    air or the water into a GPU flock of up to 65,000 birds or school of up to 20,000 fish. A bird needs a flying clip, the others
    are optional (without a standing or walking one it never lands); a fish's tail beat is made by the game, not by its clip.
-   Swarms need DirectX 11, like the mod's own.
+   Swarms need DirectX 11, like the mod's own. "Show all settings" lists the rest of what a `FAUNA_SPECIES` takes.
 7. **Home:** kinds of places (any world whose maker noted them, see `FAUNA_BIOMES`), and any planet or moon by name, with its air,
    ocean, gravity and biomes as the game has them. A flier on a world without air is allowed, with a warning. Bodies without
-   ground (Jool, the Sun) can't be picked yet.
+   ground (Jool, the Sun) can't be picked yet. Every world has its own numbers: herds per km², height, steepness, latitude. The map
+   of the open world shows where it can live; a click on it sets a spot, where one herd always is. The land round the space centre
+   (1.5 km) and the launch sites (800 m) is kept clear unless you allow it.
+   Planet makers can note here what each biome of a world is like, and save that as a `FAUNA_BIOMES` file for their pack.
 8. **Save & share:** saves `GameData/<folder>/<creature>/` with the model and its `.cfg`. It lives in the next flight.
+   "My creatures" opens, renames and deletes them.
+
+**"Why don't I see it?"** In flight, the paw button in the toolbar says where the nearest animals of a kind are, or why there are none,
+and shows the way. It can put some in front of you to look at (no science from those), give your own creature a home where you stand,
+and read your creatures' files again after you changed them.
 
 **Animal pack:** tick any of your creatures and press "Build the animal pack". `AnimalPacks/` in the KSP folder then holds a zip that
 installs like any mod (with `CREDITS.md` and a `.version` file) and a `.netkan` file for CKAN. Upload the zip to SpaceDock and
@@ -142,6 +153,14 @@ FAUNA_SPECIES
         maxAltitude = 3000
         minLatitude = 0          // absolute latitude, degrees
         maxLatitude = 60
+        minSlope = 0             // degrees, over 30 m
+        maxSlope = 30
+        launchSites = true       // also at the space centre and launch sites, which are kept clear otherwise
+    }
+    HABITAT                      // one herd, always there, whatever the place is like
+    {
+        body = Kerbin
+        spot = -0.09, -75.5, 500 // latitude, longitude, how far round it they roam (m)
     }
     HABITAT
     {
@@ -344,8 +363,9 @@ flipbook), so a new clip needs no numbers in any config:
 | `FootIK.cs`, `GaitProbe.cs` | Unity only. Leg detection and standing pose; gait speeds from the clips (checked offline by `leg-check.ps1`). |
 | `FaunaApi.cs` | The public cross-mod API. |
 | `FaunaParams.cs` | The per-save settings page (KSP Difficulty Settings). |
-| `CreatureEditor.cs`, `Logic/Creator.cs` | The creature editor at the main menu; guessing clips from names, and the files of an animal pack. |
+| `CreatureEditor.cs`, `CreatureEditor.Home.cs`, `Logic/Creator.cs` | The creature editor at the main menu (`Home`: where it lives, map, biome table); guessing clips from names, and the files of an animal pack. |
 | `GlbModel.cs` | Unity only (checked offline on 95 models, `work/kk/fauna-tools/glb-check.ps1`). Reads a `.glb` into a prefab. |
+| `FaunaFinder.cs` | The "Why don't I see it?" window in flight; herds put by hand; reading changed creature files again. |
 | `Lods.cs`, `Logic/Simplify.cs` | Levels of detail from any mesh. |
 | `Logic/Noise.cs` | Pure C#. Noise of engines, rotors and wheels; level at a distance; how far it carries. |
 | `Logic/Photo.cs` | Pure C#. When a picture counts (in the central frame, big enough, in range, not blocked; the biggest wins), the camera head's axes and zoom steps. |

@@ -67,7 +67,7 @@ namespace KerbinFauna
 			internal int tab; Vector2 scroll, scroll2; float ui = 1f; static GUIStyle small, value, head, warn, warnValue;
 			string picking = "idle", cutName = "", folder = "MyAnimals", sure; float cutA, cutB = 1f;
 			internal string packName = "My Animals", packVersion = "1.0.0", packAuthor = "";
-			bool browsing, choosing, swap; static string dir; string[] dirs = new string[0], files = new string[0];
+			internal bool browsing, choosing, swap; static string dir; string[] dirs = new string[0], files = new string[0];
 			readonly HashSet<string> packed = new HashSet<string>();
 			List<CfgNode> others; List<ConfigNode> mine;   // read again after a save
 
@@ -372,7 +372,7 @@ namespace KerbinFauna
 			}
 
 			// what isn't saved yet is kept in a file too: a crash, or leaving by mistake, loses nothing
-			string saved; bool fresh; Action leaving;
+			string saved; bool fresh; internal Action leaving;
 			internal bool Unsaved => node != null && done != null && done != saved;
 			static string PluginFile(string name) => Path.Combine(GameData, "KerbinFauna/PluginData/" + name);
 			void Draft()
@@ -735,25 +735,27 @@ namespace KerbinFauna
 				float s = log ? Mathf.Exp(GUILayout.HorizontalSlider(Mathf.Log(at), Mathf.Log(lo), Mathf.Log(hi), GUILayout.Width(150))) : GUILayout.HorizontalSlider(at, lo, hi, GUILayout.Width(150));
 				bool moved = GUI.changed; GUI.changed |= was;
 				if (moved) v = whole ? Mathf.Round(s) : float.Parse(s.ToString("G3", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
-				moved |= Typed(ref v, (whole ? v.ToString("0") : Mathf.Abs(v) >= 100f ? v.ToString("#,0") : v.ToString("G3")) + unit, lo, whole);
+				moved |= Typed(label, ref v, (whole ? v.ToString("0") : Mathf.Abs(v) >= 100f ? v.ToString("#,0") : v.ToString("G3")) + unit, lo, whole);
 				GUILayout.EndHorizontal();
 				return moved;
 			}
 
 			// a click on the number: type it, beyond the slider's end too. Enter, or a click elsewhere, takes it
-			static int typedAt; static string typed; static bool typedNew;
-			static bool Typed(ref float v, string shown, float lo, bool whole)
+			static string typedAt, typed; static bool typedNew; static Rect typedIn;
+			static bool Typed(string label, ref float v, string shown, float lo, bool whole)
 			{
-				int id = GUIUtility.GetControlID(FocusType.Passive);
+				string id = label + GUIUtility.GetControlID(FocusType.Passive);   // with its name: a number must never land in another slider when the window changes
 				if (typedAt != id)
 				{
 					if (GUILayout.Button(new GUIContent(shown, "Click to type a number."), value)) { typedAt = id; typed = v.ToString("R", CultureInfo.InvariantCulture); typedNew = true; }
 					return false;
 				}
 				GUI.SetNextControlName("kfTyped"); typed = GUILayout.TextField(typed, GUILayout.Width(80));
+				if (Event.current.type == EventType.Repaint) typedIn = GUILayoutUtility.GetLastRect();
 				if (typedNew) { GUI.FocusControl("kfTyped"); if (GUI.GetNameOfFocusedControl() == "kfTyped") typedNew = false; return false; }
+				if (Event.current.type == EventType.Layout && Input.GetMouseButtonDown(0) && !typedIn.Contains(Event.current.mousePosition)) GUIUtility.keyboardControl = 0;
 				if (Event.current.type != EventType.Layout || GUI.GetNameOfFocusedControl() == "kfTyped" && GUIUtility.keyboardControl != 0) return false;
-				typedAt = 0;
+				typedAt = null;
 				if (!float.TryParse(typed.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out float n) || float.IsNaN(n) || float.IsInfinity(n)) return false;
 				v = whole ? Mathf.Max(Mathf.Round(n), lo) : lo > 0f ? Mathf.Max(n, 1e-4f) : lo == 0f ? Mathf.Max(n, 0f) : n; return true;
 			}
@@ -891,7 +893,7 @@ namespace KerbinFauna
 
 			ConfigNode draft;   // unsaved work of last time
 
-			string Missing()
+			internal string Missing()
 			{
 				if (vis == null || def == null) return "";
 				string medium = node.GetValue("medium"); var m = new List<string>();
@@ -1100,7 +1102,7 @@ namespace KerbinFauna
 			// another animal's ways, without its looks, size or home
 			static readonly string[] ways = { "diet", "prey", "activity", "herdMin", "herdMax", "accel", "lateralAccel", "pivotRate", "yawAccel", "fleeRadius", "alertRadius", "calmAfter", "spread", "range", "rangeSpeed", "endurance", "recovery", "huntRadius", "chaseRadius",
 				"hungerTime", "eatTime", "meal", "vigilance", "cohesion", "escapeUphill", "alertNoise", "fleeNoise", "flight", "flySpeed", "minFlySpeed", "climbRate", "flyHeight", "flightInterval", "swimDepth", "depthRange" };
-			bool copying, every;
+			internal bool copying, every;
 			internal void Like(CfgNode n)
 			{
 				foreach (string k in ways.Concat(node.GetValue("medium") == "water" ? new[] { "walkSpeed", "runSpeed" } : new string[0])) { string v = n.Get(k); if (v != null) node.SetValue(k, v, true); else node.RemoveValue(k); }

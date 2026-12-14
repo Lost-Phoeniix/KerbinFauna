@@ -126,7 +126,7 @@ namespace KerbinFauna
 			const int MapW = 256, MapH = 128;
 			sealed class Relief { public float[] alt = new float[MapW * MapH]; public string[] biome = new string[MapW * MapH]; public float top = 1f; }
 			readonly Dictionary<string, Relief> grounds = new Dictionary<string, Relief>();
-			Texture2D map; string mapOf; bool mapping; internal int fits;   // fits: share of the map it lives on, %
+			Texture2D map; string mapOf; internal int fits;   // fits: share of the map it lives on, %
 
 			void Map(CelestialBody b)
 			{
@@ -176,7 +176,7 @@ namespace KerbinFauna
 
 			// ---- for planet makers: the places of a world ----
 
-			bool placing; string tabled, biomeOpen; ConfigNode table;
+			internal bool placing, mapping; string tabled, biomeOpen; ConfigNode table;
 			HashSet<string> noted; int notedOf = -1;
 			HashSet<string> Noted()
 			{

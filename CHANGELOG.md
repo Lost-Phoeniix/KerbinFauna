@@ -6,9 +6,16 @@
   behaviour, watch it walk on moving ground at its real speed, and save it. It lives in the next flight, no restart needed.
 - The editor makes swarms: a bird as a flock of up to 65,000, a fish as a school of up to 20,000, drawn by the graphics card.
 - A triangle slider with a speed test: say what the animals may cost, and the editor says how many triangles fit.
-- A planet picker: every planet and moon with its air, ocean, gravity and biomes.
+- A planet picker: every planet and moon with its air, ocean, gravity and biomes, each with its own numbers, and a map of where the
+  creature can live. Click on the map for a spot where a herd always lives.
+- For beginners: a sample creature, "Behave like one of these animals", Low, Medium and High detail, and a line that says what is missing.
+- For experts: every setting, typed numbers, a newer model file under the same settings, and what the biomes of a world are like
+  (a `FAUNA_BIOMES` file for planet packs).
+- In flight, a paw button in the toolbar: where the nearest animals of a kind are, or why there are none. It shows the way and can put
+  some in front of you.
 - Animal packs: the editor builds any number of your creatures into one zip for SpaceDock and CKAN, with credits.
 - Levels of detail, made automatically from any model: fewer triangles and animation frames the further away an animal is.
+- For creators: `HABITAT` takes `minSlope`, `maxSlope`, `launchSites` and `spot`.
 - For creators: `MODEL` takes `glb`, `triangles`, `offset`, `tint`, `hide`, `lods` and `CLIP` nodes; `ANIMATION` takes `measure = false`;
   species take `author`, `licence` and `source`.
 - Hunters only charge from where they can still catch their prey. A spent one slows down, walks on and lies down.

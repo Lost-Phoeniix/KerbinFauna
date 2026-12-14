@@ -70,7 +70,7 @@ namespace KerbinFauna
 		}
 
 		/// <summary>Creatures with a .glb of their own: saved in the editor now, or installed.</summary>
-		static List<ConfigNode> WithGlb() => edited.Values.Concat(GameDatabase.Instance.GetConfigNodes("FAUNA_SPECIES").Where(n => !edited.ContainsKey(n.GetValue("name") ?? "")))
+		internal static List<ConfigNode> WithGlb() => edited.Values.Concat(GameDatabase.Instance.GetConfigNodes("FAUNA_SPECIES").Where(n => !edited.ContainsKey(n.GetValue("name") ?? "")))
 			.Where(n => !gone.Contains(n.GetValue("name") ?? "") && n.GetNode("MODEL")?.GetValue("glb") != null && File.Exists(GlbOf(n))).ToList();
 		static string GlbOf(ConfigNode n) => Path.Combine(KSPUtil.ApplicationRootPath, "GameData/" + n.GetNode("MODEL").GetValue("glb"));
 
@@ -178,7 +178,7 @@ namespace KerbinFauna
 			void Window(int id)
 			{
 				CelestialBody b = FlightGlobals.currentMainBody;
-				if (list == null || !list.Contains(who) && who != null || Event.current.type == EventType.Layout && here != hereWas) { list = catalogue.Species.Where(s => !here || catalogue.CanLiveOn(s, b.bodyName)).OrderBy(s => s.Title).ToList(); hereWas = here; }
+				if (list == null || !list.Contains(who) && who != null || Event.current.type == EventType.Layout && b.bodyName + here != listed) { list = catalogue.Species.Where(s => !here || catalogue.CanLiveOn(s, b.bodyName)).OrderBy(s => s.Title).ToList(); listed = b.bodyName + here; }
 				GUILayout.Label("Pick an animal.", text);
 				here = GUILayout.Toggle(here, " Only those of " + b.displayName.LocalizeRemoveGender());
 				scroll = GUILayout.BeginScrollView(scroll, GUILayout.Height(220f));
@@ -206,7 +206,7 @@ namespace KerbinFauna
 				if (GUILayout.Button("Close")) { open = false; if (button != null) button.SetFalse(false); }
 				GUI.DragWindow();
 			}
-			bool hereWas = true;
+			string listed;
 		}
 	}
 }
