@@ -260,7 +260,14 @@ namespace KerbinFauna
 			object def = List(doc, "materials")[i], pbr = Get(def, "pbrMetallicRoughness"), old = Get(Get(def, "extensions"), "KHR_materials_pbrSpecularGlossiness");
 			m.name = Str(def, "name");
 			float[] c = Floats(old, "diffuseFactor") ?? Floats(pbr, "baseColorFactor");
-			if (c != null) m.color = new Color(c[0], c[1], c[2], 1f).gamma;
+			string see = Has(def, "alphaMode") ? Str(def, "alphaMode") : "OPAQUE"; Color tint = c != null ? new Color(c[0], c[1], c[2], 1f).gamma : Color.white;
+			if (see != "OPAQUE")   // shortcut: half see-through is drawn as a hole or solid, until a model needs real glass
+			{
+				m.EnableKeyword("_ALPHATEST_ON"); m.SetFloat("_Cutoff", see == "MASK" && Has(def, "alphaCutoff") ? Mathf.Clamp((float)(double)Get(def, "alphaCutoff"), 0.01f, 1f) : 0.5f);
+				if (c != null) tint.a = c[3];
+			}
+			m.color = tint;
+			if (Has(def, "doubleSided") && (bool)Get(def, "doubleSided")) m.SetFloat("_Cull", 0f);   // fins and wings are often single sheets
 			Texture2D t = TextureOf(Get(old, "diffuseTexture") ?? Get(pbr, "baseColorTexture"));
 			if (t != null) m.mainTexture = t;
 			if (Has(pbr, "roughnessFactor")) m.SetFloat("_Glossiness", Mathf.Min(0.5f, 1f - (float)(double)Get(pbr, "roughnessFactor")));   // skin, not chrome

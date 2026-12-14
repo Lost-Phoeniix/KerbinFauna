@@ -12,6 +12,7 @@ Shader "KerbinFauna/FishSchool"
 		_Gloss ("Smoothness", Range(0, 1)) = 0.6
 		_MainTex ("Model colour", 2D) = "white" {}
 		_EmissionMap ("Model glow", 2D) = "black" {}
+		_Cutoff ("See-through below", Range(0, 1)) = 0.5
 	}
 	SubShader
 	{
@@ -20,6 +21,7 @@ Shader "KerbinFauna/FishSchool"
 		CGPROGRAM
 		#pragma surface surf Standard vertex:vert finalcolor:fog addshadow exclude_path:deferred
 		#pragma instancing_options procedural:setup   // DrawMeshInstancedIndirect: one instance per visible fish
+		#pragma multi_compile_local _ _ALPHATEST_ON   // an imported fish with see-through fins
 		#pragma target 4.5
 		#pragma only_renderers d3d11
 
@@ -36,6 +38,7 @@ Shader "KerbinFauna/FishSchool"
 		fixed4 _Color, _Belly, _Glow;
 		half _Gloss;
 		sampler2D _MainTex, _EmissionMap;
+		half _Cutoff;
 		float _Model, _GlowGain, _VisBase;   // _VisBase: where this draw's level starts in _Visible   // per draw (FishSchool): 1 for the species' own model, textured
 		#include "UnderwaterFog.cginc"   // KSP's underwater fog
 
@@ -92,7 +95,11 @@ Shader "KerbinFauna/FishSchool"
 			if (_Model > 0.5)
 			{
 				bool eye = IN.tex.x < -0.5;
-				o.Albedo = eye ? 0.02 : tex2D(_MainTex, IN.tex).rgb;
+				fixed4 c = tex2D(_MainTex, IN.tex);
+				#ifdef _ALPHATEST_ON
+				if (!eye) clip(c.a - _Cutoff);
+				#endif
+				o.Albedo = eye ? 0.02 : c.rgb;
 				o.Emission = eye ? 0 : tex2D(_EmissionMap, IN.tex).rgb * _GlowGain;
 				o.Smoothness = eye ? 0.95 : _Gloss;
 				o.Metallic = 0.1;

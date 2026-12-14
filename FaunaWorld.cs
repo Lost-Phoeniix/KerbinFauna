@@ -1055,12 +1055,14 @@ namespace KerbinFauna
 			return schoolCompute != null && schoolShader != null;
 		}
 
+		static void SeeThrough(Material m, SwarmModel s) { if (s.Cutoff > 0f) { m.EnableKeyword("_ALPHATEST_ON"); m.SetFloat("_Cutoff", s.Cutoff); } }
+
 		static FishSchool MakeSchool(SpeciesDef s, Visual v, int count, int seed, float depth, float range)
 		{
 			var fs = new FishSchool(schoolCompute, schoolShader, count, (float)s.Length, seed) { Depth = depth, DepthRange = range };
 			if (v.swarm == null) return fs;
 			fs.Cruise = (float)s.Stats.WalkSpeed; fs.Burst = Mathf.Max((float)s.Stats.RunSpeed, fs.Cruise); fs.HomeRadius = Mathf.Max(fs.HomeRadius, 1.5f * fs.Radius);
-			fs.UseModel(v.swarm.Levels, v.swarm.Pixels, v.swarm.Colour, null);
+			fs.UseModel(v.swarm.Levels, v.swarm.Pixels, v.swarm.Colour, null); SeeThrough(fs.Material, v.swarm);
 			fs.Material.SetColor("_Color", v.swarm.Mean); fs.Material.SetColor("_Belly", v.swarm.Mean); fs.Material.SetColor("_Glow", Color.black);
 			return fs;
 		}
@@ -1192,7 +1194,7 @@ namespace KerbinFauna
 			};
 			if (v.swarm == null) return f;
 			f.Lands = lands; f.UseModel(v.swarm.Levels[0], v.swarm.Vat, v.swarm.Colour); f.ModelPixels = v.swarm.Pixels; f.ClipSeconds = v.swarm.Seconds; f.WalkSpeed = v.swarm.Walk;
-			f.Material.SetColor("_Color", v.swarm.Mean);
+			f.Material.SetColor("_Color", v.swarm.Mean); SeeThrough(f.Material, v.swarm);
 			return f;
 		}
 

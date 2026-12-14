@@ -162,13 +162,14 @@ namespace KerbinFauna
 			e.node.SetValue("title", name, true); e.node.SetValue("mass", "0.2", true); e.node.SetValue("medium", bird ? "air" : "water", true);
 			if (bird) { e.node.SetValue("flyHeight", "15", true); e.node.SetValue("flySpeed", "9", true); e.node.SetValue("minFlySpeed", "5", true); }
 			else { a.SetValue("swim", e.TestClips()[0], true); e.node.SetValue("walkSpeed", "0.8", true); e.node.SetValue("runSpeed", "4", true); e.node.GetNode("HABITAT").SetValue("tags", "ocean", true); }
-			e.Size(0.35f); e.Rebuild(); e.Show(bird ? "fly" : "swim"); e.tab = 1; yield return Picture("single");
+			e.Size(0.35f); e.Rebuild(); e.Show(bird ? "fly" : "swim"); e.tab = 1; yield return Picture("single"); e.zoom = 0.55f; e.yaw = 70f; yield return Picture("close"); e.zoom = 1f; e.yaw = 120f;
 			float t = Time.realtimeSinceStartup; e.Many(bird ? 2000 : 5000); Note("  a swarm after " + (Time.realtimeSinceStartup - t).ToString("F2", ci) + " s: " + e.TestSwarm()); e.tab = 3;
 			yield return new WaitForSecondsRealtime(4f); yield return Picture("swarm");
 			yield return e.Bench();
 			e.Keep(int.MaxValue); t = Time.realtimeSinceStartup; e.Rebuild(); Note("  the whole model after " + (Time.realtimeSinceStartup - t).ToString("F2", ci) + " s: " + e.TestSwarm());
 			if (e.TestSwarm().StartsWith("none", StringComparison.Ordinal)) { e.tab = 3; yield return Picture("refused"); } else { yield return e.Bench(); e.tab = 2; yield return Picture("whole"); }
-			e.Keep(Math.Max(e.Fits, 600)); e.Rebuild(); Note("  fits: " + e.TestSwarm()); yield return e.Bench(); Note("  tried, target " + e.target + " ms: " + e.Tried); e.tab = 2; yield return Picture("tested");
+			e.Keep(Math.Max(e.Fits, 600)); e.Rebuild(); Note("  fits: " + e.TestSwarm());
+			string again = ""; for (int k = 0; k < 5; k++) { yield return e.Bench(); again += e.measured.ToString("F2", ci) + " "; } Note("  the same test five times, ms: " + again); Note("  tried, target " + e.target + " ms: " + e.Tried); e.tab = 2; yield return Picture("tested");
 			filming = true; StartCoroutine(ViewFilm("swarm-" + name));
 			IEnumerator Frames(int count, Action<float> each) { for (int k = 0; k < count; k++) { each((float)k / count); yield return null; } }
 			yield return Frames(240, u => e.yaw = 120f + 60f * u); yield return Frames(60, u => e.zoom = 0.5f * Mathf.Pow(0.4f, u)); yield return Frames(120, u => { }); e.zoom = 0.5f; e.Scare(); yield return Frames(150, u => { });

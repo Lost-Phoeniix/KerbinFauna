@@ -48,7 +48,8 @@ Everything is config. Nothing needs code, and every file can live in your own mo
 The easy way in: a "Creature editor" button at the right side of KSP's main menu. No Unity, no config files.
 
 1. **Open a model file.** A `.glb` (glTF Binary), as Sketchfab and Blender export it. It should be animated. Not read: files whose
-   meshes are compressed (Draco, meshopt) and shape keys; the editor says so.
+   meshes are compressed (Draco, meshopt) and shape keys; the editor says so. See-through parts (fins, feathers, fur) are cut out:
+   what is less than half solid is a hole, the rest is solid. There is no half-clear glass.
 2. **Model:** its length next to a Kerbal, turning it, its feet on the ground, a tint, and switching off parts. A slab or sphere the model was shown on is switched off
    by itself.
 3. **Animations:** which clip is standing, walking, running and so on. They are guessed from the names; check them by pressing
@@ -59,7 +60,7 @@ The easy way in: a "Creature editor" button at the right side of KSP's main menu
    versions for further away (50, 20 and 5 % of the triangles, fewer animation frames). Show them side by side, or zoom out and
    watch them change as in flight.
 5. **Watch it** on moving ground, at the speed it will have in game. A disc under each foot is green while the foot stays put and red
-   while it slides. Up to about 30 % off is normal even for good clips. "Slope" tilts the ground up to 35 degrees up or down. "Herd" lets a group of them live by their settings; "Scare them" makes them run.
+   while it slides; "Feet hold" means less than 30 % off, which is normal even for good clips. "Slope" tilts the ground up to 35 degrees up or down. "Herd" lets a group of them live by their settings; "Scare them" makes them run.
 6. **Behaviour:** food, prey, herd size, shyness, sleep, speeds in air and water. "Draw it as one big swarm" turns an animal of the
    air or the water into a GPU flock of up to 65,000 birds or school of up to 20,000 fish. A bird needs a flying clip, the others
    are optional (without a standing or walking one it never lands); a fish's tail beat is made by the game, not by its clip.

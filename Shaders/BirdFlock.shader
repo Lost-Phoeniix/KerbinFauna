@@ -10,6 +10,7 @@ Shader "KerbinFauna/BirdFlock"
 		_Color ("Far colour", Color) = (0.18, 0.17, 0.12, 1)
 		_MainTex ("Colour", 2D) = "white" {}
 		_Gloss ("Smoothness", Range(0, 1)) = 0.2
+		_Cutoff ("See-through below", Range(0, 1)) = 0.5
 	}
 	SubShader
 	{
@@ -19,6 +20,7 @@ Shader "KerbinFauna/BirdFlock"
 		// noforwardadd: lights besides the sun (a craft's floodlights) light the birds per vertex, not with another pass over every bird
 		#pragma surface surf Standard vertex:vert finalcolor:fog addshadow exclude_path:deferred noforwardadd
 		#pragma instancing_options procedural:setup
+		#pragma multi_compile_local _ _ALPHATEST_ON   // an imported bird with see-through parts
 		#pragma target 4.5
 		#pragma only_renderers d3d11
 
@@ -33,7 +35,7 @@ Shader "KerbinFauna/BirdFlock"
 		float4x4 _ToWorld;
 		float _Scale, _Ahead, _Model, _VisBase;
 		fixed4 _Color;
-		half _Gloss;
+		half _Gloss, _Cutoff;
 		sampler2D _MainTex;
 		#include "UnderwaterFog.cginc"
 
@@ -113,7 +115,11 @@ Shader "KerbinFauna/BirdFlock"
 
 		void surf(Input IN, inout SurfaceOutputStandard o)
 		{
-			o.Albedo = _Model > 0.5 ? tex2D(_MainTex, IN.tex).rgb : _Color.rgb;
+			fixed4 c = tex2D(_MainTex, IN.tex);
+			#ifdef _ALPHATEST_ON
+			if (_Model > 0.5) clip(c.a - _Cutoff);
+			#endif
+			o.Albedo = _Model > 0.5 ? c.rgb : _Color.rgb;
 			o.Smoothness = _Gloss;
 		}
 		void fog(Input IN, SurfaceOutputStandard o, inout fixed4 color) { KFUnderwaterFog(IN.worldPos, color); }

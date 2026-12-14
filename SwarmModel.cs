@@ -16,6 +16,7 @@ namespace KerbinFauna
 		public Mesh[] Levels;
 		public Texture2D Vat;
 		public Texture Colour;
+		public float Cutoff;   // where Colour is less solid than this it is see-through; 0: nowhere
 		public Color Mean = Color.grey;   // for the few triangles a far one is drawn with
 		public float[] Pixels;            // level k for animals at least this big on screen (birds: wingspan, fish: length)
 		public int[] Triangles;
@@ -98,7 +99,7 @@ namespace KerbinFauna
 				Animation a = go.GetComponentInChildren<Animation>();
 				string Has(params string[] c) => a == null ? null : c.FirstOrDefault(x => x != null && a[x] != null);
 				var parts = Parts(go); List<Piece> pieces = Cut(parts, out int nv);
-				if (nv > Mathf.Min(16384, SystemInfo.maxTextureSize)) throw new InvalidOperationException(nv.ToString("#,0") + " vertices, a swarm takes 16,384: give it fewer triangles");
+				if (nv > Mathf.Min(16384, SystemInfo.maxTextureSize)) throw new InvalidOperationException("the model is too detailed for that (" + nv.ToString("#,0") + " points; 16,384 is the most)");
 				if ((fly = Has(fly)) == null) throw new InvalidOperationException("a swarm of birds needs a flying clip");
 				r.Lands = Has(idle, walk) != null;
 				// fly 16, glide 1, idle 16, eat 12, walk 12 (BirdFlock.Frames)
@@ -236,10 +237,12 @@ namespace KerbinFauna
 			}
 			Texture Of(Material m) => m != null && m.HasProperty("_MainTex") ? m.mainTexture : null;
 			Color Tint(Material m) => m != null && m.HasProperty("_Color") ? m.color : Color.white;
-			List<Material> mats = pieces.Select(p => p.Mat).Distinct().ToList();
+			float Cut(Material m) => m != null && m.IsKeywordEnabled("_ALPHATEST_ON") ? m.GetFloat("_Cutoff") : 0f;
+			List<Material> mats = pieces.Select(p => p.Mat).Distinct().ToList(); Cutoff = mats.Max(m => Cut(m));
 			if (mats.Count == 1 && Of(mats[0]) != null && Tint(mats[0]) == Color.white) Colour = Of(mats[0]);
 			else
 			{
+				if (Cutoff > 0f) Cutoff = 0.5f;   // one for the whole sheet
 				int side = Mathf.CeilToInt(Mathf.Sqrt(mats.Count)), tile = Mathf.Min(1024, 2048 / side); const float edge = 0.02f;   // a margin, or neighbours bleed in at a distance
 				var sheet = Keep(new Texture2D(side * tile, side * tile, TextureFormat.RGBA32, true));
 				for (int i = 0; i < mats.Count; i++)
@@ -248,26 +251,26 @@ namespace KerbinFauna
 					Vector2 lo = Vector2.one * float.MaxValue, hi = -lo;
 					foreach (Piece p in pieces) if (p.Mat == mats[i]) for (int k = 0; k < p.Src.Length; k++) { lo = Vector2.Min(lo, uv[p.First + k]); hi = Vector2.Max(hi, uv[p.First + k]); }
 					Vector2 size = Vector2.Max(hi - lo, Vector2.one * 1e-3f); lo -= edge * size; size *= 1f + 2f * edge;
-					Copy(Of(mats[i]) ?? Texture2D.whiteTexture, tile, size, lo, sheet, i % side * tile, i / side * tile, Tint(mats[i]));
+					Copy(Of(mats[i]) ?? Texture2D.whiteTexture, tile, size, lo, sheet, i % side * tile, i / side * tile, Tint(mats[i]), Cut(mats[i]));
 					foreach (Piece p in pieces) if (p.Mat == mats[i]) for (int k = 0; k < p.Src.Length; k++) { Vector2 q = uv[p.First + k] - lo; uv[p.First + k] = new Vector2((i % side + q.x / size.x) / side, (i / side + q.y / size.y) / side); }
 				}
 				sheet.Apply(true, false); Colour = sheet;
 			}
-			var small = new Texture2D(64, 64, TextureFormat.RGBA32, false); Copy(Colour, 64, Vector2.one, Vector2.zero, small, 0, 0, Color.white);
-			Color sum = Color.clear; int step = Mathf.Max(1, nv / 500), n = 0;
-			for (int v = 0; v < nv; v += step, n++) sum += small.GetPixel((int)(Mathf.Repeat(uv[v].x, 1f) * 64f), (int)(Mathf.Repeat(uv[v].y, 1f) * 64f));
-			Mean = sum / Mathf.Max(n, 1); Mean.a = 1f;
+			var small = new Texture2D(64, 64, TextureFormat.RGBA32, false); Copy(Colour, 64, Vector2.one, Vector2.zero, small, 0, 0, Color.white, Cutoff);
+			Color sum = Color.clear; int step = Mathf.Max(1, nv / 500);
+			for (int v = 0; v < nv; v += step) { Color c = small.GetPixel((int)(Mathf.Repeat(uv[v].x, 1f) * 64f), (int)(Mathf.Repeat(uv[v].y, 1f) * 64f)); sum += c.a * new Color(c.r, c.g, c.b); }   // what is see-through doesn't colour it
+			Mean = sum / Mathf.Max(sum.a, 1e-3f); Mean.a = 1f;
 			UnityEngine.Object.DestroyImmediate(small);
 			return uv;
 		}
 
-		// a piece of a texture (which may not be readable) into another one, tinted
-		static void Copy(Texture from, int size, Vector2 scale, Vector2 offset, Texture2D to, int x, int y, Color tint)
+		// a piece of a texture (which may not be readable) into another one, tinted; see-through below half there if it was below `cut` here, else solid
+		static void Copy(Texture from, int size, Vector2 scale, Vector2 offset, Texture2D to, int x, int y, Color tint, float cut)
 		{
 			RenderTexture rt = RenderTexture.GetTemporary(size, size, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB), was = RenderTexture.active;
 			Graphics.Blit(from, rt, scale, offset);
 			RenderTexture.active = rt; to.ReadPixels(new Rect(0, 0, size, size), x, y); RenderTexture.active = was; RenderTexture.ReleaseTemporary(rt);
-			if (tint != Color.white) to.SetPixels(x, y, size, size, to.GetPixels(x, y, size, size).Select(c => c * tint).ToArray());
+			to.SetPixels(x, y, size, size, to.GetPixels(x, y, size, size).Select(c => { c *= tint; c.a = cut > 0f ? Mathf.Clamp01(c.a * 0.5f / cut) : 1f; return c; }).ToArray());
 		}
 
 		T Keep<T>(T o) where T : UnityEngine.Object { made.Add(o); return o; }
