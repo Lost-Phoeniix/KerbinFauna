@@ -42,8 +42,10 @@ RWStructuredBuffer<float> _Roll;     // its bank (rad, + into a left turn)
 StructuredBuffer<float> _Ground;     // ground heights (frame z): the coarse grid's nodes, then the fine (landing patch) grid's
 StructuredBuffer<float4> _Pred;      // threats: xyz and how far it scares (w)
 StructuredBuffer<float4> _Perch;     // its perch when the flock lands in trees: xyz, w 1 (w 0: its spot on the ground)
-RWStructuredBuffer<uint> _CellCount, _CellStart, _CellFill, _Sorted, _CellOf;   // the grid: birds per cell, where a cell's birds start in _Sorted
-StructuredBuffer<uint> _CountR, _StartR, _SortedR;   // the same, read only in Step (D3D11.0 allows a kernel 8 writable buffers)
+RWStructuredBuffer<uint> _CellCount, _CellStart, _CellFill, _CellOf;   // the grid: birds per cell, where a cell's birds start in _SPos
+RWStructuredBuffer<float4> _SPos, _SVel;   // the birds copied in cell order (Fill): a cell's neighbours read in a row, not scattered
+StructuredBuffer<uint> _CountR, _StartR;   // the same, read only in Step (D3D11.0 allows a kernel 8 writable buffers)
+StructuredBuffer<float4> _SPosR, _SVelR;
 uint _Cells, _MaxSeen;   // grid table size (a multiple of 1024, a power of two); how many in sight a bird heeds at most
 uint _Topo;              // 1 (a swarm): it flies with its TOPO nearest (starlings: about seven, Ballerini et al. 2008), not all in sight
 #define TOPO 7
@@ -105,7 +107,7 @@ void Bin(uint3 id : SV_DispatchThreadID)
 	if (h != 0xffffffffu) InterlockedAdd(_CellCount[h], 1);
 }
 
-// where each cell's birds start in _Sorted: a prefix sum over the cells in three passes (one block of 1024 cells per group, a cell
+// where each cell's birds start in _SPos: a prefix sum over the cells in three passes (one block of 1024 cells per group, a cell
 // per thread so neighbouring threads read neighbouring cells; then the blocks' totals; then each block's start added). One group
 // walking all cells (as before) read them 128 apart per thread at 65536 birds
 groupshared uint scanPart[1024];
@@ -149,7 +151,8 @@ void Fill(uint3 id : SV_DispatchThreadID)
 	uint h = _CellOf[i], slot;
 	if (h == 0xffffffffu) return;
 	InterlockedAdd(_CellFill[h], 1, slot);
-	_Sorted[_CellStart[h] + slot] = i;
+	slot += _CellStart[h];
+	_SPos[slot] = _PosR[i]; _SVel[slot] = _VelR[i];
 }
 
 // a new clip: the old one fades out over 0.2 s from where it was
@@ -199,21 +202,19 @@ void Step(uint3 id : SV_DispatchThreadID)
 		uint start = _StartR[h], end = start + _CountR[h];
 		for (uint k = start; k < end && seen < _MaxSeen; k++)
 		{
-			uint j = _SortedR[k];
-			float4 q = _PosR[j];
-			if (j == i) continue;
+			float4 q = _SPosR[k];   // itself: r 0, skipped below
 			float3 d = q.xyz - p;
 			float r = length(d);
 			if (r > _Sight || r < 1e-5) continue;
 			seen++;
 			if (q.w < 1.5)
 			{
-				float3 qv = _VelR[j].xyz;
+				float3 qv = _SVelR[k].xyz;
 				nAir++; velSum += qv; posSum += q.xyz;
 				if (r < sepR) sep -= d / r * (1 - r / sepR);
 				if (_Topo > 0 && r < nd[TOPO - 1])
 				{
-					float rs = r; uint js = j;
+					float rs = r; uint js = k;
 					[unroll] for (uint s = 0; s < TOPO; s++) if (rs < nd[s]) { float tr = nd[s]; uint tj = nj[s]; nd[s] = rs; nj[s] = js; rs = tr; js = tj; }
 				}
 			}
@@ -225,7 +226,7 @@ void Step(uint3 id : SV_DispatchThreadID)
 	if (_Topo > 0)
 	{
 		nAir = 0; velSum = 0; posSum = 0;
-		[unroll] for (uint z2 = 0; z2 < TOPO; z2++) if (nd[z2] < 1e8) { nAir++; velSum += _VelR[nj[z2]].xyz; posSum += _PosR[nj[z2]].xyz; }
+		[unroll] for (uint z2 = 0; z2 < TOPO; z2++) if (nd[z2] < 1e8) { nAir++; velSum += _SVelR[nj[z2]].xyz; posSum += _SPosR[nj[z2]].xyz; }
 	}
 	// threats: within its reach, the harder the nearer
 	float fear = 0; float2 flee = 0;

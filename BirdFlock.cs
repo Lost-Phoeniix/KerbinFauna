@@ -66,7 +66,7 @@ namespace KerbinFauna
 
 		readonly ComputeShader cs;
 		readonly int kStep, kCull, kClear, kBin, kScan, kScanTops, kScanAdd, kFill, kSummary, kShadeClear, kShadeSplat, kShadeBlurX, kShadeBlurY;
-		readonly ComputeBuffer cellCount, cellStart, cellFill, sorted, cellOf, blockSum;   // the neighbour grid (BirdFlock.compute)
+		readonly ComputeBuffer cellCount, cellStart, cellFill, sPos, sVel, cellOf, blockSum;   // the neighbour grid (BirdFlock.compute)
 		readonly int cells;
 		ComputeBuffer pos, vel, posNext, velNext;
 		readonly ComputeBuffer anim, state, roll, groundBuf, pred, alarm;
@@ -110,10 +110,10 @@ namespace KerbinFauna
 			cs.SetBuffer(kSummary, "_Partial", partial); cs.SetBuffer(kSummary, "_Hist", hist);
 			binW = Mathf.Max(0.25f, body * 3 * Mathf.Sqrt(count) / 40);
 			cells = Mathf.Max(1024, Mathf.NextPowerOfTwo(2 * count));
-			cellCount = new ComputeBuffer(cells, 4); cellStart = new ComputeBuffer(cells, 4); cellFill = new ComputeBuffer(cells, 4); sorted = new ComputeBuffer(count, 4); cellOf = new ComputeBuffer(count, 4); blockSum = new ComputeBuffer(cells / 1024, 4);
+			cellCount = new ComputeBuffer(cells, 4); cellStart = new ComputeBuffer(cells, 4); cellFill = new ComputeBuffer(cells, 4); sPos = new ComputeBuffer(count, 16); sVel = new ComputeBuffer(count, 16); cellOf = new ComputeBuffer(count, 4); blockSum = new ComputeBuffer(cells / 1024, 4);
 			foreach (int k in new[] { kClear, kBin, kScan, kScanTops, kScanAdd, kFill })
 			{
-				cs.SetBuffer(k, "_CellCount", cellCount); cs.SetBuffer(k, "_CellStart", cellStart); cs.SetBuffer(k, "_CellFill", cellFill); cs.SetBuffer(k, "_Sorted", sorted); cs.SetBuffer(k, "_CellOf", cellOf); cs.SetBuffer(k, "_BlockSum", blockSum);
+				cs.SetBuffer(k, "_CellCount", cellCount); cs.SetBuffer(k, "_CellStart", cellStart); cs.SetBuffer(k, "_CellFill", cellFill); cs.SetBuffer(k, "_SPos", sPos); cs.SetBuffer(k, "_SVel", sVel); cs.SetBuffer(k, "_CellOf", cellOf); cs.SetBuffer(k, "_BlockSum", blockSum);
 			}
 			pos = new ComputeBuffer(count, 16); vel = new ComputeBuffer(count, 16); posNext = new ComputeBuffer(count, 16); velNext = new ComputeBuffer(count, 16);
 			anim = new ComputeBuffer(count, 16); state = new ComputeBuffer(count, 16); roll = new ComputeBuffer(count, 4);
@@ -122,7 +122,7 @@ namespace KerbinFauna
 			args = new ComputeBuffer(5 * (MaxLevels + 1), 4, ComputeBufferType.IndirectArguments);
 			levelMin = new ComputeBuffer(MaxLevels, 4);
 			alarm = new ComputeBuffer(128 * 128, 4); alarm.SetData(new uint[128 * 128]); cs.SetBuffer(kStep, "_Alarm", alarm);   // BirdFlock.compute's ALARM squared
-			cs.SetBuffer(kStep, "_CountR", cellCount); cs.SetBuffer(kStep, "_StartR", cellStart); cs.SetBuffer(kStep, "_SortedR", sorted);
+			cs.SetBuffer(kStep, "_CountR", cellCount); cs.SetBuffer(kStep, "_StartR", cellStart); cs.SetBuffer(kStep, "_SPosR", sPos); cs.SetBuffer(kStep, "_SVelR", sVel);
 			cs.SetBuffer(kStep, "_Anim", anim); cs.SetBuffer(kStep, "_State", state); cs.SetBuffer(kStep, "_Roll", roll); cs.SetBuffer(kStep, "_Ground", groundBuf); cs.SetBuffer(kStep, "_Pred", pred); cs.SetBuffer(kStep, "_Perch", perchBuf);
 			cs.SetBuffer(kCull, "_Vis", vis); cs.SetBuffer(kCull, "_Args", args); cs.SetBuffer(kCull, "_LevelMin", levelMin); cs.SetBuffer(kCull, "_Ground", groundBuf); cs.SetBuffer(kShadeSplat, "_Ground", groundBuf);
 			Material = new Material(shader);
@@ -430,7 +430,7 @@ namespace KerbinFauna
 			cs.SetBuffer(kBin, "_PosR", pos); cs.Dispatch(kBin, (Count + 63) / 64, 1, 1);
 			cs.Dispatch(kScan, cells / 1024, 1, 1);
 			if (cells > 1024) { cs.Dispatch(kScanTops, 1, 1, 1); cs.Dispatch(kScanAdd, cells / 1024, 1, 1); }   // one block: its own starts are final
-			cs.Dispatch(kFill, (Count + 63) / 64, 1, 1);
+			cs.SetBuffer(kFill, "_PosR", pos); cs.SetBuffer(kFill, "_VelR", vel); cs.Dispatch(kFill, (Count + 63) / 64, 1, 1);
 			cs.SetBuffer(kStep, "_PosR", pos); cs.SetBuffer(kStep, "_VelR", vel); cs.SetBuffer(kStep, "_PosNext", posNext); cs.SetBuffer(kStep, "_VelNext", velNext);
 			cs.Dispatch(kStep, (Count + 63) / 64, 1, 1);
 			ComputeBuffer t = pos; pos = posNext; posNext = t;
@@ -598,7 +598,7 @@ namespace KerbinFauna
 
 		public void Dispose()
 		{
-			foreach (ComputeBuffer b in new[] { pos, vel, posNext, velNext, anim, state, roll, groundBuf, pred, alarm, perchBuf, cellCount, cellStart, cellFill, sorted, cellOf, blockSum, vis, args, levelMin, partial, hist, shadeN, shadeTmp }) b?.Release();
+			foreach (ComputeBuffer b in new[] { pos, vel, posNext, velNext, anim, state, roll, groundBuf, pred, alarm, perchBuf, cellCount, cellStart, cellFill, sPos, sVel, cellOf, blockSum, vis, args, levelMin, partial, hist, shadeN, shadeTmp }) b?.Release();
 			Gone(far); Gone(Material); Gone(cs);
 			if (shadeGo != null) { Gone(shadeGo); Gone(shadeMat); shadeTex.Release(); Gone(shadeTex); }
 		}
