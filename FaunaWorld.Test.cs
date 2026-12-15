@@ -80,8 +80,9 @@ namespace KerbinFauna
 			yield return new WaitForSecondsRealtime(3f);
 			if (scenes.Contains("editor")) yield return EditorScene(f.GetValue("glb"));
 			if (scenes.Contains("swarms")) foreach (string g in f.GetValue("glb").Split(';')) yield return SwarmEditor(g);
+			if (scenes.Contains("habitats")) yield return HabitatScene();
 			if (scenes.Contains("guide")) yield return GuideScene(f.GetValue("glb").Split(';').Select(g => g.Split('=').Last()).ToArray());
-			if (scenes == "editor" || scenes == "swarms" || scenes == "guide") { Finish(); yield break; }
+			if (scenes == "editor" || scenes == "swarms" || scenes == "guide" || scenes == "habitats") { Finish(); yield break; }
 			const string save = "kf_test";
 			Game game = GamePersistence.CreateNewGame(save, scenes.Contains("photo") || scenes.Contains("bestiary") || scenes.Contains("moments") ? Game.Modes.SCIENCE_SANDBOX : Game.Modes.SANDBOX, new GameParameters(), "Squad/Flags/default", GameScenes.SPACECENTER, EditorFacility.VAB);   // photo: R&D for the science
 			HighLogic.CurrentGame = game;
@@ -96,7 +97,7 @@ namespace KerbinFauna
 			yield return WaitFor(() => HighLogic.LoadedSceneIsFlight && FlightGlobals.ready && FlightGlobals.ActiveVessel != null && FaunaWorld.Instance != null, 600f, "flight");
 			yield return new WaitForSecondsRealtime(5f);
 			Note(FaunaWorld.Instance.TestCatalogue());
-			foreach (string s in scenes.Split(',')) if (s.Trim() == "finder") yield return FinderScene(); else if (s.Trim() != "editor" && s.Trim() != "swarms" && s.Trim() != "guide") yield return Scene(s.Trim());
+			foreach (string s in scenes.Split(',')) if (s.Trim() == "finder") yield return FinderScene(); else if (s.Trim() != "editor" && s.Trim() != "swarms" && s.Trim() != "guide" && s.Trim() != "habitats") yield return Scene(s.Trim());
 			Finish();
 		}
 
@@ -224,6 +225,39 @@ namespace KerbinFauna
 
 		// the same for a swarm: "name=model.glb", a bird (it has a flying clip) or a fish. Made a swarm, its speed tested at 600 triangles, with the
 		// whole model and with what the editor says fits; filmed; given homes on other worlds; saved
+		// the editor's bird and fish samples where they live: the flock over Parallax's wood (if installed), sent to land and roosting;
+		// the school under the sea with KSP's underwater fog
+		IEnumerator HabitatScene()
+		{
+			Note("== habitats"); FaunaWorld.CreatureEditor e = FaunaWorld.CreatureEditor.Instance; int n = 0;
+			IEnumerator Picture(string what) { yield return new WaitForSecondsRealtime(1.5f); ScreenCapture.CaptureScreenshot(Path.Combine(outDir, "habitat-" + n++.ToString("00") + "-" + what + ".png")); yield return new WaitForSecondsRealtime(0.5f); }
+			IEnumerator Frames(int count, Action<float> each) { for (int k = 0; k < count; k++) { each((float)k / count); yield return null; } }
+			void Check(string what, bool ok) => Note((ok ? "  ok: " : "  WRONG: ") + what);
+			e.Open(); e.TrySample(1); if (e.node == null) throw new Exception("no bird sample: " + e.status);
+			Check("the bird sample is a flier with a flock: " + e.node.GetValue("medium") + ", " + e.TestSwarm(), e.node.GetValue("medium") == "air" && e.TestBirds != null);
+			Note("  Parallax's trees here: " + FaunaWorld.CreatureEditor.CanWood);
+			if (FaunaWorld.CreatureEditor.CanWood) { e.trees = true; e.Gather(); }
+			e.zoom = 2.5f; e.tab = 3; yield return Picture("bird-flying");
+			filming = true; StartCoroutine(ViewFilm("habitat-bird"));
+			yield return Frames(150, u => e.yaw = 120f + 40f * u);
+			e.TestBirds.ModeLeft = 0f;   // land now
+			yield return Frames(900, u => e.yaw = 160f + 80f * u);
+			BirdFlock f = e.TestBirds; Note("  " + e.TestTrees + " oaks; the flock " + f.Now + ", " + f.Grounded + " of " + f.Alive + " down, " + f.Perched + " with a branch");
+			if (FaunaWorld.CreatureEditor.CanWood) Check("birds roost in the oaks", e.TestTrees > 50 && f.Perched > 0);
+			e.zoom = 0.8f; yield return Frames(240, u => e.yaw = 240f + 40f * u); e.Scare(); yield return Frames(240, u => { });
+			filming = false; yield return null; e.zoom = 0.8f; yield return Picture("bird-roost");
+			e.TrySample(2); if (e.node == null) throw new Exception("no fish sample: " + e.status);
+			Check("the fish sample is a swimmer with a school: " + e.node.GetValue("medium") + ", " + e.TestSwarm(), e.node.GetValue("medium") == "water");
+			yield return new WaitForSecondsRealtime(3f);
+			Check("KSP's underwater fog is on", Shader.GetGlobalVector("_LocalCameraDir").w > 0.5f && Shader.GetGlobalColor("_UnderwaterFogColor").b > 0.1f);
+			e.zoom = 1f; yield return Picture("fish-school");
+			filming = true; StartCoroutine(ViewFilm("habitat-fish"));
+			yield return Frames(240, u => e.yaw = 120f + 60f * u); yield return Frames(90, u => e.zoom = Mathf.Lerp(1f, 0.35f, u)); e.Scare(); yield return Frames(240, u => { }); yield return Frames(120, u => e.pitch = Mathf.Lerp(12f, -5f, u));
+			filming = false; yield return null; yield return Picture("fish-close");
+			e.TrySample(0); yield return new WaitForSecondsRealtime(1f); Check("back on land: no fog", Shader.GetGlobalVector("_LocalCameraDir").w < 0.5f);
+			e.Close();
+		}
+
 		IEnumerator SwarmEditor(string given)
 		{
 			string name = given.Substring(0, given.IndexOf('=')), glb = given.Substring(given.IndexOf('=') + 1); Note("== swarm editor: " + given);

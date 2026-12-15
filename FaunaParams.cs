@@ -35,8 +35,11 @@ namespace KerbinFauna
 		public CameraKey cameraExit = CameraKey.Tab;
 		[GameParameters.CustomParameterUI("Fragile HD camera", toolTip = "The HD camera's lens cracks in the open airstream (over 1 kPa) or over 8 g: fly it in a fairing or bay")]
 		public bool fragileHD = true;
+		[GameParameters.CustomParameterUI("Debug: put animals here", toolTip = "The \"Why don't I see it?\" window gets a button that puts a herd next to you, for looking at one")]
+		public bool debugPut = false;
 
 		public static bool Photography() => HighLogic.CurrentGame?.Parameters?.CustomParams<FaunaParams>()?.photography ?? true;
+		public static bool DebugPut() => HighLogic.CurrentGame?.Parameters?.CustomParams<FaunaParams>()?.debugPut ?? false;
 		public static bool FragileHD() => HighLogic.CurrentGame?.Parameters?.CustomParams<FaunaParams>()?.fragileHD ?? true;
 
 		/// <summary>The key chosen for leaving the camera view (Tab without a game).</summary>

@@ -36,6 +36,9 @@
 - Fish schools: crowded spots of a big school no longer fill up the search grid's cells into squares; schools of 8,000 fish
   and more step about 40 % faster on the GPU.
 - Bird swarms of 4,000 and more step about 15 % faster on the GPU (each bird reads its neighbours in a row from memory).
+- "Put some here" in the "Why don't I see it?" window only with the new setting "Debug: put animals here".
+- Creature editor: a sample bird and a sample fish beside the sample creature. Swimmers are shown under the sea with the
+  game's underwater fog and the surface overhead; with Parallax, "Trees" puts a flock over a wood of oaks to roost in.
 - Creature editor: a deleted creature is kept in `KerbinFauna/PluginData/Deleted`; a model exported again (Blender) comes in by itself.
 - Fixed: no animals lived on land above about 2.8 km, and fewer than meant on highlands and mountains.
 - Fixed: bird flocks met in the air over land above about 1.4 km never moved and were never drawn.

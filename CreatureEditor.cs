@@ -49,7 +49,7 @@ namespace KerbinFauna
 			internal float slope;   // degrees, uphill ahead
 			Quaternion Tilt => Quaternion.Euler(-slope, 0f, 0f);
 			float Rise => Mathf.Tan(slope * Mathf.Deg2Rad);
-			internal float yaw = 120f, zoom = 1f; float pitch = 12f, way, light = 50f, square = 1f;
+			internal float yaw = 120f, zoom = 1f, pitch = 12f; float way, light = 50f, square = 1f;
 			// what plays
 			internal string role = "walk";
 			internal bool side;
@@ -129,7 +129,7 @@ namespace KerbinFauna
 				StopAllCoroutines(); untest?.Invoke(); untest = null; testing = hidden = false;
 				Drop(); FreeLods();
 				if (model != null) { model.Dispose(); model = null; modelKey = null; }
-				if (stage != null) Destroy(stage);
+				ClearStage(); if (stage != null) Destroy(stage);
 				marks.Clear();
 				foreach (UnityEngine.Object o in new UnityEngine.Object[] { soilTex, soil, green, red, front, yellow, map }) if (o != null) Destroy(o);
 				foreach (Camera c in camsOff) if (c != null) c.enabled = true;
@@ -211,12 +211,19 @@ namespace KerbinFauna
 				catch (Exception e) { Failed(e); }
 			}
 
-			static string Sample => Path.Combine(GameData, "KerbinFauna/Sample/Sample creature.glb");
-			internal void TrySample()
+			// the samples (CREDITS.md): a land animal, a bird (the flitter) and a fish (the lumenfin's model, its clip named swim): file, author, licence, source, what to try
+			static readonly string[][] samples = {
+				new[] { "Sample creature", "Ryzom / Winch Gate Property Ltd.", "CC BY-SA 3.0", "ryzom.com", "Press Walking or Herd below the picture, and go through the tabs." },
+				new[] { "Sample bird", "Ryzom / Winch Gate Property Ltd.", "CC BY-SA 3.0", "ryzom.com", "A flock: it flies, lands and takes off. Trees below the picture (with Parallax) give it a wood to roost in." },
+				new[] { "Sample fish", "BlueMesh", "CC BY 4.0", "sketchfab.com/3d-models/paracheirodon-innesi---tetra-neon-2fabf5db754746b7b81ebfa0bbe99161", "A school under the sea, as the game draws it there. Scare them to see it burst." } };
+			static string Sample(int k) => Path.Combine(GameData, "KerbinFauna/Sample/" + samples[k][0] + ".glb");
+			internal void TrySample(int k = 0)
 			{
-				Import(Sample); if (node == null) return;
-				node.SetValue("title", "Sample creature", true); node.SetValue("author", "Ryzom / Winch Gate Property Ltd.", true); node.SetValue("licence", "CC BY-SA 3.0", true); node.SetValue("source", "ryzom.com", true); fresh = true;
-				status = "A creature to try things with. Press Walking or Herd below the picture, and go through the tabs.";
+				string[] s = samples[k];
+				Import(Sample(k)); if (node == null) return;
+				node.SetValue("title", s[0], true); node.SetValue("author", s[1], true); node.SetValue("licence", s[2], true); node.SetValue("source", s[3], true); fresh = true;
+				if (k > 0) Many(k == 1 ? 1000 : 5000);   // the swarm the Behaviour tab's switch starts
+				status = "A " + s[0].Substring(7) + " to try things with. " + s[4];
 			}
 
 			// stiff parts bigger than the whole animated body: the slab or sphere a model was shown on. Measured with it, the animal came out too small
@@ -436,7 +443,7 @@ namespace KerbinFauna
 			// what stands on the stage goes, with the meshes baked for it
 			void Drop()
 			{
-				Still(); Disband(one); Disband(many); one = many = null; world.Members.Clear(); feet.Clear(); vis?.swarm?.Dispose(); Unpaint();
+				Still(); Wood(false); Disband(one); Disband(many); one = many = null; world.Members.Clear(); feet.Clear(); vis?.swarm?.Dispose(); Unpaint();
 				if (vis != null) while (vis.pool.Count > 0) { NearModel m = vis.pool.Pop(); if (m.go != null) Destroy(m.go); }
 				if (vis != null && model != null) foreach (Level l in vis.levels) { Free(l.parts, l == vis.levels[0]); foreach (Flip f in l.flips.Values) foreach (List<DrawPart> frame in f.frames) Free(frame, false); }
 				if (def != null && visuals != null) visuals.Remove(def);
@@ -471,7 +478,7 @@ namespace KerbinFauna
 				Still(); Disband(many); many = null; world.Members.Clear();
 				herdTime = 0; herding = true; solo = null; side = false;
 				int n = SwarmSize(def); SpeciesStats t = def.Stats;
-				if (vis.swarm != null && t.Medium == Medium.Air && FlockReady()) birds = MakeFlock(def, vis, n, 7, (float x, float y, out float z) => { z = 0f; return true; }, null, true);
+				if (vis.swarm != null && t.Medium == Medium.Air && FlockReady()) { birds = MakeFlock(def, vis, n, 7, (float x, float y, out float z) => { z = 0f; return true; }, trees ? (BirdFlock.PerchFn)Perch : null, true); if (trees) birds.CanopyAt = Canopy; }
 				else if (vis.swarm != null && t.Medium == Medium.Water && SchoolReady()) fishes = MakeSchool(def, vis, n, 7, (float)t.SwimDepth, (float)t.DepthRange);
 				if (Swarming) { slope = 0f; mid = birds != null ? new Vector3(0f, 0f, birds.FlyHeight) : new Vector3(0f, 0f, -fishes.Depth); wide = birds != null ? 3f * (float)def.Length * Mathf.Pow(n, 1f / 3f) : fishes.Radius; return; }
 				many = Band(def.HerdMax); world.Members.Add(many.member);
@@ -573,6 +580,7 @@ namespace KerbinFauna
 				bool sea = node != null && node.GetValue("medium") == "water";   // a swimmer is shown in the sea
 				CelestialBody home = sea || node == null ? null : Worlds().FirstOrDefault(b => b.bodyName == looking && livesOn.Contains(b.bodyName)) ?? Worlds().FirstOrDefault(b => livesOn.Contains(b.bodyName));
 				cam.backgroundColor = sea ? new Color(0.05f, 0.24f, 0.34f) : home != null && !home.atmosphere ? new Color(0.02f, 0.02f, 0.03f) : new Color(0.50f, 0.62f, 0.74f); soil.color = sea ? new Color(1f, 0.85f, 1f) : home != null && !home.ocean ? Dust(home) : Color.white;
+				Water(sea && def != null);
 				arrow.SetActive(one != null && tab == 0 && !herding && !side);
 				if (one != null) { float big = 0.25f * (float)Math.Max(def.Length, def.Width); arrow.transform.localPosition = Tilt * new Vector3(0f, 0.01f * big, (float)def.Length * 0.5f + 0.6f * big); arrow.transform.localRotation = Tilt; arrow.transform.localScale = Vector3.one * big; }
 				kerbal.SetActive(one != null && !herding);
@@ -581,6 +589,7 @@ namespace KerbinFauna
 				one.near[0].go.SetActive(!herding);
 				float dt = paused ? 0f : Time.deltaTime;
 				if (Swarming) { if (hidden) Ground(mid.x, mid.y); else Swarm(dt); } else if (herding && many != null) Roam(dt); else Act(dt);
+				Wood(trees && birds != null);
 			}
 
 			// a dry world's own colour, from its picture from space
@@ -712,7 +721,7 @@ namespace KerbinFauna
 				z /= Mathf.Cos(slope * Mathf.Deg2Rad);   // speeds and places count level, as in flight: the way along a slope is longer
 				ground.transform.localRotation = Tilt * Quaternion.Euler(90f, 0f, 0f);
 				square = Mathf.Pow(10f, Mathf.Round(Mathf.Log10(Mathf.Max((float)def.Length, 0.01f)))) * 0.5f;
-				float tile = 10f * square, size = Mathf.Max(herding ? 400f : 40f, 400f * square); ground.transform.localPosition = Vector3.zero; ground.transform.localScale = new Vector3(size, size, 1f);
+				float tile = 10f * square, size = node?.GetValue("medium") == "water" ? 4000f : Mathf.Max(herding ? 400f : 40f, 400f * square);   // under water: on into the fog (dark from 300 m on Kerbin) ground.transform.localPosition = Vector3.zero; ground.transform.localScale = new Vector3(size, size, 1f);
 				soil.mainTextureScale = Vector2.one * (size / tile); soil.mainTextureOffset = new Vector2(Mathf.Repeat((x - size * 0.5f) / tile, 1f), Mathf.Repeat((z - size * 0.5f) / tile, 1f));
 			}
 
@@ -919,7 +928,7 @@ namespace KerbinFauna
 				if (node == null)
 				{
 					GUILayout.Label("Open a .glb file, the format Sketchfab and Blender export (glTF Binary). Take an animated model, with a walk if it is to walk.\n\nThe rest is done here: which animation is which, its size, its levels of detail, how it behaves and where it lives.");
-					if (File.Exists(Sample) && GUILayout.Button("Try it with the sample creature", GUILayout.Height(34))) next = TrySample;
+					for (int k = 0; k < samples.Length; k++) { int s = k; if (File.Exists(Sample(s)) && GUILayout.Button("Try it with the " + samples[s][0].ToLowerInvariant(), GUILayout.Height(34))) next = () => TrySample(s); }
 					if (draft == null) draft = Kept() ?? new ConfigNode();
 					if (draft.GetNode("FAUNA_SPECIES") is ConfigNode d && GUILayout.Button("Go on with " + Called(d) + " (not saved)", GUILayout.Height(34))) next = () => Edit(d, draft.GetValue("file"));
 					GUILayout.Space(12); PackPart(); GUILayout.Space(12); PlacesPart();
@@ -1502,6 +1511,7 @@ namespace KerbinFauna
 				}
 				if (GUILayout.Toggle(herding, vis.swarm != null ? "Swarm" : "Herd", GUI.skin.button) != herding) next = herding ? (Action)(() => Show(role)) : Gather;
 				if (herding && GUILayout.Button("Scare them")) next = Scare;
+				if (birds != null && CanWood && GUILayout.Toggle(trees, "Trees", GUI.skin.button) != trees) next = () => { trees = !trees; Gather(); };   // a new flock: one that sat in the trees would sit on air
 				GUILayout.EndHorizontal();
 				GUILayout.BeginHorizontal();
 				if (GUILayout.Button(paused ? "Play" : "Pause", GUILayout.Width(70))) paused = !paused;

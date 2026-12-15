@@ -47,7 +47,9 @@ Everything is config. Nothing needs code, and every file can live in your own mo
 ### The creature editor
 
 The easy way in: the paw button in KSP's own bar at the edge of the main menu. No Unity, no config files. No model at hand? Press
-"Try it with the sample creature". The bottom line says what is still missing, "Next" leads through the tabs, pointing at a name
+"Try it with the sample creature", "... sample bird" or "... sample fish". A flock or school shows where it lives: fish under the
+sea as the game draws it there, birds over flat ground or (with Parallax installed: "Trees" below the picture) a wood of
+Parallax's oaks to roost in. The bottom line says what is still missing, "Next" leads through the tabs, pointing at a name
 explains it, and a click on any number lets you type it. Unsaved work is asked about before it goes, and a copy of it is kept.
 
 1. **Open a model file.** A `.glb` (glTF Binary), as Sketchfab and Blender export it. It should be animated. Not read: files whose
@@ -81,7 +83,7 @@ explains it, and a click on any number lets you type it. Unsaved work is asked a
    "My creatures" opens, renames and deletes them.
 
 **"Why don't I see it?"** In flight, the paw button in the toolbar says where the nearest animals of a kind are, or why there are none,
-and shows the way. It can put some in front of you to look at (no science from those), give your own creature a home where you stand,
+and shows the way. With "Debug: put animals here" ticked on the settings page it can put some in front of you to look at (no science from those), give your own creature a home where you stand,
 and read your creatures' files again after you changed them.
 
 **Animal pack:** tick any of your creatures and press "Build the animal pack". `AnimalPacks/` in the KSP folder then holds a zip that

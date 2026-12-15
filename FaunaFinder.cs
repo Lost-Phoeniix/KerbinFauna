@@ -217,7 +217,7 @@ namespace KerbinFauna
 					GUILayout.Label(Known(who) + ": " + answer, text);
 					GUILayout.BeginHorizontal();
 					GUI.enabled = way != null; if (GUILayout.Button("Show me the way")) shown = 120f; GUI.enabled = true;
-					if (GUILayout.Button("Put some here")) next = PutHere;
+					if (FaunaParams.DebugPut() && GUILayout.Button("Put some here")) next = PutHere;   // a debug setting: it skips where they live
 					GUILayout.EndHorizontal();
 					ConfigNode n = (own ?? (own = WithGlb())).FirstOrDefault(x => x.GetValue("name") == who.Name);
 					if (n != null)
