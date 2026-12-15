@@ -41,6 +41,7 @@ namespace KerbinFauna
 		readonly Vector4[] predScratch = new Vector4[2 * MaxPredators];   // per predator: position + scare radius, then its velocity
 		const int MaxPredators = 16;
 		float time, ahead;
+		const int FineFrom = 8000;   // fish: from here on the grid's cells are half the sight wide (StepFine; rig 2026-12-15: 1.1 -> 0.8 ms a step at 20000, 50 % slower at 3000)
 		public const float Spacing = 1.5f;   // body lengths each fish keeps from the next
 		public float SimHz = 25;   // Advance steps the school this often; the shader moves each fish along its velocity in between
 
@@ -49,7 +50,7 @@ namespace KerbinFauna
 			Count = count; Body = body;
 			cs = UnityEngine.Object.Instantiate(compute);   // a copy of its own: buffers bound to a shared one would be the last school's
 			kClear = cs.FindKernel("Clear"); kCount = cs.FindKernel("Count"); kScanBlocks = cs.FindKernel("ScanBlocks"); kScanSums = cs.FindKernel("ScanSums");
-			kAddSums = cs.FindKernel("AddSums"); kScatter = cs.FindKernel("Scatter"); kStep = cs.FindKernel("Step"); kCull = cs.FindKernel("Cull");
+			kAddSums = cs.FindKernel("AddSums"); kScatter = cs.FindKernel("Scatter"); kStep = cs.FindKernel(count >= FineFrom ? "StepFine" : "Step"); kCull = cs.FindKernel("Cull");
 			pos = new ComputeBuffer(count, 16); vel = new ComputeBuffer(count, 16);
 			posNext = new ComputeBuffer(count, 16); velNext = new ComputeBuffer(count, 16);
 			table = 1024; while (table < count * 2) table *= 2;
@@ -141,7 +142,7 @@ namespace KerbinFauna
 			int n = Mathf.Min(predatorCount, MaxPredators);
 			for (int i = 0; i < n; i++) { predScratch[2 * i] = predators[i]; predScratch[2 * i + 1] = predatorVel != null ? predatorVel[i] : Vector4.zero; }
 			pred.SetData(predScratch, 0, 0, 2 * MaxPredators);
-			cs.SetInt("_Count", Count); cs.SetInt("_Table", (int)table); cs.SetInt("_PredCount", n); cs.SetInt("_Blocks", (int)table / 1024);
+			cs.SetInt("_Count", Count); cs.SetInt("_Split", Count >= FineFrom ? 2 : 1); cs.SetInt("_Table", (int)table); cs.SetInt("_PredCount", n); cs.SetInt("_Blocks", (int)table / 1024);
 			cs.SetFloat("_Dt", dt); cs.SetFloat("_Cell", Mathf.Max(Body * Sight, 0.15f)); cs.SetFloat("_Spacing", Spacing); cs.SetFloat("_Radius", Radius); cs.SetFloat("_Time", time);   // _Cell: how far a fish sees (the search reads the 27 cells round it)
 			cs.SetFloat("_Cruise", Cruise); cs.SetFloat("_Burst", Burst); cs.SetFloat("_Accel", Accel); cs.SetFloat("_TurnRate", TurnRate); cs.SetFloat("_Body", Body);
 			cs.SetFloat("_Depth", Depth); cs.SetFloat("_DepthRange", DepthRange); cs.SetFloat("_HomeRadius", HomeRadius); cs.SetFloat("_Fear", 0);

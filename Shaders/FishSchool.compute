@@ -11,10 +11,23 @@
 #pragma kernel ScanSums
 #pragma kernel AddSums
 #pragma kernel Scatter
-#pragma kernel Step
+#pragma kernel Step SPLIT=1
+#pragma kernel StepFine SPLIT=2
 #pragma kernel Cull
 
-#define MAXCELL 160       // fish read from one cell at most (cells are sight-sized: about 30-60 in a school): a cap for freak pile-ups
+#ifndef SPLIT   // the other kernels: none given
+#define SPLIT 1
+#endif
+#if SPLIT == 2   // the same step for big schools, its cells half the sight: fixed loops, unrolled (read from _Split they ran slower)
+#define STEP StepFine
+#define MAXCELL 40      // fish read from one cell at most (a half-sight cell: 8-12 in a school, more where it packs)
+#else
+#define STEP Step
+#define MAXCELL 160     // (a sight-sized cell: 60-100 in a school, more where it packs)
+#endif
+// A fuller cell is read evenly (every 2nd, 3rd... fish, from a spot that moves each step) and each fish read pushes for all it stands
+// for. Before, the first 160 were read and the rest went unseen: they pushed nobody away, more crowded in, and the school filled the
+// grid's cells into squares.
 #define DEAD 0xffffffff
 
 RWStructuredBuffer<float4> _Pos;      // xyz, w: 0 dead, else 1 + seconds it has been alone (nobody in sight; read this step)
@@ -36,6 +49,7 @@ RWStructuredBuffer<float> _Roll;      // per fish: its roll (rad, + into a left 
 RWStructuredBuffer<float4> _State;    // per fish: x seconds to its next kick, y glide speed, z heading it turns to, w its speed factor
 StructuredBuffer<float4> _Groups;     // the school's groups (FishSchool.Summarise, twice a second): centre xyz, w fish; biggest first
 
+uint _Split;   // 1: cells as wide as the sight; 2: half that (FishSchool.cs: from 8000 fish, where it pays)
 uint _Count, _Table, _PredCount, _Blocks, _GroupCount;
 float _SeeGroups;   // how far a fish sees another group of fish (m, under water)
 float _Dt, _Cell, _Time;
@@ -45,7 +59,7 @@ float _Sep, _Align, _Coh, _Radius, _Spacing;   // _Radius: the packed school's r
 float3 _Centre, _Heading;   // the whole school's centre and mean heading (from the CPU twice a second): only for a fish with nobody in sight
 
 uint Hash(int3 c) { return ((uint)(c.x * 73856093) ^ (uint)(c.y * 19349663) ^ (uint)(c.z * 83492791)) % _Table; }
-int3 CellOf(float3 p) { return (int3)floor(p / _Cell); }
+int3 CellOf(float3 p) { return (int3)floor(p * _Split / _Cell); }   // big schools: cells half the sight (the 125 round a fish, less those wholly out of sight, hold half the fish 27 sight-sized ones do)
 float Wrap(float a) { return a - 6.2831853 * floor((a + 3.1415927) / 6.2831853); }   // to -pi..pi
 // The water itself moves: slow eddies (15-70 m across, drifting, different at each depth) that carry the fish. Divergence-free
 // (from a stream function), so it shears and folds a school into clouds and tendrils without bunching or emptying it.
@@ -127,7 +141,7 @@ void Scatter(uint3 id : SV_DispatchThreadID)
 	_SortPos[dst] = _Pos[i]; _SortVel[dst] = _Vel[i];
 }
 [numthreads(256, 1, 1)]
-void Step(uint3 id : SV_DispatchThreadID)
+void STEP(uint3 id : SV_DispatchThreadID)
 {
 	uint i = id.x;
 	if (i >= _Count) return;
@@ -152,19 +166,24 @@ void Step(uint3 id : SV_DispatchThreadID)
 	uint seen = 0;
 	float inf1 = 0, inf2 = 0, dp1 = 0, dp2 = 0, vz1 = 0, vz2 = 0;
 	int3 c = CellOf(p);
-	for (int dz = -1; dz <= 1; dz++)
-	for (int dy = -1; dy <= 1; dy++)
-	for (int dx = -1; dx <= 1; dx++)
+	uint turn = i + (uint)(_Time * 25);
+	float cw = _Cell / SPLIT;   // a cell's width
+	for (int dz = -SPLIT; dz <= SPLIT; dz++)
+	for (int dy = -SPLIT; dy <= SPLIT; dy++)
+	for (int dx = -SPLIT; dx <= SPLIT; dx++)
 	{
+		float3 lo = (c + int3(dx, dy, dz)) * cw, gap = max(max(lo - p, p - lo - cw), 0);
+		if (dot(gap, gap) > _Cell * _Cell) continue;   // no part of this cell in sight
 		uint h = Hash(c + int3(dx, dy, dz));
-		uint s = _CellStartR[h], e = s + min(_CellCountR[h], MAXCELL);
-		for (uint k = s; k < e; k++)
+		uint s = _CellStartR[h], e = s + _CellCountR[h], every = max(1, (e - s + MAXCELL - 1) / MAXCELL);
+		float many = every;
+		for (uint k = s + turn % every; k < e; k += every)
 		{
 			float3 d = _SortPosR[k].xyz - p;   // towards the neighbour
 			float r = length(d);
 			if (r > _Cell || r < 1e-5) continue;   // r ~ 0: the fish itself
 			seen++;
-			if (r < rr) rep -= d / r * (1 - r / rr);
+			if (r < rr) rep -= d / r * (1 - r / rr) * many;
 			float rh = length(d.xy);
 			if (rh < 1e-4) continue;
 			// angles from dot and cross products (no trigonometry per neighbour): theta where it is seen (0 ahead), dphi how
