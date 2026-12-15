@@ -9,8 +9,9 @@ Model sources and licences: `CREDITS.md`.
 
 ## Install
 
-1. You need KSP 1.12 (made and tested on 1.12.5). Fish schools and bird flocks need DirectX 11, which is KSP's default on Windows;
-   on Linux, Mac or with `-force-glcore` they are drawn as ordinary herds. Only Windows has been tested.
+1. You need KSP 1.12 (made and tested on 1.12.5), or KSP Retooled. Fish schools and bird flocks need DirectX 11 in KSP 1.12, which
+   is its default on Windows; on Linux, Mac or with `-force-glcore` they are drawn as ordinary herds. In KSP Retooled they also run
+   on DirectX 12, Vulkan and OpenGL (tested on Windows); on a Mac (Metal) they are drawn as herds for now.
 2. Unzip the release and copy its `GameData/KerbinFauna` folder into your KSP `GameData` folder. When updating, delete the old
    `GameData/KerbinFauna` first. Creatures you made are safe: they are in folders of their own (`GameData/MyAnimals`).
 3. Optional: Module Manager gives Kerbals on EVA the digital camera.
@@ -72,7 +73,7 @@ explains it, and a click on any number lets you type it. Unsaved work is asked a
 6. **Behaviour:** start with "Behave like one of these animals", then change what you like: food, prey, herd size, shyness, sleep, speeds in air and water. "Draw it as one big swarm" turns an animal of the
    air or the water into a GPU flock of up to 65,000 birds or school of up to 20,000 fish. A bird needs a flying clip, the others
    are optional (without a standing or walking one it never lands); a fish's tail beat is made by the game, not by its clip.
-   Swarms need DirectX 11, like the mod's own. "Show all settings" lists the rest of what a `FAUNA_SPECIES` takes.
+   Swarms need DirectX 11 (in KSP Retooled also DirectX 12, Vulkan or OpenGL), like the mod's own. "Show all settings" lists the rest of what a `FAUNA_SPECIES` takes.
 7. **Home:** kinds of places (any world whose maker noted them, see `FAUNA_BIOMES`), and any planet or moon by name, with its air,
    ocean, gravity and biomes as the game has them. A flier on a world without air is allowed, with a warning. Bodies without
    ground (Jool, the Sun) can't be picked yet. Every world has its own numbers: herds per km², height, steepness, latitude. The map
@@ -274,10 +275,11 @@ explicit `HABITAT { body = ... }`. `disabledBodies` in `settings.cfg` switches a
   materials are switched to it at load), bone props placed by fitting the Blender-to-Unity mapping on the skeleton's bone
   positions (`fauna-tools/prop_to_json.py`), and a check render per creature (`work/kk/fauna-bundle/sheet.png`).
 - **Platforms:** on stock KSP the GPU flocks and schools need DirectX 11 (the default on Windows); elsewhere they are drawn as
-  herds. **KSP Retooled** (Unity 6.7) runs the mod unchanged and draws the models, but the close-up animated models don't play
-  their clips with this Unity 2019 bundle. Not supported in 1.0. The way there, prepared but never built: a Unity 6 build of the
-  bundle (`work/kk/fauna-tools/build-fauna-bundle6.ps1`, Unity 6000.7.0b11, `work/kk/unity6/Assets/Editor/KF6Pack.cs`), which
-  the mod would pick up as `<bundle>-unity6-<windows|linux|macosx>.bundle` next to any `MODEL { bundle }` (`FaunaWorld.ForThisUnity`).
+  herds. **KSP Retooled** (Unity 6) gets its own builds of the bundle, `fauna-unity6-<windows|linux|macosx>.bundle`, which the
+  mod picks next to any `MODEL { bundle }` (`FaunaWorld.ForThisUnity`): Windows for DirectX 11 and 12, Vulkan and OpenGL Core,
+  Linux for Vulkan and OpenGL Core, Mac for Metal. Built by `work/kk/fauna-tools/build-fauna-bundle6.ps1` (Unity 6000.7.0b11,
+  `work/kk/unity6/Assets/Editor/KF6Pack.cs`), which drops the swarm shaders' `only_renderers d3d11`. Flocks and schools run there
+  on all but Metal (`FaunaWorld.SwarmsRun`; no Mac to test on).
 - **Fish schools:** `MODEL { school = 20000 }` on a swimmer draws each of its herds as a GPU school of that many fish
   (`FishSchool.cs`, `Shaders/FishSchool.compute`/`.shader`, shipped in `fauna.bundle`), the species' length per fish. The
   herd stays in the ecology (hunting, scaring); craft and Kerbals in the water scare the school. Per frame a GPU pass culls the

@@ -206,7 +206,7 @@ namespace KerbinFauna
 			for (int k = 0; k < levels; k++) n[k] = (int)a[5 * k + 1];
 			return n;
 		}
-		public void DrawnNow(out int near, out int far) { int[] n = DrawnNow(); far = n[n.Length - 1]; near = 0; for (int k = 0; k < n.Length - 1; k++) near += n[k]; }
+		public void DrawnNow(out int near, out int far) { int[] n = DrawnNow(); near = far = 0; if (n.Length == 0) return; far = n[n.Length - 1]; near = 0; for (int k = 0; k < n.Length - 1; k++) near += n[k]; }
 
 		float sinceSummary, requestedAt; bool summaryPending; Vector4[] velCache;
 		public int Readbacks, ReadbackErrors, ReadbacksLost;   // for the tests

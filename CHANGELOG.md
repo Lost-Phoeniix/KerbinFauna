@@ -19,6 +19,8 @@
 - Layers of air: a flier can live high up in a band of heights, on any world, Jool and the worlds without ground too. Its flocks fly
   there day and night and never land. `HABITAT` takes `minHeight` and `maxHeight`; the editor shows the heights as a graph.
 - Editor: "Add to all biomes", and a list of everything the creature will be saved with, to check before saving.
+- KSP Retooled: its own builds of the models for Windows, Linux and Mac. The close-up animals move there now, and fish schools and
+  bird flocks run on DirectX 11 and 12, Vulkan and OpenGL (a Mac draws them as herds for now).
 - How each model stands on its feet is measured once and kept (`measured.txt`, and `PluginData/measured.cfg` for your own creatures):
   the animals load in about 4 s at the first flight instead of 40.
 - For creators: `MODEL` takes `glb`, `triangles`, `offset`, `tint`, `hide`, `lods` and `CLIP` nodes; `ANIMATION` takes `measure = false`;

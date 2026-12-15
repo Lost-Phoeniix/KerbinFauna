@@ -1354,7 +1354,7 @@ namespace KerbinFauna
 					if (on)
 					{
 						Slide("How many", m, k, 1000f, 50f, water ? 20000f : 65000f, "", true, true);
-						GUILayout.Label((water ? "The tail beat is made by the game, not by your clip. " : "") + "Needs DirectX 11 (Windows); others see a herd.", small);
+						GUILayout.Label((water ? "The tail beat is made by the game, not by your clip. " : "") + "Needs DirectX 11 (Windows; in KSP Retooled also DirectX 12, Vulkan or OpenGL); others see a herd.", small);
 						if (vis != null && vis.noSwarm != null)
 						{
 							GUILayout.Label("No swarm yet, only a herd of up to " + N(F(node, "herdMax", 10f)) + ": " + vis.noSwarm + ".", warn);

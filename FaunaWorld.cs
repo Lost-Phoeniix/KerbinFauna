@@ -648,8 +648,17 @@ namespace KerbinFauna
 			return File.Exists(six) ? six : file;
 		}
 
-		// the swarm shaders are made for DirectX 11 only; OpenGL has compute shaders too, but would run nothing
-		static bool SwarmsRun => SystemInfo.supportsComputeShaders && SystemInfo.graphicsDeviceType == GraphicsDeviceType.Direct3D11;
+		// the swarm shaders: stock KSP's fauna.bundle has them for DirectX 11 only; KSP Retooled's Unity 6 bundles (fauna-unity6-*) also
+		// for DirectX 12 and Vulkan. shortcut: they are compiled for Metal and OpenGL Core too, but untested (no Mac here): herds there until a run shows swarms work
+		static bool SwarmsRun
+		{
+			get
+			{
+				GraphicsDeviceType g = SystemInfo.graphicsDeviceType;
+				bool six = ForThisUnity(Path.Combine(KSPUtil.ApplicationRootPath, "GameData/KerbinFauna/fauna.bundle")).Contains("-unity6-");
+				return SystemInfo.supportsComputeShaders && (g == GraphicsDeviceType.Direct3D11 || six && (g == GraphicsDeviceType.Direct3D12 || g == GraphicsDeviceType.Vulkan || g == GraphicsDeviceType.OpenGLCore));
+			}
+		}
 
 		static Shader creature;
 		static bool creatureTried;
