@@ -173,7 +173,7 @@ namespace KerbinFauna
 					GlbModel g = GlbModel.Load(path, Creature() ?? Shader.Find("Standard"));
 					Drop(); FreeLods();
 					if (model != null) model.Dispose();
-					model = g; modelKey = null; file = path; lift = 0f; fresh = true; undo.Clear(); solo = null; herding = side = false;
+					model = g; modelKey = null; file = path; Watch(path); lift = 0f; fresh = true; undo.Clear(); solo = null; herding = side = false;
 					string title = Plain(g.Title.Trim().Length > 0 ? g.Title : Path.GetFileNameWithoutExtension(path)), id = Creator.Id(title);
 					node = new ConfigNode("FAUNA_SPECIES");
 					foreach (string kv in new[] { "name=" + (id.Length > 0 ? id : "Creature"), "title=" + title, "diet=grazer", "activity=day", "medium=land", "size=1, 1, 1", "mass=50", "herdMin=3", "herdMax=8", "spread=20", "fleeRadius=60",
@@ -240,7 +240,7 @@ namespace KerbinFauna
 				ConfigNode was = node; string wasFile = file; float wasLift = lift;
 				try
 				{
-					node = n.CreateCopy(); string glb = node.GetNode("MODEL").GetValue("glb"); file = from ?? Path.Combine(GameData, glb);
+					node = n.CreateCopy(); string glb = node.GetNode("MODEL").GetValue("glb"); file = from ?? Path.Combine(GameData, glb); Watch(from);
 					Load(); Measure(); ReadLift();
 					if (glb.Contains("/")) folder = Creator.Id(glb.Split('/')[0]); fresh = from == null; saved = null; undo.Clear(); done = null; last = null; solo = null; herding = side = false; status = "";
 					role = node.GetNode("MODEL").GetNode("ANIMATION")?.HasValue("walk") == true ? "walk" : "idle";
@@ -255,12 +255,23 @@ namespace KerbinFauna
 				string was = file; float length = Length;
 				try
 				{
-					file = path; modelKey = null; Load(); if (model.Triangles > 8000 && !node.GetNode("MODEL").HasValue("triangles")) Keep(8000); Measure(); Size(length); done = null;   // the same path may hold a newer file
+					file = path; Watch(path); modelKey = null; Load(); if (model.Triangles > 8000 && !node.GetNode("MODEL").HasValue("triangles")) Keep(8000); Measure(); Size(length); done = null;   // the same path may hold a newer file
 					ConfigNode a = node.GetNode("MODEL").GetNode("ANIMATION"); var lost = new List<string>();
 					if (a != null) foreach (string r in Creator.Roles) if (a.HasValue(r) && !model.Clips.Contains(a.GetValue(r))) { lost.Add(means[r] + " (" + a.GetValue(r) + ")"); a.RemoveValue(r); }
 					status = "The new model is in, the settings stay." + (lost.Count > 0 ? " It has no clip any more for: " + string.Join(", ", lost.ToArray()) + "." : "") + " Save to keep it.";
 				}
 				catch (Exception e) { file = was; modelKey = null; try { Load(); Measure(); } catch (Exception x) { Debug.LogWarning("[KerbinFauna] creature editor: " + x); } done = null; Failed(e); }
+			}
+
+			// the file the model came from: exported again (Blender), it comes in by itself
+			string watched; DateTime watchedAt; float nextLook;
+			void Watch(string path) { watched = path; watchedAt = path != null && File.Exists(path) ? File.GetLastWriteTimeUtc(path) : default(DateTime); }
+			void Reexported()
+			{
+				if (watched == null || node == null || Time.unscaledTime < nextLook || !File.Exists(watched)) return;
+				nextLook = Time.unscaledTime + 1f; DateTime t = File.GetLastWriteTimeUtc(watched);
+				if (t == watchedAt || (DateTime.UtcNow - t).TotalSeconds < 1) return;   // unchanged, or still being written
+				Swap(watched); status = "The model file changed: loaded again. " + status;
 			}
 
 			void ReadLift()
@@ -552,6 +563,7 @@ namespace KerbinFauna
 			{
 				Action now = next; next = null; now?.Invoke();
 				if (!open) return;
+				if (!testing) Reexported();
 				if (node != null && GUIUtility.hotControl == 0 && !typing) Rebuild();
 				if (testing && one == null) return;
 				if (footing && (one == null || tab != 0 || herding || role != "idle" || solo != null)) Footing(false);
@@ -1415,13 +1427,16 @@ namespace KerbinFauna
 				try
 				{
 					string id = n.GetValue("name"), glb = GlbOf(n), dir = Path.GetDirectoryName(glb), cfg = Path.ChangeExtension(glb, ".cfg");
-					ConfigNode rest = Besides(n);
-					if (!WithGlb().Any(o => o.GetValue("name") != id && string.Equals(GlbOf(o), glb, StringComparison.OrdinalIgnoreCase))) File.Delete(glb);   // another may use the model
+					ConfigNode rest = Besides(n), keep = new ConfigNode();
+					string bin = PluginFile("Deleted/" + id + "-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)); Directory.CreateDirectory(bin);   // PluginData: KSP never loads it
+					keep.AddNode(n); keep.Save(Path.Combine(bin, Path.GetFileName(cfg)));
+					if (!WithGlb().Any(o => o.GetValue("name") != id && string.Equals(GlbOf(o), glb, StringComparison.OrdinalIgnoreCase))) File.Move(glb, Path.Combine(bin, Path.GetFileName(glb)));   // another may use the model
+					else File.Copy(glb, Path.Combine(bin, Path.GetFileName(glb)));
 					if (rest.CountNodes > 0) rest.Save(cfg); else File.Delete(cfg);
 					if (Directory.GetFileSystemEntries(dir).Length == 0) Directory.Delete(dir);
 					edited.Remove(id); gone.Add(id); packed.Remove(id); mine = null; others = null; zoo = null; catalogue = null; sure = null;
 					if (node != null && string.Equals(Path.GetFullPath(file), Path.GetFullPath(glb), StringComparison.OrdinalIgnoreCase)) { Drop(); FreeLods(); model?.Dispose(); model = null; modelKey = null; node = null; done = saved = null; Draft(); }
-					status = Called(n) + " is deleted.";
+					status = Called(n) + " is deleted. It is kept in GameData/KerbinFauna/PluginData/Deleted: move its files back to bring it back.";
 				}
 				catch (Exception e) { Failed(e); }
 			}
@@ -1570,8 +1585,8 @@ namespace KerbinFauna
 					if (GUILayout.Button(new GUIContent("x", "Delete this creature."), GUILayout.Width(26))) next = () => sure = sure == id ? null : id;
 					GUILayout.EndHorizontal();
 					if (sure != id) continue;
-					GUILayout.Label("Delete " + Called(n) + " and its model from GameData/" + n.GetNode("MODEL").GetValue("glb") + "? It can't be brought back.", warn);
-					if (GUILayout.Button("Delete it for good")) next = () => Delete(n);
+					GUILayout.Label("Delete " + Called(n) + " and its model from GameData/" + n.GetNode("MODEL").GetValue("glb") + "? It is kept in GameData/KerbinFauna/PluginData/Deleted, where you can take it back from.", warn);
+					if (GUILayout.Button("Delete it")) next = () => Delete(n);
 				}
 				if (Made().Count == 0) GUILayout.Label("None yet. Creatures you save here show up in this list, and so do animal packs you installed.", small);
 				GUILayout.EndScrollView(); GUILayout.EndArea();

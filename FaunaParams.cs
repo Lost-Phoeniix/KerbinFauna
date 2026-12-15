@@ -19,6 +19,8 @@ namespace KerbinFauna
 		public bool enabled = true;
 		[GameParameters.CustomFloatParameterUI("Density", minValue = 0.2f, maxValue = 2f, stepCount = 10, displayFormat = "F1", toolTip = "How many herds and flocks (new areas only)")]
 		public float density = 1;
+		[GameParameters.CustomParameterUI("Detail", toolTip = "Low: half as many animals, and fewer close up in full detail, for slower computers. High: half as many again")]
+		public FaunaDetail detail = FaunaDetail.Medium;
 		[GameParameters.CustomParameterUI("Animals hear engines", toolTip = "Off: they react to what they see only")]
 		public bool hearing = true;
 		[GameParameters.CustomParameterUI("Animal shadows")]
@@ -58,6 +60,8 @@ namespace KerbinFauna
 			EditorPartList.Instance.Refresh();
 		}
 	}
+
+	public enum FaunaDetail { Low, Medium, High }
 
 	/// <summary>Keys for the settings page, named as Unity's KeyCode. KSP's page sets an enum by its position, so this one counts
 	/// 0, 1, 2...; Space (staging) and Escape (pause) are left out.</summary>

@@ -29,6 +29,11 @@
   the feet by clicking them on the model.
 - The Bloatback walks at its real pace: its speed was measured on its tail, so its feet slid.
 - Herds may be as big as 20,000. The nearest 30 animals move in full detail.
+- Photos give 30 % more science (`photoScience = 1.3`). The five big birds (gyrewing, plumebeak, sailcrest, emberkite, duskvane)
+  are twice as common.
+- In Science and Career, the paw window calls an animal you haven't met yet "Unknown animal", "Unknown flier" or "Unknown swimmer".
+- Settings page: Detail Low, Medium or High (half as many animals and fewer in full detail, or half as many again).
+- Creature editor: a deleted creature is kept in `KerbinFauna/PluginData/Deleted`; a model exported again (Blender) comes in by itself.
 - Fixed: no animals lived on land above about 2.8 km, and fewer than meant on highlands and mountains.
 - Fixed: bird flocks met in the air over land above about 1.4 km never moved and were never drawn.
 - Fixed: the Bestiary never counted a bird flock as met where the land is above 500 m.

@@ -25,6 +25,10 @@ namespace KerbinFauna
 			for (int i = 0; i < h.A.Length; i++) { h.A[i].X = gap * Math.Sqrt(i) * Math.Cos(i * 2.4); h.A[i].Y = gap * Math.Sqrt(i) * Math.Sin(i * 2.4); }
 		}
 
+		// Science and Career: an animal not met yet keeps its name to itself (the Bestiary's rule)
+		internal static string Known(SpeciesDef s) => HighLogic.CurrentGame == null || HighLogic.CurrentGame.Mode == Game.Modes.SANDBOX || Bestiary.Entries.TryGetValue(s.Name, out BestiaryEntry e) && e.Met.Count > 0
+			? s.Title : "Unknown " + (s.Stats.Medium == Medium.Air ? "flier" : s.Stats.Medium == Medium.Water ? "swimmer" : "animal");
+
 		static readonly string[] winds = { "north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west" };
 		static string Far(double m) => m < 1000 ? (Math.Round(m / 10) * 10).ToString("0") + " m" : (m / 1000).ToString("0.0", CultureInfo.InvariantCulture) + " km";
 
@@ -192,7 +196,7 @@ namespace KerbinFauna
 				{
 					Vector3 p = FlightCamera.fetch.mainCamera.WorldToScreenPoint(way.Value); bool front = p.z > 0f;
 					float x = front ? Mathf.Clamp(p.x / ui, 90f, Screen.width / ui - 90f) : p.x > Screen.width / 2f ? 90f : Screen.width / ui - 90f, y = Mathf.Clamp((Screen.height - p.y) / ui, 80f, Screen.height / ui - 80f);
-					GUI.Box(new Rect(x - 80f, y - 56f, 160f, 26f), who.Title + "  " + Far((way.Value - FlightGlobals.ActiveVessel.GetWorldPos3D()).magnitude)); GUI.Label(new Rect(x - 5f, y - 30f, 20f, 26f), front ? "v" : "<>");
+					GUI.Box(new Rect(x - 80f, y - 56f, 160f, 26f), Known(who) + "  " + Far((way.Value - FlightGlobals.ActiveVessel.GetWorldPos3D()).magnitude)); GUI.Label(new Rect(x - 5f, y - 30f, 20f, 26f), front ? "v" : "<>");
 				}
 				if (open) at = GUILayout.Window(GetInstanceID(), at, Window, "Why don't I see it?");
 				GUI.matrix = was;
@@ -201,16 +205,16 @@ namespace KerbinFauna
 			void Window(int id)
 			{
 				CelestialBody b = FlightGlobals.currentMainBody;
-				if (list == null || !list.Contains(who) && who != null || Event.current.type == EventType.Layout && b.bodyName + here != listed) { list = catalogue.Species.Where(s => !here || catalogue.CanLiveOn(s, b.bodyName)).OrderBy(s => s.Title).ToList(); listed = b.bodyName + here; }
+				if (list == null || !list.Contains(who) && who != null || Event.current.type == EventType.Layout && b.bodyName + here != listed) { list = catalogue.Species.Where(s => !here || catalogue.CanLiveOn(s, b.bodyName)).OrderBy(s => Known(s).StartsWith("Unknown ", StringComparison.Ordinal)).ThenBy(Known).ToList(); listed = b.bodyName + here; }
 				GUILayout.Label("Pick an animal.", text);
 				here = GUILayout.Toggle(here, " Only those of " + b.displayName.LocalizeRemoveGender());
 				scroll = GUILayout.BeginScrollView(scroll, GUILayout.Height(220f));
-				foreach (SpeciesDef s in list) if (GUILayout.Toggle(who == s, s.Title, GUI.skin.button) && who != s) { SpeciesDef pick = s; next = () => Ask(pick); }
+				foreach (SpeciesDef s in list) if (GUILayout.Toggle(who == s, Known(s), GUI.skin.button) && who != s) { SpeciesDef pick = s; next = () => Ask(pick); }
 				if (list.Count == 0) GUILayout.Label("No animal lives on this world.", text);
 				GUILayout.EndScrollView();
 				if (who != null)
 				{
-					GUILayout.Label(who.Title + ": " + answer, text);
+					GUILayout.Label(Known(who) + ": " + answer, text);
 					GUILayout.BeginHorizontal();
 					GUI.enabled = way != null; if (GUILayout.Button("Show me the way")) shown = 120f; GUI.enabled = true;
 					if (GUILayout.Button("Put some here")) next = PutHere;

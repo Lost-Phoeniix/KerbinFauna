@@ -148,10 +148,13 @@ namespace KerbinFauna
 			e.node.SetValue("title", "Wanderer", true); e.Rebuild(); e.tab = 5; yield return Picture("rename"); ConfigNode old = e.Made().Find(x => x.GetValue("name") == "Rover"); e.Save("KFGuide/Wanderer/Wanderer.glb"); e.Delete(old); e.Rebuild();
 			Check("renamed: the old one is gone, the new one there", !Directory.Exists(Path.Combine(KSPUtil.ApplicationRootPath, "GameData/KFGuide/Rover")) && File.Exists(Path.Combine(KSPUtil.ApplicationRootPath, "GameData/KFGuide/Wanderer/Wanderer.cfg")) && !e.Made().Exists(x => x.GetValue("name") == "Rover") && e.node != null);
 			string size = e.node.GetValue("size"); e.Swap(glb); e.Rebuild(); Note("  another model file: " + e.status); Check("its length stays", e.node.GetValue("size").Split(',')[2] == size.Split(',')[2]); e.tab = 0; yield return Picture("other-model");
+			File.SetLastWriteTimeUtc(glb, DateTime.UtcNow.AddSeconds(-5)); yield return new WaitForSecondsRealtime(2.5f); Check("exported again, in by itself: " + e.status, e.status.StartsWith("The model file changed", StringComparison.Ordinal));
 			// a name without Latin letters, twice; a file kept short
 			e.Edit(e.Made().Find(x => x.GetValue("name") == "Wanderer")); e.node.SetValue("title", "Лиса", true); string fox = e.FileName("Лиса"); e.Save("KFGuide/" + fox + "/" + fox + ".glb"); e.Rebuild();
 			Check("a Cyrillic name saves as " + fox + ", another gets " + e.FileName("Волк"), fox == "Creature1" && e.FileName("Лиса") == "Creature1" && e.FileName("Волк") == "Creature2" && e.Made().Exists(x => x.GetValue("title") == "Лиса"));
-			e.Delete(e.Made().Find(x => x.GetValue("name") == fox)); foreach (string g in glbs.Where(g => g.Contains("goldfish"))) { e.Import(g); Check("a heavy model is slimmed: " + e.status, e.node.GetNode("MODEL").GetValue("triangles") == "8000"); yield return Picture("heavy"); }
+			e.Delete(e.Made().Find(x => x.GetValue("name") == fox)); string bin = Path.Combine(KSPUtil.ApplicationRootPath, "GameData/KerbinFauna/PluginData/Deleted");
+			Check("deleted, kept in PluginData/Deleted", Directory.Exists(bin) && Directory.GetDirectories(bin, fox + "-*").Any(x => Directory.GetFiles(x, "*.glb").Length == 1 && Directory.GetFiles(x, "*.cfg").Length == 1));
+			Directory.Delete(bin, true); foreach (string g in glbs.Where(g => g.Contains("goldfish"))) { e.Import(g); Check("a heavy model is slimmed: " + e.status, e.node.GetNode("MODEL").GetValue("triangles") == "8000"); yield return Picture("heavy"); }
 			e.leaving = null; e.Edit(e.Made().Find(x => x.GetValue("name") == "Wanderer")); e.choosing = true; yield return Picture("my-creatures"); e.choosing = false; e.Close(); yield return new WaitForSecondsRealtime(1f);
 		}
 
@@ -164,6 +167,9 @@ namespace KerbinFauna
 			yield return new WaitForSecondsRealtime(4f);
 			foreach (string s in new[] { "Wanderer", "strider", "dunewing", "lumenfin", "gloamer" }) { SpeciesDef sp = w.TestSpecies(s); Note("  " + s + ": " + (sp == null ? "not there" : w.Where(sp, out way))); }
 			SpeciesDef me = w.TestSpecies("Wanderer"); if (me == null) yield break;
+			Game.Modes mode = HighLogic.CurrentGame.Mode; HighLogic.CurrentGame.Mode = Game.Modes.CAREER; SpeciesDef unmet = w.TestSpecies("gyrewing"); Bestiary.Entries.Remove(unmet.Name);
+			string hidden = FaunaWorld.Known(unmet); Bestiary.Met(unmet, "Shores"); Check("not met yet: \"" + hidden + "\", met: \"" + FaunaWorld.Known(unmet) + "\"", hidden == "Unknown flier" && FaunaWorld.Known(unmet) == unmet.Title);
+			Bestiary.Entries.Remove(unmet.Name); HighLogic.CurrentGame.Mode = mode;
 			string a = w.Where(me, out way); Check("the herd of the spot, 2 km west of the pad", w.TestHerds(FlightGlobals.ActiveVessel.GetWorldPos3D()).Any(l => l.Contains("Wanderer") && l.Contains("spot")));
 			f.open = true; f.Ask(me); yield return Picture("pad"); f.Ask(w.TestSpecies("dunewing")); yield return Picture("not-here");
 			f.Ask(w.TestSpecies("strider")); f.PutHere(); Note("  put: " + f.said); yield return Picture("put"); Vector3d ours = w.TestNearestAnimal("strider", FlightGlobals.ActiveVessel.GetWorldPos3D()); yield return Shot("finder-put-near", ours, (FlightGlobals.ActiveVessel.GetWorldPos3D() - ours).normalized * 9 + (ours - kerbin.position).normalized * 3); a = w.Where(w.TestSpecies("strider"), out way); Check("put ones are found: " + a, way != null && (way.Value - FlightGlobals.ActiveVessel.GetWorldPos3D()).magnitude < 500);

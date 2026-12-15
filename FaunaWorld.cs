@@ -17,10 +17,11 @@ namespace KerbinFauna
 		internal static FaunaWorld Instance;
 
 		// ---- settings (FAUNA_SETTINGS) ----
-		internal static double PhotoScience = 1;   // settings.cfg: multiplies every species' photo science
+		internal static double PhotoScience = 1.3;   // settings.cfg: multiplies every species' photo science
 		static bool faunaOn = true, shadows = true, hearing = true, birdShadows = true, swarmShadows = true;
 		static bool Shadows => shadows && (player == null || player.shadows);
 		// the save's own (FaunaParams.cs); null outside a game. Looked up each time: closing the Difficulty Options in flight swaps in a new set
+		static double Detailed => player == null ? 1 : player.detail == FaunaDetail.Low ? 0.5 : player.detail == FaunaDetail.High ? 1.5 : 1;   // the settings page: how many animals, and how many in full detail
 		static FaunaParams player { get { try { return HighLogic.CurrentGame?.Parameters?.CustomParams<FaunaParams>(); } catch (ArgumentException) { return null; } } }
 		static double cellSize = 1000, spawnRadius = 2500, despawnRadius = 3500, nearRange = 150, vesselFleeSpeed = 3, densityScale = 1;
 		const double TurnStepRate = 0.15;   // rad/s: a standing animal turning faster than this steps round (walk clip) instead of pivoting still
@@ -691,7 +692,8 @@ namespace KerbinFauna
 			if (roll >= Density(b, s, lat, lon) * densityScale * (player?.density ?? 1) * areaKm2) { empty.Add(key); return; }
 			int alive = 0;
 			foreach (LiveHerd o in herds) alive += o.herd.AliveCount;
-			if (count > maxAnimals ? alive >= maxAnimals : alive + count > maxAnimals) return;   // full: try again next second. A herd made bigger than that (the editor) comes whole
+			int most = (int)(maxAnimals * Detailed);
+			if (count > most ? alive >= most : alive + count > most) return;   // full: try again next second. A herd made bigger than that (the editor) comes whole
 			Spawn(b, s, key, lat, lon, count, seed);
 		}
 
@@ -1051,7 +1053,7 @@ namespace KerbinFauna
 						p += rot * new Vector3(Mathf.Sin(roll) * (float)h.sp.Height * -0.5f, Mathf.Sin(roll) * (float)h.sp.Width * 0.5f, 0f);
 						rot *= Quaternion.Euler(0f, 0f, -roll * Mathf.Rad2Deg);
 					}
-					if (vis.prefab != null && d < nearRange) nearCandidates.Add(new KeyValuePair<double, KeyValuePair<LiveHerd, int>>(d, new KeyValuePair<LiveHerd, int>(h, i)));
+					if (vis.prefab != null && d < nearRange * Detailed) nearCandidates.Add(new KeyValuePair<double, KeyValuePair<LiveHerd, int>>(d, new KeyValuePair<LiveHerd, int>(h, i)));
 					float share = tall * size / Mathf.Max((float)d, 1e-3f);
 					if (h.near[i] != null) { Detail(vis, h.near[i], share); Pose(h, i, (Vector3)p, rot); continue; }
 					FarOne(h, i, vis, Lods.Pick(share, vis.levels.Count - 1), Matrix4x4.TRS((Vector3)p, rot, Vector3.one * Mathf.Max(h.grow, 0.01f)) * vis.fix, dt);
@@ -1577,7 +1579,7 @@ namespace KerbinFauna
 		{
 			nearCandidates.Sort((p, q) => p.Key.CompareTo(q.Key));
 			var keep = new HashSet<KeyValuePair<LiveHerd, int>>();
-			for (int k = 0; k < nearCandidates.Count && k < nearMax; k++) keep.Add(nearCandidates[k].Value);
+			for (int k = 0; k < nearCandidates.Count && k < nearMax * Detailed; k++) keep.Add(nearCandidates[k].Value);
 			foreach (LiveHerd h in herds)
 				for (int i = 0; i < h.near.Length; i++)
 					if (h.near[i] != null && !keep.Contains(new KeyValuePair<LiveHerd, int>(h, i))) Release(h, i);
