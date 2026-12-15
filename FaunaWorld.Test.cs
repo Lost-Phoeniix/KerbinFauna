@@ -81,6 +81,7 @@ namespace KerbinFauna
 			if (scenes.Contains("editor")) yield return EditorScene(f.GetValue("glb"));
 			if (scenes.Contains("swarms")) foreach (string g in f.GetValue("glb").Split(';')) yield return SwarmEditor(g);
 			if (scenes.Contains("habitats")) yield return HabitatScene();
+			if (scenes.Contains("layers")) yield return LayerEditor();
 			if (scenes.Contains("guide")) yield return GuideScene(f.GetValue("glb").Split(';').Select(g => g.Split('=').Last()).ToArray());
 			if (scenes == "editor" || scenes == "swarms" || scenes == "guide" || scenes == "habitats") { Finish(); yield break; }
 			const string save = "kf_test";
@@ -97,7 +98,7 @@ namespace KerbinFauna
 			yield return WaitFor(() => HighLogic.LoadedSceneIsFlight && FlightGlobals.ready && FlightGlobals.ActiveVessel != null && FaunaWorld.Instance != null, 600f, "flight");
 			yield return new WaitForSecondsRealtime(5f);
 			Note(FaunaWorld.Instance.TestCatalogue());
-			foreach (string s in scenes.Split(',')) if (s.Trim() == "finder") yield return FinderScene(); else if (s.Trim() != "editor" && s.Trim() != "swarms" && s.Trim() != "guide" && s.Trim() != "habitats") yield return Scene(s.Trim());
+			foreach (string s in scenes.Split(',')) if (s.Trim() == "finder") yield return FinderScene(); else if (s.Trim() == "layers") yield return LayerFlight(); else if (s.Trim() == "load") yield return LoadScene(); else if (s.Trim() != "editor" && s.Trim() != "swarms" && s.Trim() != "guide" && s.Trim() != "habitats") yield return Scene(s.Trim());
 			Finish();
 		}
 
@@ -256,6 +257,77 @@ namespace KerbinFauna
 			filming = false; yield return null; yield return Picture("fish-close");
 			e.TrySample(0); yield return new WaitForSecondsRealtime(1f); Check("back on land: no fog", Shader.GetGlobalVector("_LocalCameraDir").w < 0.5f);
 			e.Close();
+		}
+
+		// the first flight's load (every model measured, PluginData/measured.cfg written), then the same read again from that file:
+		// both times, and every species' feet, lift and tilt the same to the last bit
+		IEnumerator LoadScene()
+		{
+			Note("== load");
+			double cold = FaunaWorld.LoadSeconds; var first = FaunaWorld.TestStands();
+			Note("  first flight, all measured: " + cold.ToString("F1", ci) + " s for " + first.Count + " species");
+			yield return new WaitForSecondsRealtime(2f);
+			Note("  " + FaunaWorld.Instance.Reload().Split('\n')[0]);
+			double warm = FaunaWorld.LoadSeconds; var again = FaunaWorld.TestStands();
+			Note("  read again, from measured.cfg: " + warm.ToString("F1", ci) + " s");
+			var differ = first.Keys.Where(k => !again.ContainsKey(k) || again[k] != first[k]).ToList();
+			foreach (string k in differ.Take(5)) Note("    " + k + ": " + first[k] + "  ->  " + (again.ContainsKey(k) ? again[k] : "gone"));
+			Note((differ.Count == 0 ? "  ok: " : "  WRONG: ") + "every species stands the same from the file (" + (first.Count - differ.Count) + " of " + first.Count + ")");
+			Note((warm < Math.Max(5, cold / 3) ? "  ok: " : "  WRONG: ") + "read from the file it is quick: " + warm.ToString("F1", ci) + " s against " + cold.ToString("F1", ci) + " s");
+		}
+
+		// layers of air: the bird sample as "Skybird", homes only in the air (2-3 km over Kerbin's grasslands; Jool, which has no ground, at once), the height graph, the summary before saving
+		IEnumerator LayerEditor()
+		{
+			Note("== layers: editor"); FaunaWorld.CreatureEditor e = FaunaWorld.CreatureEditor.Instance; int n = 0;
+			IEnumerator Picture(string what) { yield return new WaitForSecondsRealtime(1.5f); ScreenCapture.CaptureScreenshot(Path.Combine(outDir, "layers-" + n++.ToString("00") + "-" + what + ".png")); yield return new WaitForSecondsRealtime(0.5f); }
+			void Check(string what, bool ok) => Note((ok ? "  ok: " : "  WRONG: ") + what);
+			e.Open(); e.TrySample(1); if (e.node == null) throw new Exception("no bird sample: " + e.status);
+			e.node.SetValue("title", "Skybird", true); e.node.RemoveNodes("HABITAT");
+			CelestialBody kerbin = PSystemManager.Instance.localBodies.Find(b => b.isHomeWorld), jool = PSystemManager.Instance.localBodies.Find(b => b.bodyName == "Jool");
+			ConfigNode hk = e.Settle(kerbin), hj = e.Settle(jool);
+			Check("Jool, without ground, gets a layer of air at once: " + hj.GetValue("minHeight") + " to " + hj.GetValue("maxHeight") + " m", hj.HasValue("minHeight") && !hj.HasValue("minAltitude"));
+			Check("Kerbin, with ground, does not", !hk.HasValue("minHeight"));
+			FaunaWorld.CreatureEditor.AirLayer(hk, kerbin, true); hk.SetValue("minHeight", "2000", true); hk.SetValue("maxHeight", "3000", true); hk.SetValue("biomes", "Grasslands", true);
+			hk.SetValue("density", "2", true); hj.SetValue("density", "2", true);   // seen at once
+			e.tab = 4; e.looking = "Kerbin"; yield return Picture("home-kerbin"); e.scroll.y = 600f; yield return Picture("home-kerbin-600"); e.scroll.y = 1000f; yield return Picture("home-kerbin-1000");
+			e.looking = "Jool"; e.scroll.y = 0f; yield return Picture("home-jool"); e.scroll.y = 5000f; yield return Picture("home-jool-graph");
+			e.tab = 5; e.scroll.y = 0f; yield return Picture("summary"); e.scroll.y = 400f; yield return Picture("summary-more");
+			Note("  saved: " + e.Save("KFEditorTest/Skybird/Skybird.glb") + "; " + e.status); e.Close();
+		}
+
+		// the Skybird in flight: in its layer over Kerbin's grasslands and over Jool, never down; the craft held in the layer
+		IEnumerator LayerFlight()
+		{
+			FaunaWorld w = FaunaWorld.Instance; SpeciesDef sp = w.TestSpecies("Skybird");
+			if (sp == null) { Note("== layers: WRONG: Skybird not loaded (run the layers editor part first)"); yield break; }
+			foreach (string world in new[] { "Kerbin", "Jool" })
+			{
+				CelestialBody b = FlightGlobals.GetBodyByName(world); Habitat layer = sp.Habitats.First(h => h.Body == world);
+				double lat = 0, lon = b.GetLongitude(Planetarium.fetch.Sun.position) - 40, mid = (layer.MinHeight + layer.MaxHeight) / 2;
+				if (b.hasSolidSurface && !Find(w, b, sp, lon, out lat, out lon)) { Note("== layers " + world + ": WRONG: no grassland found"); continue; }
+				Note("== layers " + world + ": at " + lat.ToString("F2", ci) + ", " + lon.ToString("F2", ci) + ", ground " + b.TerrainAltitude(lat, lon, true).ToString("F0", ci) + " m, the craft at " + mid.ToString("F0", ci) + " m");
+				double above = mid - b.TerrainAltitude(lat, lon, true);
+				if (FlightGlobals.ActiveVessel.mainBody != b)
+				{
+					Hold(b, lat, lon, false, above); FlightGlobals.fetch.SetVesselPosition(FlightGlobals.Bodies.IndexOf(b), lat, lon, mid, Vector3.zero, false, true);
+					yield return WaitFor(() => FlightGlobals.ActiveVessel != null && FlightGlobals.ActiveVessel.mainBody == b, 60f, "reaching " + world);
+				}
+				Hold(b, lat, lon, false, above);
+				yield return Settle(w, 10f);
+				string what = w.TestSwarmOf("Skybird", out Vector3d centre, out _); double alt = b.GetAltitude(centre);
+				Note("  " + what + ", its middle " + alt.ToString("F0", ci) + " m up");
+				bool ok = what != "no swarm" && !what.EndsWith("level ", StringComparison.Ordinal) && alt >= layer.MinHeight && alt <= layer.MaxHeight + sp.Stats.FlyHeight * 2;
+				Note((ok ? "  ok: " : "  WRONG: ") + "Skybirds fly, drawn, in their layer (" + layer.MinHeight + " to " + layer.MaxHeight + " m) over " + world);
+				if (what == "no swarm") continue;
+				Func<Vector3d> at = Smooth(() => { w.TestSwarmOf("Skybird", out Vector3d c, out _); return c; });
+				Vector3d up = (centre - b.position).normalized, sun = Vector3d.Exclude(up, Planetarium.fetch.Sun.position - centre).normalized;
+				yield return Film("layers-" + world, at, t => (Vector3d)(Quaternion.AngleAxis((float)(-30 + 4 * t), (Vector3)up) * (Vector3)sun) * 40 + up * 6, 12f);
+				w.TestSwarmOf("Skybird", out _, out _, 1);   // told to land: it must not
+				yield return new WaitForSeconds(20f);
+				what = w.TestSwarmOf("Skybird", out centre, out _); alt = b.GetAltitude(centre);
+				Note((alt >= layer.MinHeight - 50 && !what.Contains("Landed") && !what.EndsWith("level ", StringComparison.Ordinal) ? "  ok: " : "  WRONG: ") + "told to land, it stays up: " + what + ", " + alt.ToString("F0", ci) + " m");
+			}
 		}
 
 		IEnumerator SwarmEditor(string given)

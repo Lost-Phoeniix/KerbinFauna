@@ -65,7 +65,7 @@ namespace KerbinFauna
 			readonly List<GameObject> marks = new List<GameObject>();
 			internal float slide = -1f;   // how far off the ground's speed the planted feet of the clip that plays are, on average
 			// the window
-			internal int tab; Vector2 scroll, scroll2; float ui = 1f; static GUIStyle small, value, head, warn, warnValue;
+			internal int tab; internal Vector2 scroll; Vector2 scroll2; float ui = 1f; static GUIStyle small, value, head, warn, warnValue;
 			string picking = "idle", cutName = "", folder = "MyAnimals", sure; float cutA, cutB = 1f;
 			internal string packName = "My Animals", packVersion = "1.0.0", packAuthor = "";
 			internal bool browsing, choosing, swap; static string dir; string[] dirs = new string[0], files = new string[0];
@@ -1398,9 +1398,33 @@ namespace KerbinFauna
 					GUILayout.Label("It was saved as " + Called(before) + " in GameData/" + before.GetNode("MODEL").GetValue("glb").Split('/')[0] + " before.", small);
 					if (GUILayout.Button("Rename it: " + Called(before) + " goes", GUILayout.Height(34))) next = () => { if (Save(target)) { string said = status; Delete(before); status = said; } };
 				}
+				bool can = GUI.enabled; GUI.enabled = true; Summary(); GUI.enabled = can;
 				if (GUILayout.Button(before != null ? "Save it as a second creature" : "Save the creature", GUILayout.Height(34))) next = () => Save(target);
 				GUI.enabled = true;
 				GUILayout.Space(14); PackPart();
+			}
+
+			// what will be saved, in words, to check before saving: every value set, each home, and the heights of each layer of air
+			static readonly Dictionary<string, string> homeWords = new Dictionary<string, string> { { "body", "on" }, { "biomes", "in" }, { "tags", "where there is" }, { "density", "herds per km²:" }, { "minHeight", "air from" }, { "maxHeight", "to" },
+				{ "minAltitude", "land not below" }, { "maxAltitude", "not above" }, { "minSlope", "slopes from" }, { "maxSlope", "to" }, { "minLatitude", "from the equator" }, { "maxLatitude", "to" }, { "launchSites", "at the space centre:" }, { "spot", "a spot (lat, lon, m):" } };
+			static readonly Dictionary<string, string> words = new Dictionary<string, string> { { "name", "File name" }, { "title", "Name" }, { "medium", "Lives in" }, { "diet", "Eats" }, { "activity", "Awake" },
+				{ "size", "Size (m)" }, { "mass", "Weight (kg)" }, { "herdMin", "Herds from" }, { "herdMax", "to" }, { "fleeRadius", "Runs from you at (m)" }, { "flight", "Flies" }, { "author", "Model by" },
+				{ "licence", "Licence" }, { "source", "From" }, { "walkSpeed", "Walks (m/s)" }, { "runSpeed", "Runs (m/s)" }, { "flySpeed", "Flies at (m/s)" }, { "flyHeight", "Flies up to (m)" }, { "prey", "Hunts" } };
+			void Summary()
+			{
+				GUILayout.Space(10); GUILayout.Label("Check it before you save", head);
+				string Say(ConfigNode n, Func<string, string> word) => string.Join(", ", Enumerable.Range(0, n.values.Count).Select(i => word(n.values[i].name) + " " + n.values[i].value).ToArray());
+				GUILayout.Label(Say(node, k => (words.TryGetValue(k, out string w) ? w : rest.FirstOrDefault(r => r[0] == k)?[1] ?? k) + ":"), small);
+				GUILayout.Label("Model: " + Say(node.GetNode("MODEL"), k => k + ":"), small);
+				ConfigNode[] homes = node.GetNodes("HABITAT");
+				if (homes.Length == 0) GUILayout.Label("No home yet: it lives nowhere. Give it one under Home.", warn);
+				foreach (ConfigNode h in homes)
+				{
+					GUILayout.Label("Home " + Say(h, k => homeWords.TryGetValue(k, out string w) ? w : k), small);
+					CelestialBody b = Worlds().FirstOrDefault(w => w.bodyName == h.GetValue("body"));
+					if (h.HasValue("minHeight")) { b = b ?? Worlds().FirstOrDefault(w => w.isHomeWorld); if (b != null) Heights(h, b); }
+				}
+				GUILayout.Space(6);
 			}
 
 			// a name without Latin letters makes no file name: Creature1 and so on, or the one it has
@@ -1423,7 +1447,7 @@ namespace KerbinFauna
 					FaunaWorld.Keep(node);
 					file = to; packed.Add(id); others = null; mine = null; done = null; last = null; sure = null; fresh = true;
 					catalogue = null;
-					status = "Saved in GameData/" + folder + "/" + id + ". It lives in your next flight; no restart needed. The paw button there tells where they are." + (node.GetValue("medium") != "water" && !node.GetNodes("HABITAT").Any(h => h.GetValue("launchSites") == "true") ? " Not at the space centre: the land round it is kept clear, unless you tick it under Home." : "");
+					status = "Saved in GameData/" + folder + "/" + id + ". It lives in your next flight; no restart needed. The paw button there tells where they are." + (node.GetValue("medium") != "water" && !node.GetNodes("HABITAT").Any(h => h.GetValue("launchSites") == "true" || h.HasValue("minHeight")) ? " Not at the space centre: the land round it is kept clear, unless you tick it under Home." : "");
 					return true;
 				}
 				catch (Exception e) { Failed(e); return false; }

@@ -65,6 +65,7 @@ namespace KerbinFauna.Logic
 		public double FoodX, FoodY;     // predators: the carcass they eat at
 		public double GroupX, GroupY;   // fliers: where the flock is heading
 		bool groupLands;                // the flight ends with a landing there
+		public bool Aloft;              // it lives in a layer of air: flies day and night, never lands
 		double relocate;                // s until a "sometimes" flock flies to a new feeding spot
 
 		public delegate bool PreyFinder(double x, double y, double radius, out double px, out double py, out double pz, out double vx, out double vy, out long id, out bool charge);   // pz: its height (water, air); charge: near enough to run it down from here
@@ -261,7 +262,7 @@ namespace KerbinFauna.Logic
 				if (a.State == AnimalState.Fly) flying = true;
 			}
 			relocate -= dt;
-			if (ground && Awake && (S.Flight == Flight.Always || relocate <= 0))
+			if (ground && (Awake || Aloft) && (S.Flight == Flight.Always || Aloft || relocate <= 0))
 			{
 				// take off together: to a new feeding spot (sometimes), or to roam the sky (always)
 				relocate = S.FlightInterval * (0.5 + rng.NextDouble());
@@ -271,7 +272,7 @@ namespace KerbinFauna.Logic
 				return;
 			}
 			if (!flying) return;
-			if (!Awake && S.Flight == Flight.Always && !groupLands) NewWaypoint(true, centreX, centreY);   // dusk (or dawn): to the roost
+			if (!Awake && S.Flight == Flight.Always && !groupLands && !Aloft) NewWaypoint(true, centreX, centreY);   // dusk (or dawn): to the roost
 			if (Dist(centreX - GroupX, centreY - GroupY) > spread + 20) return;
 			if (groupLands)
 			{
@@ -288,6 +289,7 @@ namespace KerbinFauna.Logic
 		// a waypoint near the grazing area (a landing spot must be habitable)
 		void NewWaypoint(bool land, double fromX, double fromY)
 		{
+			land &= !Aloft;
 			AnchorAt(Time, out double ax, out double ay);
 			double radius = land ? spread * 4 : S.Range;
 			for (int k = 0; k < 8; k++)

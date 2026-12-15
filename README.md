@@ -203,6 +203,11 @@ FAUNA_SPECIES
 }
 ```
 
+A flier (`medium = air`) can live in a layer of air instead: `minHeight = 2000` and `maxHeight = 3000` (metres above sea level) in a
+`HABITAT` put its flocks up there, over that habitat's places, day and night, and they never land. That works on any world, Jool and
+the other worlds without ground too (`body = Jool`, no biomes). Where the land reaches above `maxHeight`, none live; over the space
+centre they do. The editor's Home tab sets it with "In a layer of air" and draws the heights: the air, the highest ground, the layer.
+
 Every typo, unknown key, bad value, missing habitat or missing prey is written to `KSP.log` as `[KerbinFauna] ...`, with the
 file it came from. The log also lists which species live on which body.
 

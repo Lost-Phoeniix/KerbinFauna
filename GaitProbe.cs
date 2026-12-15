@@ -33,10 +33,11 @@ namespace KerbinFauna
 			{
 				var mesh = new Mesh(); sr.BakeMesh(mesh); Vector3[] v = mesh.vertices; mesh.RecalculateBounds(); float near = 0.0004f * mesh.bounds.size.sqrMagnitude; Object.DestroyImmediate(mesh); r = new bool[v.Length];
 				Matrix4x4 m = Matrix4x4.TRS(sr.transform.position, sr.transform.rotation, Vector3.one);
+				var at = System.Array.ConvertAll(bones, b => b == null ? Vector3.zero : b.position);   // read once: Transform.position per vertex and bone took 2 s (ditch_dog)
 				for (int i = 0; i < v.Length; i++)
 				{
 					Vector3 p = m.MultiplyPoint3x4(v[i]); float ours = float.MaxValue, other = float.MaxValue;
-					for (int k = 0; k < bones.Length; k++) { if (bones[k] == null) continue; float d = (bones[k].position - p).sqrMagnitude; if (foot[k]) ours = Mathf.Min(ours, d); else other = Mathf.Min(other, d); }
+					for (int k = 0; k < bones.Length; k++) { if (bones[k] == null) continue; float d = (at[k] - p).sqrMagnitude; if (foot[k]) ours = Mathf.Min(ours, d); else other = Mathf.Min(other, d); }
 					any |= r[i] = ours <= 1.4f * other + near;   // a near tie is the foot's: helper bones sit on the tips of legs (needletail)
 				}
 			}

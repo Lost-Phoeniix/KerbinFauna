@@ -63,9 +63,11 @@ namespace KerbinFauna
 				string on = string.Join(", ", FlightGlobals.Bodies.Where(o => catalogue.CanLiveOn(s, o.bodyName)).Select(o => o.displayName.LocalizeRemoveGender()).ToArray());
 				return "It doesn't live on " + b.displayName.LocalizeRemoveGender() + ". " + (on.Length > 0 ? "It lives on: " + on + "." : "It lives on no world installed here.");
 			}
-			if (v.heightFromTerrain > spawnRadius) return "You are too high. Animals are there once you are within " + Far(spawnRadius) + " of the ground.";
+			Habitat layer = s.Habitats.FirstOrDefault(h => h.Layer);
+			if (layer != null && !Catalogue.LayerWithin(s, v.altitude, spawnRadius)) return "It lives in the air from " + Far(layer.MinHeight) + " to " + Far(layer.MaxHeight) + " up. They are there once you are within " + Far(spawnRadius) + " of that.";
+			if (layer == null && v.heightFromTerrain > spawnRadius) return "You are too high. Animals are there once you are within " + Far(spawnRadius) + " of the ground.";
 			double alt = b.TerrainAltitude(lat, lon, true);
-			if (!Stands(b, s, alt)) return s.Stats.Medium != Medium.Water ? "This is open water, and it lives on land." : "It needs water at least " + Math.Round(s.Stats.SwimDepth + s.Stats.DepthRange + 2) + " m deep.";
+			if (layer == null && !Stands(b, s, alt)) return s.Stats.Medium != Medium.Water ? "This is open water, and it lives on land." : "It needs water at least " + Math.Round(s.Stats.SwimDepth + s.Stats.DepthRange + 2) + " m deep.";
 			string why = catalogue.Why(s, b.bodyName, ScienceUtil.GetExperimentBiome(b, lat, lon), alt, lat, s.Stats.Medium != Medium.Water && InClearing(b, lat, lon), () => Slope(b, lat, lon));
 			if (why != null) return "Not where you are. " + why;
 			int alive = herds.Sum(h => h.herd.AliveCount);

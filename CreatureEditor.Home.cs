@@ -23,7 +23,7 @@ namespace KerbinFauna
 
 			static string About(CelestialBody b)
 			{
-				if (!b.hasSolidSurface) return "no ground to live on yet";
+				if (!b.hasSolidSurface) return b.atmosphere ? "no ground: fliers live in its air" : "no ground";
 				string air = !b.atmosphere ? "no air" : (b.atmospherePressureSeaLevel / 101.325).ToString("0.##") + " atm" + (b.atmosphereContainsOxygen ? "" : ", no oxygen");
 				return air + (b.ocean ? ", ocean" : "") + ", " + b.GeeASL.ToString("0.##") + " g";
 			}
@@ -35,8 +35,17 @@ namespace KerbinFauna
 			internal ConfigNode Settle(CelestialBody b)
 			{
 				ConfigNode like = node.GetNode("HABITAT"), h = node.AddNode("HABITAT"); h.AddValue("body", b.bodyName); h.AddValue("density", like?.GetValue("density") ?? "0.1");
-				if (like != null) foreach (string k in new[] { "minAltitude", "maxAltitude", "minLatitude", "maxLatitude", "minSlope", "maxSlope" }) if (like.HasValue(k)) h.SetValue(k, like.GetValue(k), true);
+				if (like != null) foreach (string k in b.hasSolidSurface ? new[] { "minAltitude", "maxAltitude", "minLatitude", "maxLatitude", "minSlope", "maxSlope" } : new[] { "minLatitude", "maxLatitude" }) if (like.HasValue(k)) h.SetValue(k, like.GetValue(k), true);   // no ground: no ground limits
+				if (!b.hasSolidSurface) AirLayer(h, b, true);   // no ground: only the air
 				return h;
+			}
+
+			// a layer of air (minHeight, maxHeight: m above sea level) a flier lives in, never landing; it starts a fifth to a third up the air
+			static float Top(CelestialBody b) => b.atmosphere ? (float)b.atmosphereDepth : 20000f;   // the sliders' top: the air's, or 20 km over an airless world
+			internal static void AirLayer(ConfigNode h, CelestialBody b, bool on)
+			{
+				if (!on) { h.RemoveValue("minHeight"); h.RemoveValue("maxHeight"); return; }
+				h.SetValue("minHeight", N(Mathf.Round(Top(b) * 0.2f / 100f) * 100f), true); h.SetValue("maxHeight", N(Mathf.Round(Top(b) * 0.3f / 100f) * 100f), true);
 			}
 
 			internal void Spot(CelestialBody b, double lat, double lon)
@@ -63,14 +72,14 @@ namespace KerbinFauna
 				List<string> on = Listed(t, "tags");
 				if (on.Count > 0 && water != on.Contains("ocean") && (water || on.Count == 1)) GUILayout.Label(water ? "A swimmer needs ocean." : "Only swimmers live in the ocean.", warn);
 				GUILayout.Label("Worlds whose maker noted such places: for now " + string.Join(", ", Nodes("FAUNA_BIOMES").Select(n => n.Get("body")).Distinct().ToArray()) + ". No world has the grey ones.", small);
-				if (any != null && on.Count > 0 && (tagged = GUILayout.Toggle(tagged, " How many, how high, how steep"))) Numbers(any, water);
+				if (any != null && on.Count > 0 && (tagged = GUILayout.Toggle(tagged, " How many, how high, how steep"))) Numbers(any, water, Worlds().FirstOrDefault(w => w.isHomeWorld));
 
 				GUILayout.Space(6); GUILayout.Label("And on these worlds");
-				foreach (CelestialBody b in Worlds())
+				foreach (CelestialBody b in Worlds().Where(w => !w.isStar))   // a sun: nothing lives in it
 				{
 					ConfigNode own = HomeOn(b); List<ConfigNode> spots = SpotsOn(b); bool lives = own != null || spots.Count > 0;
 					GUILayout.BeginHorizontal();
-					GUI.enabled = b.hasSolidSurface;
+					GUI.enabled = b.hasSolidSurface || air;   // no ground: fliers only, in its air
 					bool ticked = GUILayout.Toggle(lives, " " + Called(b), GUILayout.Width(120));
 					if (ticked != lives) next = () => { if (ticked) { Settle(b); looking = b.bodyName; } else { if (own != null) node.RemoveNode(own); foreach (ConfigNode s in spots) node.RemoveNode(s); } };
 					GUILayout.Label(!lives && livesOn.Contains(b.bodyName) ? "lives there already: see above" : About(b), value);
@@ -88,9 +97,11 @@ namespace KerbinFauna
 						if (b.BiomeMap != null)
 						{
 							GUILayout.Label("In these biomes (none ticked: in all of them)", small);
-							foreach (string name in b.BiomeMap.Attributes.Select(a => a.name).Distinct()) Tick(own, "biomes", name, name, true);
+							string[] all = b.BiomeMap.Attributes.Select(a => a.name).Distinct().ToArray();
+							if (GUILayout.Button("Add to all biomes")) next = () => own.SetValue("biomes", string.Join(", ", all), true);
+							foreach (string name in all) Tick(own, "biomes", name, name, true);
 						}
-						Numbers(own, water);
+						Numbers(own, water, b);
 					}
 					GUILayout.Label("Spots: one herd each, always there. Click on the map, or go there in flight and press \"Let a herd always live here\".", small);
 					foreach (ConfigNode s in spots)
@@ -106,12 +117,19 @@ namespace KerbinFauna
 				GUILayout.Space(12); PlacesPart();
 			}
 
-			void Numbers(ConfigNode h, bool water)
+			// b: the world the numbers are for (the home world for "every world that has")
+			void Numbers(ConfigNode h, bool water, CelestialBody b)
 			{
+				bool high = h.HasValue("minHeight");
+				if (node.GetValue("medium") == "air" && b != null)
+				{
+					if (b.hasSolidSurface && GUILayout.Toggle(high, " In a layer of air: flies there day and night, never lands") != high) next = () => AirLayer(h, b, !high);
+					if (high) { Range("Air from", "Air to", h, "minHeight", "maxHeight", Top(b) * 0.2f, Top(b) * 0.3f, 0f, Top(b), " m"); Heights(h, b); }
+				}
 				Slide("Herds per km²", h, "density", 0.1f, 0.005f, 1f, "", true);
 				float within = F(h, "density", 0.1f) * Mathf.PI * (float)(spawnRadius * spawnRadius / 1e6);   // one roll per km² and species: 1 is the most
 				GUILayout.Label(within < 0.95f ? "Rare: you meet one in about " + Mathf.Round(1f / within) + " such places." : "About " + Mathf.Round(within) + " near you at any time.", small);
-				if (!water)
+				if (!water && b?.hasSolidSurface != false)
 				{
 					Range("Not below", "Not above", h, "minAltitude", "maxAltitude", 0f, 6000f, 0f, 6000f, " m");
 					Range("Not flatter than", "Not steeper than", h, "minSlope", "maxSlope", 0f, 90f, 0f, 90f, "°");
@@ -119,6 +137,32 @@ namespace KerbinFauna
 					if (GUILayout.Toggle(sites, " At the space centre and launch sites too") != sites) { if (sites) h.RemoveValue("launchSites"); else h.SetValue("launchSites", "true", true); }
 				}
 				Range("Latitude from", "Latitude to", h, "minLatitude", "maxLatitude", 0f, 90f, 0f, 90f, "°");
+			}
+
+			// the heights of a world and the layer it lives in: its air (blue, to the top of the air), the highest ground (grey), the layer (green)
+			void Heights(ConfigNode h, CelestialBody b)
+			{
+				float lo = F(h, "minHeight", 0f), hi = F(h, "maxHeight", 0f), air = b.atmosphere ? (float)b.atmosphereDepth : 0f;
+				float land = !b.hasSolidSurface ? 0f : grounds.TryGetValue(b.bodyName, out Relief g) ? g.top : (float)(b.pqsController.radiusMax - b.pqsController.radius);   // the map's highest sample, else PQS's bound
+				float top = Mathf.Max(Mathf.Max(air, hi), Mathf.Max(land, 1000f)) * 1.08f;
+				Rect r = GUILayoutUtility.GetRect(380f, 220f, GUILayout.Width(380f), GUILayout.Height(220f));
+				float Y(float m) => r.yMax - r.height * Mathf.Sqrt(Mathf.Clamp01(m / top));   // square root: a layer of 2 km under 70 km of air still shows
+				void Band(float x, float w, float a, float c, Color col) { Color was = GUI.color; GUI.color = col; GUI.DrawTexture(new Rect(r.x + x, Y(c), w, Mathf.Max(Y(a) - Y(c), 3f)), Texture2D.whiteTexture); GUI.color = was; }
+				string Km(float m) => m < 1000f ? N(m) + " m" : (m / 1000f).ToString(m < 10000f ? "0.#" : "0", CultureInfo.InvariantCulture) + " km";
+				string Atm(float m) => (b.GetPressure(Mathf.Min(m, air)) / 101.325).ToString("0.##", CultureInfo.InvariantCulture);
+				Band(0f, 80f, 0f, top, new Color(0.02f, 0.02f, 0.05f));   // space
+				if (air > 0f) Band(0f, 80f, 0f, air, new Color(0.30f, 0.50f, 0.80f));
+				if (land > 0f) Band(0f, 18f, 0f, land, new Color(0.50f, 0.45f, 0.38f));
+				Band(20f, 60f, lo, hi, new Color(0.25f, 0.95f, 0.30f));
+				// the labels from the top down, each at its height but never on the one above
+				var notes = new List<KeyValuePair<float, string>> { new KeyValuePair<float, string>(air > 0f ? air : top, b.atmosphere ? "Air ends at " + Km(air) : "No air: nothing could fly there. It will all the same.") };
+				if (land > 0f) notes.Add(new KeyValuePair<float, string>(land, (grounds.ContainsKey(b.bodyName) ? "Ground up to about " + Km(land) + " (map)" : "Ground up to " + Km(land))));
+				notes.Add(new KeyValuePair<float, string>((lo + hi) / 2f, "Lives " + Km(lo) + " to " + Km(hi) + (b.atmosphere && lo < air ? " (" + Atm(lo) + " to " + Atm(hi) + " atm)" : "")));
+				notes.Add(new KeyValuePair<float, string>(0f, "Sea level"));
+				notes.Sort((x, y) => y.Key.CompareTo(x.Key));
+				float last = r.y - 20f;
+				foreach (var n in notes) { float y = Mathf.Min(Mathf.Max(Y(n.Key) - 9f, last + 18f), r.yMax - 9f); GUI.Label(new Rect(r.x + 90f, y, 290f, 20f), n.Value, value); last = y; }
+				if (land > lo) GUILayout.Label("Where the land reaches above " + Km(hi) + ", none live; over lower land they fly.", small);
 			}
 
 			// ---- the map ----
@@ -166,7 +210,7 @@ namespace KerbinFauna
 				{
 					float a = g.alt[i]; double lat = (i / MapW + 0.5) * 180 / MapH - 90; bool sea = b.ocean && a < 0f;
 					px[i] = sea ? new Color(0.08f, 0.14f, 0.26f) : Color.white * (0.22f + 0.4f * Mathf.Clamp01(a / g.top));
-					if (Stands(b, def, a) && known.Density(def, b.bodyName, g.biome[i], a, lat) > 0) { px[i] = Color.Lerp(px[i], new Color(0.3f, 0.95f, 0.3f), 0.6f); n++; }
+					if (known.Density(def, b.bodyName, g.biome[i], a, lat, false, null, out Habitat won) > 0 && (won.Layer || Stands(b, def, a))) { px[i] = Color.Lerp(px[i], new Color(0.3f, 0.95f, 0.3f), 0.6f); n++; }
 					px[i].a = 1f;
 				}
 				fits = n == 0 ? 0 : Mathf.Max(1, Mathf.RoundToInt(100f * n / px.Length));

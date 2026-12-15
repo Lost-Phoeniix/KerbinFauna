@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using KerbinFauna.Logic;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -95,6 +96,7 @@ namespace KerbinFauna
 			public float grow = 1;      // 0..1: a herd made far off grows in over a few seconds (no pop at the spawn radius)
 			public FishSchool school;   // a swimmer with MODEL school = N: drawn as this GPU school; the herd stays for the ecology
 			public BirdFlock flock;     // a flier with MODEL flock = N: drawn as this GPU flock; the herd stays for the ecology
+			public double floor = double.NaN;   // in a layer of air: the height (m above sea level) it flies over, as if that were its ground
 			public Herd herd => member.Herd;
 		}
 
@@ -148,9 +150,12 @@ namespace KerbinFauna
 			foreach (string w in catalogue.Warnings) Debug.LogWarning("[KerbinFauna] " + w);
 			if (visuals != null) foreach (Visual v in visuals.Values) Free(v);
 			visuals = new Dictionary<SpeciesDef, Visual>();
+			var took = System.Diagnostics.Stopwatch.StartNew();
+			MeasuredStart();
 			foreach (SpeciesDef s in catalogue.Species)
 				try { visuals[s] = LoadVisual(s); }
 				catch (Exception e) { Debug.LogError("[KerbinFauna] " + s.Name + ": its model can't be used, a capsule stands in: " + e); s.Model = null; visuals[s] = LoadVisual(s); }   // one bad model must not take the others along
+			MeasuredEnd();
 			var lines = new List<string>();
 			foreach (CelestialBody b in FlightGlobals.Bodies)
 			{
@@ -164,7 +169,8 @@ namespace KerbinFauna
 				string to = Path.Combine(KSPUtil.ApplicationRootPath, "GameData/KerbinFauna/PluginData"); Directory.CreateDirectory(to); speeds.Save(to + "/speeds.cfg");
 			}
 			catch (Exception e) { Debug.LogWarning("[KerbinFauna] speeds.cfg not written: " + e.Message); }
-			Debug.Log("[KerbinFauna] " + catalogue.Species.Count + " species. " + (lines.Count > 0 ? string.Join("; ", lines.ToArray()) : "No body has fauna (no FAUNA_BIOMES map or explicit HABITAT body matches)."));
+			LoadSeconds = took.Elapsed.TotalSeconds;
+			Debug.Log("[KerbinFauna] " + catalogue.Species.Count + " species, made in " + LoadSeconds.ToString("F1", CultureInfo.InvariantCulture) + " s. " + (lines.Count > 0 ? string.Join("; ", lines.ToArray()) : "No body has fauna (no FAUNA_BIOMES map or explicit HABITAT body matches)."));
 		}
 
 		// what was made for a model at load goes when all are loaded anew (over 200 MB each time); what its bundle or part model owns stays
@@ -210,6 +216,8 @@ namespace KerbinFauna
 			var v = new Visual();
 			CfgNode m = s.Model;
 			GameObject prefab = given;
+			var clock = System.Diagnostics.Stopwatch.StartNew(); var took = new List<string>();
+			void Lap(string what) { took.Add(what + " " + clock.ElapsedMilliseconds); clock.Reset(); clock.Start(); }   // the load's parts in ms, logged when it is slow
 			if (m != null && prefab == null)
 			{
 				try
@@ -258,6 +266,7 @@ namespace KerbinFauna
 						AnimationClip c = pfa.GetClip(a?.Get(role) ?? role);
 						if (c != null) c.wrapMode = WrapMode.Loop;
 					}
+				Lap("model");
 				GameObject probe = Instantiate(prefab);
 				Animation pa = probe.GetComponentInChildren<Animation>();
 				AnimationState idleSt = pa == null ? null : pa[a?.Get("idle") ?? "idle"], walkSt = pa == null ? null : pa[a?.Get("walk") ?? "walk"];
@@ -269,6 +278,7 @@ namespace KerbinFauna
 				double[] lods = Catalogue.Vec(m.Get("lods"));
 				Mesh[][] meshes = lods == null ? null : lod ?? Lods.Build(prefab, lods);
 				if (lods != null && meshes == null) Debug.LogWarning("[KerbinFauna] " + s.Name + ": its meshes can't be read, no levels of detail");
+				Lap("lods");
 				if (meshes != null)
 				{
 					v.levels[0].meshes = meshes[0];
@@ -294,11 +304,15 @@ namespace KerbinFauna
 				// a flap clip made for another animal plays at this one's wingbeat (size = span, height, length); a .glb's own clip as it was made
 				if (m.Get("glb") == null && v.fly != null && pa != null && pa[v.fly] != null && pa[v.fly].length > 0f) v.flapPlay = (float)(Herd.Wingbeat(s.Mass, s.Width) * pa[v.fly].length);
 				if (pa != null && v.rest != null && pa[v.rest] != null) { v.restHold = RestHold(probe, pa, v.rest); Debug.Log("[KerbinFauna] " + s.Name + " rest: " + (v.restHold >= 0f ? "lies down, held at " + v.restHold.ToString("F2", CultureInfo.InvariantCulture) : "a calm loop")); }
+				Lap("rest");
 				if (s.Stats.Medium == Medium.Land && pa != null) Legs(s, v, probe, pa, scale, m);
-				if (pa != null && s.Stats.Medium != Medium.Water) Stand(v, probe, pa, m.Get("feet"), off != null);
+				Lap("legs");
+				if (pa != null && s.Stats.Medium != Medium.Water) Stand(v, probe, pa, m.Get("feet"), off != null, given == null ? KeyOf(s, m) : null, s.Name + ", " + (m.Get("glb") ?? m.Get("bundle") ?? m.Get("mu")));
+				Lap("feet");
 				if (pa != null)
 					foreach (Level lv in v.levels) { if (lv.meshes != null) Lods.Apply(probe, lv.meshes); Bake(s, v, lv, probe, pa); }
 				DestroyImmediate(probe);
+				Lap("far");
 				// a GPU swarm of a model that brings no swarm meshes of its own (flockPixels, schoolPixels): they are made here
 				if (SwarmSize(s) > 0 && m.Get("flockPixels") == null && m.Get("schoolPixels") == null)
 					try
@@ -307,6 +321,8 @@ namespace KerbinFauna
 						Debug.Log("[KerbinFauna] " + s.Name + ": swarm model of " + string.Join(", ", Array.ConvertAll(v.swarm.Triangles, x => x.ToString())) + " triangles, down to " + string.Join(", ", Array.ConvertAll(v.swarm.Pixels, x => x.ToString("F0", CultureInfo.InvariantCulture))) + " pixels");
 					}
 					catch (Exception e) { v.noSwarm = e.Message; Debug.LogWarning("[KerbinFauna] " + s.Name + ": drawn as a herd, not as a swarm: " + e.Message); }
+				Lap("swarm");
+				Debug.Log("[KerbinFauna] " + s.Name + " made in ms: " + string.Join(", ", took.ToArray()));
 				if (v.parts.Count > 0) return v;
 				Debug.LogWarning("[KerbinFauna] " + s.Name + ": model has no meshes, using a placeholder");
 				v.prefab = null;
@@ -326,7 +342,82 @@ namespace KerbinFauna
 
 		// each clip stands on its own feet: artists leave them at different heights, and in some the tail or a trunk hangs lowest (the
 		// Bloatback walked 3 cm above the ground, the lurcher 14). The ground: 0, or with an offset the lowest of the standing model
-		static void Stand(Visual v, GameObject probe, Animation pa, string named, bool placed)
+		// key: the model and its settings (KeyOf); measured once, then read from PluginData/measured.cfg (it took 40 s for all at the first flight)
+		static void Stand(Visual v, GameObject probe, Animation pa, string named, bool placed, string key = null, string about = null)
+		{
+			if (key != null && Measured(v, key)) return;
+			StandMeasured(v, probe, pa, named, placed);
+			if (key != null) Measure(v, key, about);
+		}
+
+		// ---- what Stand measured, kept between starts: the feet and each clip's lift and tilt, by model ----
+		const string MeasuredVersion = "1";   // raise when GaitProbe.Floor or Stand measure differently
+		static Dictionary<string, ConfigNode> measured;   // key -> MEASURED node, as read
+		static ConfigNode measuredNow;   // those used in this load, saved when one was measured anew
+		static bool measuredNew;
+		static readonly Dictionary<string, string> fileHash = new Dictionary<string, string>();   // path, size and time -> hash of its bytes
+		static string MeasuredFile => Path.Combine(KSPUtil.ApplicationRootPath, "GameData/KerbinFauna/PluginData/measured.cfg");
+		// shipped with the mod for its own animals (made from a test run's measured.cfg), so the first flight after an install is quick too; .txt: KSP doesn't read it as a config
+		static string MeasuredShipped => Path.Combine(KSPUtil.ApplicationRootPath, "GameData/KerbinFauna/measured.txt");
+
+		static void MeasuredStart()
+		{
+			measured = new Dictionary<string, ConfigNode>(); measuredNow = new ConfigNode(); measuredNew = false;
+			foreach (string file in new[] { MeasuredShipped, MeasuredFile })   // the player's own last: it wins
+			{
+				ConfigNode all = File.Exists(file) ? ConfigNode.Load(file) : null;
+				if (all != null) foreach (ConfigNode n in all.GetNodes("MEASURED")) { string k = n.GetValue("key"); if (k != null) measured[k] = n; }
+			}
+		}
+
+		static void MeasuredEnd()
+		{
+			try { if (measuredNew) { Directory.CreateDirectory(Path.GetDirectoryName(MeasuredFile)); measuredNow.Save(MeasuredFile); } }
+			catch (Exception e) { Debug.LogWarning("[KerbinFauna] measured.cfg not written: " + e.Message); }
+			measured = null; measuredNow = null;
+		}
+
+		static string Sha(Stream s) { using (var h = System.Security.Cryptography.SHA1.Create()) return BitConverter.ToString(h.ComputeHash(s)).Replace("-", ""); }
+		static void Text(CfgNode n, System.Text.StringBuilder b) { b.Append(n.Name).Append('{'); foreach (var kv in n.Values) b.Append(kv.Key).Append('=').Append(kv.Value).Append(';'); foreach (CfgNode c in n.Nodes) Text(c, b); b.Append('}'); }
+
+		// the model file's bytes, its MODEL settings and the size (the scale): null when there is no file to go by
+		internal static string KeyOf(SpeciesDef s, CfgNode m)
+		{
+			if (m == null) return null;
+			string rel = m.Get("glb") ?? m.Get("bundle") ?? (m.Get("mu") != null ? m.Get("mu") + ".mu" : null);
+			string path = rel == null ? null : Path.Combine(KSPUtil.ApplicationRootPath, "GameData/" + rel);
+			if (path == null || !File.Exists(path)) return null;
+			var fi = new FileInfo(path); string fk = path + "|" + fi.Length + "|" + fi.LastWriteTimeUtc.Ticks;
+			if (!fileHash.TryGetValue(fk, out string f)) using (FileStream fs = File.OpenRead(path)) fileHash[fk] = f = Sha(fs);
+			var b = new System.Text.StringBuilder(MeasuredVersion).Append('|').Append(f).Append('|');
+			Text(m, b); b.Append('|').Append(s.Width.ToString("R", CultureInfo.InvariantCulture)).Append(',').Append(s.Height.ToString("R", CultureInfo.InvariantCulture)).Append(',').Append(s.Length.ToString("R", CultureInfo.InvariantCulture));
+			using (var ms = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(b.ToString()))) return Sha(ms);
+		}
+
+		static bool Measured(Visual v, string key)
+		{
+			if (measured == null || !measured.TryGetValue(key, out ConfigNode n)) return false;
+			string feet = n.GetValue("feet"); v.feet = string.IsNullOrEmpty(feet) ? null : feet.Split(',');
+			foreach (string x in n.GetValues("lift"))
+			{
+				string[] p = x.Split(new[] { ',' }, 3);   // lift, tilt, clip (a clip's name may hold a comma)
+				v.lift[p[2]] = new Vector2(float.Parse(p[0], CultureInfo.InvariantCulture), float.Parse(p[1], CultureInfo.InvariantCulture));
+			}
+			measuredNow?.AddNode(n);
+			Raised(v);
+			return true;
+		}
+
+		static void Measure(Visual v, string key, string about)
+		{
+			bool Odd(string t) => t.IndexOfAny(new[] { '{', '}', '=', '\n' }) >= 0 || t.Contains("//") || t.Trim() != t;   // a .cfg can't keep it: measured each time
+			if (measuredNow == null || v.feet != null && Array.Exists(v.feet, f => Odd(f) || f.Contains(",")) || v.lift.Keys.Any(Odd)) return;
+			ConfigNode n = measuredNow.AddNode("MEASURED"); n.AddValue("key", key); if (about != null && !Odd(about)) n.AddValue("of", about); n.AddValue("feet", v.feet == null ? "" : string.Join(",", v.feet));
+			foreach (var kv in v.lift) n.AddValue("lift", kv.Value.x.ToString("R", CultureInfo.InvariantCulture) + "," + kv.Value.y.ToString("R", CultureInfo.InvariantCulture) + "," + kv.Key);
+			measuredNew = true;
+		}
+
+		static void StandMeasured(Visual v, GameObject probe, Animation pa, string named, bool placed)
 		{
 			v.feet = LegRig.Detect(probe, pa, v.walk ?? v.run ?? v.idle, Names(named))?.Feet; int[][] who = GaitProbe.Feet(probe, v.feet);
 			float ground = 0f;
@@ -347,6 +438,16 @@ namespace KerbinFauna
 			Add(v.walk, GaitProbe.Stance.Walk); Add(v.run, GaitProbe.Stance.Run); Add(v.stalk, GaitProbe.Stance.Walk);
 			foreach (string c in new[] { v.alert, v.graze, v.eat }) Add(c, GaitProbe.Stance.Stand);
 			Add(v.rest, GaitProbe.Stance.Lie, v.restHold); Add(v.die, GaitProbe.Stance.Lie, 0.999f);
+			Raised(v);
+		}
+
+		// the drawn levels stand on the standing clip's lift
+		internal static double LoadSeconds;   // how long the last LoadAll took (the in-game test reads it)
+		// for the in-game test: each species' feet, lift and tilt per clip, exactly
+		internal static Dictionary<string, string> TestStands() => visuals.ToDictionary(kv => kv.Key.Name, kv => string.Join(",", kv.Value.feet ?? new string[0]) + " | " + string.Join("; ", kv.Value.lift.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + " " + x.Value.x.ToString("R", CultureInfo.InvariantCulture) + " " + x.Value.y.ToString("R", CultureInfo.InvariantCulture)).ToArray()));
+
+		static void Raised(Visual v)
+		{
 			string still = v.idle ?? v.walk;
 			if (still != null && v.lift.TryGetValue(still, out Vector2 up)) foreach (Level l in v.levels) Raise(v, l.parts, up);
 		}
@@ -635,7 +736,7 @@ namespace KerbinFauna
 			for (int i = herds.Count - 1; i >= 0; i--)
 			{
 				LiveHerd h = herds[i];
-				if (h.body != b || (b.GetWorldSurfacePosition(h.lat0, h.lon0, ground) - vp).magnitude > despawnRadius) Despawn(i);
+				if (h.body != b || (b.GetWorldSurfacePosition(h.lat0, h.lon0, double.IsNaN(h.floor) ? ground : v.altitude) - vp).magnitude > despawnRadius || Math.Abs(v.altitude - h.floor) > despawnRadius) Despawn(i);   // in a layer: across at the craft's height, and up or down to its floor
 			}
 			if (frameBody != b) { empty.Clear(); frameBody = b; }
 			// the shared frame follows the craft; herd offsets are recomputed so interactions stay accurate nearby
@@ -644,8 +745,9 @@ namespace KerbinFauna
 			if (disabledBodies.Contains(b.bodyName)) return;
 			var here = new List<SpeciesDef>();
 			foreach (SpeciesDef s in catalogue.Species) if (catalogue.CanLiveOn(s, b.bodyName)) here.Add(s);
-			if (here.Count == 0 || v.heightFromTerrain > spawnRadius) return;
+			if (here.Count == 0 || v.heightFromTerrain > spawnRadius && !here.Exists(s => Catalogue.LayerWithin(s, v.altitude, spawnRadius))) return;   // high up: only those living in the air there
 
+			double across = v.altitude - ground > spawnRadius ? v.altitude : ground;   // high up (in a layer of air, over Jool): cells measured across at the craft's height
 			double R = b.Radius, cellDeg = cellSize / R * (180 / Math.PI);
 			double cos = Math.Max(Math.Cos(v.latitude * Math.PI / 180), 0.1);
 			int nLat = (int)Math.Ceiling(spawnRadius / cellSize), nLon = (int)Math.Ceiling(spawnRadius / (cellSize * cos));
@@ -657,7 +759,7 @@ namespace KerbinFauna
 				for (int dlo = -nLon; dlo <= nLon; dlo++)
 				{
 					int la = la0 + dla, lo = lo0 + dlo;
-					double d = (b.GetWorldSurfacePosition((la + 0.5) * cellDeg, (lo + 0.5) * cellDeg, ground) - vp).magnitude;
+					double d = (b.GetWorldSurfacePosition((la + 0.5) * cellDeg, (lo + 0.5) * cellDeg, across) - vp).magnitude;
 					// a herd lies anywhere in its cell (up to 0.71 cell from the centre): made further out than despawnRadius it would be
 					// dropped and made again every second (KSP 2026-12-05: a 20000-fish school re-made every 3 s)
 					if (d <= Math.Min(spawnRadius + cellSize, despawnRadius - 0.71 * cellSize)) cells.Add(new KeyValuePair<double, KeyValuePair<int, int>>(d, new KeyValuePair<int, int>(la, lo)));
@@ -689,23 +791,32 @@ namespace KerbinFauna
 			double areaKm2 = cellSize * cellSize * Math.Cos(lat * Math.PI / 180) / 1e6;
 			int count = rng.Next(s.HerdMin, s.HerdMax + 1);
 			double roll = rng.NextDouble();
-			if (roll >= Density(b, s, lat, lon) * densityScale * (player?.density ?? 1) * areaKm2) { empty.Add(key); return; }
+			if (roll >= Density(b, s, lat, lon, out Habitat layer) * densityScale * (player?.density ?? 1) * areaKm2) { empty.Add(key); return; }
+			Vessel v = FlightGlobals.ActiveVessel;
+			if (v != null && (layer != null ? v.altitude < layer.MinHeight - spawnRadius || v.altitude > layer.MaxHeight + spawnRadius : v.heightFromTerrain > spawnRadius)) return;   // out of reach of where it lives: maybe later (not empty)
 			int alive = 0;
 			foreach (LiveHerd o in herds) alive += o.herd.AliveCount;
 			int most = (int)(maxAnimals * Detailed);
 			if (count > most ? alive >= most : alive + count > most) return;   // full: try again next second. A herd made bigger than that (the editor) comes whole
-			Spawn(b, s, key, lat, lon, count, seed);
+			Spawn(b, s, key, lat, lon, count, seed, layer);
 		}
 
 		// a herd of count at lat/lon (key: its cell, for saved deaths)
-		void Spawn(CelestialBody b, SpeciesDef s, string key, double lat, double lon, int count, int seed)
+		// layer: a layer of air it lives in (its herd at a height in it, the flight height over that its top)
+		void Spawn(CelestialBody b, SpeciesDef s, string key, double lat, double lon, int count, int seed, Habitat layer = null)
 		{
 			double ut = Planetarium.GetUniversalTime();
 			var h = new LiveHerd { sp = s, body = b, key = key, lat0 = lat, lon0 = lon };
+			if (layer != null)   // near the craft's height (birds are drawn within 1 km of the eye; a layer is km thick), in the layer
+			{
+				double near = (FlightGlobals.ActiveVessel?.altitude ?? layer.MinHeight) - s.Stats.FlyHeight + (new System.Random(seed ^ 0x5f3).NextDouble() - 0.5) * 400;
+				h.floor = Math.Max(layer.MinHeight, Math.Min(near, layer.MaxHeight - s.Stats.FlyHeight));
+			}
 			Vessel av = FlightGlobals.ActiveVessel;
 			if (av != null && (b.GetWorldSurfacePosition(lat, lon, b.TerrainAltitude(lat, lon, true)) - av.GetWorldPos3D()).magnitude > 1500) h.grow = 0;   // at a scene start herds are just there
 			var herd = new Herd(s.Stats, count, seed, ut)
 			{
+				Aloft = layer != null,
 				Habitable = (x, y) => { ToLatLon(h, x, y, out double a, out double o); return Put(h) ? Stands(b, s, b.TerrainAltitude(a, o, true)) : Lives(b, s, a, o); },
 				Height = s.Stats.EscapeUphill > 0 ? (x, y) => { ToLatLon(h, x, y, out double a, out double o); return b.TerrainAltitude(a, o, true); } : (Func<double, double, double>)null
 			};
@@ -734,10 +845,14 @@ namespace KerbinFauna
 		}
 
 		// herds per km² at a spot (0 = can't live there): swimmers need water deep enough for their dive, the rest dry ground
-		double Density(CelestialBody b, SpeciesDef s, double lat, double lon)
+		double Density(CelestialBody b, SpeciesDef s, double lat, double lon) => Density(b, s, lat, lon, out _);
+		// layer: the layer of air it lives in there, if that won (then over water or land alike)
+		double Density(CelestialBody b, SpeciesDef s, double lat, double lon, out Habitat layer)
 		{
 			double alt = b.TerrainAltitude(lat, lon, true);
-			return Stands(b, s, alt) ? catalogue.Density(s, b.bodyName, ScienceUtil.GetExperimentBiome(b, lat, lon), alt, lat, s.Stats.Medium != Medium.Water && InClearing(b, lat, lon), () => Slope(b, lat, lon)) : 0;
+			double d = catalogue.Density(s, b.bodyName, ScienceUtil.GetExperimentBiome(b, lat, lon), alt, lat, s.Stats.Medium != Medium.Water && InClearing(b, lat, lon), () => Slope(b, lat, lon), out Habitat won);
+			layer = won != null && won.Layer && s.Stats.Medium == Medium.Air ? won : null;
+			return layer != null || Stands(b, s, alt) ? d : 0;
 		}
 
 		static bool Stands(CelestialBody b, SpeciesDef s, double alt) => s.Stats.Medium == Medium.Water ? b.ocean && alt <= -(s.Stats.SwimDepth + s.Stats.DepthRange + 2) : !b.ocean || alt >= 0;
@@ -875,6 +990,7 @@ namespace KerbinFauna
 			}
 			else g = b.TerrainAltitude(lat, lon, true);   // no drawn quad there (yet)
 			if (b.ocean && h.sp.Stats.Medium != Medium.Water && g < 0) { g = 0; h.slopeX[i] = h.slopeY[i] = 0; }   // land animals stand on the water surface at most; swimmers keep the sea floor
+			if (g < h.floor) { g = h.floor; h.slopeX[i] = h.slopeY[i] = 0; }   // in a layer of air: its floor (NaN: never)
 			h.ground[i] = g;
 		}
 
@@ -1317,9 +1433,10 @@ namespace KerbinFauna
 			{
 				ToLatLon(h, x, y, out double lat, out double lon);
 				if (!DrawnGround.Sample(b, lat, lon, out double g, out _)) g = b.TerrainAltitude(lat, lon, true);
-				bool dry = !(b.ocean && g < 0);
+				bool dry = !(b.ocean && g < 0), aloft = !double.IsNaN(h.floor);   // a layer of air: its floor, never a landing
+				if (aloft) { g = Math.Max(g, h.floor); dry = false; }
 				Vector3d o = HerdWorld(h, 0, 0);
-				z = (float)Vector3d.Dot(b.GetWorldSurfacePosition(lat, lon, dry ? g : 0) - o, (o - b.position).normalized);
+				z = (float)Vector3d.Dot(b.GetWorldSurfacePosition(lat, lon, dry || aloft ? g : 0) - o, (o - b.position).normalized);
 				return dry;
 			};
 			// branches to land on: Parallax's trees round the spot (ParallaxTrees), nearest first. Each tree model's spots a bird can
@@ -1352,7 +1469,9 @@ namespace KerbinFauna
 				Debug.Log("[KerbinFauna] " + s.Name + " flock looks for branches within " + radius.ToString("F0", CultureInfo.InvariantCulture) + " m: " + spots.Count + " trees with perches (Parallax " + ParallaxTrees.Seen + "), " + n + " branches (up to twice the birds: the rest free to hop to)");
 				return n;
 			};
-			BirdFlock f = MakeFlock(s, visuals[s], count, seed, ground, perches, birds > 0);
+			bool up = !double.IsNaN(h.floor);
+			BirdFlock f = MakeFlock(s, visuals[s], count, seed, ground, up ? null : perches, birds > 0 || up);   // in the air: no branches 10 km down
+			if (up) f.Lands = false;
 			// the near birds: the species' model and its clips as vertex animation (<asset>_flock, <asset>_flock_vat), its body's colour
 			// the treetops it cruises over: the tallest Parallax tree round it, its model's top over the ground at its foot
 			f.CanopyAt = (Vector2 c, float radius) =>
