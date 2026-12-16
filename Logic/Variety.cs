@@ -1,0 +1,43 @@
+// Pure C#: how the animals of a herd differ in colour. Every one a little (shade and warmth, fixed per animal), and now and then
+// one in a herd in its species' rare colouring: pale, dark, warm or cool. A tint multiplies the model's colour; its fourth number
+// washes it out toward a light grey (the pale one). GPU swarms (fish schools, bird flocks) have none: they are drawn as they are.
+using System;
+
+namespace KerbinFauna.Logic
+{
+	public static class Variety
+	{
+		public const double Shade = 0.07, Warmth = 0.04;   // the small shifts every animal has: brightness, red against blue
+
+		/// <summary>One animal's small shift (seed: its herd and number): r, g, b factors and no wash.</summary>
+		public static float[] Tint(int seed)
+		{
+			var r = new Random(seed);
+			double shade = 1 + Shade * (2 * r.NextDouble() - 1), warm = Warmth * (2 * r.NextDouble() - 1);
+			return new[] { (float)(shade * (1 + warm)), (float)shade, (float)(shade * (1 - warm)), 0f };
+		}
+
+		/// <summary>Which animal of a herd of `count` is the rare one, or -1: a herd has one with this chance.</summary>
+		public static int Rare(int herdSeed, int count, double chance)
+		{
+			var r = new Random(herdSeed ^ 0x2a5f);
+			return count > 0 && r.NextDouble() < chance ? r.Next(count) : -1;
+		}
+
+		public static readonly string[] RareNames = { "pale", "dark", "warm", "cool" };
+
+		/// <summary>The species' rare colouring (the same for all of its kind): 0 pale, 1 dark, 2 warm, 3 cool.</summary>
+		public static int RareKind(string species) => (Catalogue.Seed(species) & 0x7fffffff) % 4;
+
+		public static float[] RareTint(string species)
+		{
+			switch (RareKind(species))
+			{
+				case 0: return new[] { 1f, 1f, 1f, 0.75f };
+				case 1: return new[] { 0.32f, 0.3f, 0.3f, 0f };
+				case 2: return new[] { 1.3f, 0.85f, 0.6f, 0f };
+				default: return new[] { 0.65f, 0.85f, 1.3f, 0f };
+			}
+		}
+	}
+}

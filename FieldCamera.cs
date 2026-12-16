@@ -90,7 +90,9 @@ namespace KerbinFauna
 		{
 			CelestialBody b = vessel.mainBody;
 			Bestiary.Photographed(sp, Half, Bestiary.BiomeAt(b, vessel.latitude, vessel.longitude), note);
+			Bestiary.Keep(sp, picture, Photo.DataAmount(dataQuality, alert));   // its card shows the best shot
 			if (moment != Moment.None) Bestiary.Caught(b, moment);
+			if (moment == Moment.Rare) Bestiary.CaughtRare(sp);
 			ScienceExperiment exp = ResearchAndDevelopment.Instance != null ? ResearchAndDevelopment.GetExperiment(ExperimentId) : null;
 			if (exp == null)   // sandbox: no science, the Bestiary keeps it
 			{

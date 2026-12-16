@@ -109,7 +109,7 @@ namespace KerbinFauna
 			for (int i = herds.Count - 1; i >= 0; i--) Despawn(i);
 			ForgetSwarms(); empty.Clear(); cellTimer = 0;
 			foreach (Visual v in visuals.Values) while (v.pool.Count > 0) { NearModel m = v.pool.Pop(); if (m.go != null) Destroy(m.go); }
-			LoadAll();
+			LoadAll(); frameBody = null;   // the models of this world load again in the background
 			return "Read again: " + catalogue.Species.Count + " kinds of animals." + (bad.Length > 0 ? " No .cfg of its own beside the model:" + bad + "." : "") + (catalogue.Warnings.Count > 0 ? "\n" + string.Join("\n", catalogue.Warnings.Take(5).ToArray()) : "");
 		}
 

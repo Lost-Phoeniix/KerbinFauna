@@ -205,9 +205,13 @@ FAUNA_SPECIES
 ```
 
 A flier (`medium = air`) can live in a layer of air instead: `minHeight = 2000` and `maxHeight = 3000` (metres above sea level) in a
-`HABITAT` put its flocks up there, over that habitat's places, day and night, and they never land. That works on any world, Jool and
-the other worlds without ground too (`body = Jool`, no biomes). Where the land reaches above `maxHeight`, none live; over the space
+`HABITAT` put its flocks up there, over that habitat's places, while they are awake; asleep they come down to rest on the ground
+below. That works on any world, Jool and the other worlds without ground too (`body = Jool`, no biomes), where they never come down. Where the land reaches above `maxHeight`, none live; over the space
 centre they do. The editor's Home tab sets it with "In a layer of air" and draws the heights: the air, the highest ground, the layer.
+
+Every animal gets a slightly different shade, and now and then a herd has one in its species' rare colouring (pale, dark, warm or
+cool, the same for all of a kind). The rare colouring needs nothing in the `.cfg`: it works on every creature drawn with the mod's
+`KerbinFauna/Creature` shader (all `.glb` models and the mod's own); `rareScience` in `FAUNA_SETTINGS` sets its photo's science.
 
 Every typo, unknown key, bad value, missing habitat or missing prey is written to `KSP.log` as `[KerbinFauna] ...`, with the
 file it came from. The log also lists which species live on which body.
@@ -279,7 +283,8 @@ explicit `HABITAT { body = ... }`. `disabledBodies` in `settings.cfg` switches a
   mod picks next to any `MODEL { bundle }` (`FaunaWorld.ForThisUnity`): Windows for DirectX 11 and 12, Vulkan and OpenGL Core,
   Linux for Vulkan and OpenGL Core, Mac for Metal. Built by `work/kk/fauna-tools/build-fauna-bundle6.ps1` (Unity 6000.7.0b11,
   `work/kk/unity6/Assets/Editor/KF6Pack.cs`), which drops the swarm shaders' `only_renderers d3d11`. Flocks and schools run there
-  on all but Metal (`FaunaWorld.SwarmsRun`; no Mac to test on).
+  on all but Metal (`FaunaWorld.SwarmsRun`; no Mac to test on). Known: in Retooled the wildlife cameras often miss animals that are
+  in the frame ("nothing in the frame"); photography works in stock KSP.
 - **Fish schools:** `MODEL { school = 20000 }` on a swimmer draws each of its herds as a GPU school of that many fish
   (`FishSchool.cs`, `Shaders/FishSchool.compute`/`.shader`, shipped in `fauna.bundle`), the species' length per fish. The
   herd stays in the ecology (hunting, scaring); craft and Kerbals in the water scare the school. Per frame a GPU pass culls the

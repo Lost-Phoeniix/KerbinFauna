@@ -1,5 +1,5 @@
 // Kerbin Fauna's creature shader: Unity's Standard lighting with the properties the bundle's materials use (colour texture, tint,
-// smoothness, glow map), GPU instancing, plus KSP's underwater fog (UnderwaterFog.cginc), which Standard lacks. The bundle build
+// smoothness, glow map), GPU instancing with a colour per animal (_Tint), plus KSP's underwater fog (UnderwaterFog.cginc), which Standard lacks. The bundle build
 // (work/kk/unity KFFaunaBuild) gives every creature material this shader; FaunaWorld switches Standard materials of other models to it.
 Shader "KerbinFauna/Creature"
 {
@@ -13,6 +13,7 @@ Shader "KerbinFauna/Creature"
 		_EmissionMap ("Glow map", 2D) = "white" {}
 		_Cutoff ("See-through below", Range(0, 1)) = 0.5   // with _ALPHATEST_ON: fins, feathers and fur of imported models
 		_Cull ("Cull", Float) = 2
+		_Tint ("Variety", Color) = (1, 1, 1, 0)   // per animal (instanced): rgb multiplies, a washes out toward light grey (Logic/Variety.cs)
 	}
 	SubShader
 	{
@@ -30,6 +31,10 @@ Shader "KerbinFauna/Creature"
 		fixed4 _Color, _EmissionColor;
 		half _Glossiness, _Metallic, _Cutoff;
 
+		UNITY_INSTANCING_BUFFER_START(Variety)
+			UNITY_DEFINE_INSTANCED_PROP(half4, _Tint)
+		UNITY_INSTANCING_BUFFER_END(Variety)
+
 		struct Input { float2 uv_MainTex; float3 worldPos; };
 
 		void surf(Input IN, inout SurfaceOutputStandard o)
@@ -38,7 +43,8 @@ Shader "KerbinFauna/Creature"
 			#ifdef _ALPHATEST_ON
 			clip(c.a - _Cutoff);
 			#endif
-			o.Albedo = c.rgb;
+			half4 t = UNITY_ACCESS_INSTANCED_PROP(Variety, _Tint);
+			o.Albedo = lerp(c.rgb * t.rgb, 0.55 + 0.45 * dot(c.rgb, half3(0.3, 0.59, 0.11)), t.a);
 			o.Smoothness = _Glossiness;
 			o.Metallic = _Metallic;
 			#ifdef _EMISSION

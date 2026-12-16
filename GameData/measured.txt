@@ -1,10 +1,16 @@
-// How the animals of Kerbin Fauna stand on their feet, measured once (FaunaWorld.Stand). Made from a test run;
+// How the animals of Kerbin Fauna stand and walk, measured once (FaunaWorld.Stand, FaunaWorld.Legs). Made from a test run;
 // a model that changed since is measured again at the first flight.
 MEASURED
 {
-	key = C0EF520D3D94D2B99E45EF7969D95400CA9C27DC
+	key = F4F08FD3C6412507FCD12B2B274D006C5A9BFA4A
 	of = arma, KerbinFauna/fauna.bundle
 	feet = Bip01 L Hand,Bip01 R Hand,Bip01 L Foot,Bip01 R Foot
+	gait = walk
+	gaitData = 0.208434463,0.0150560224,860,0,0,0,0
+	gaitRoot = -
+	gait = run
+	gaitData = 1.14080811,0.008788516,502,0,0,0,0
+	gaitRoot = -
 	lift = 0.002115722,0,idle
 	lift = -0.03286098,-7.989827,walk
 	lift = -0.0272415187,-9.729346,run
@@ -14,25 +20,37 @@ MEASURED
 }
 MEASURED
 {
-	key = DB777928EF8A7E13D806D930FFFCF495FB049015
+	key = 791A836F6C7AB11607EBE78D1630508EBCF1F290
 	of = blight_bug, KerbinFauna/fauna.bundle
 	feet = Leg_Front_IK_L_end_046,Leg_Front_IK_R_end_049
+	gait = walk
+	gaitData = 0.037834134,0,369,0,-0.000189262646,-0.0126391361,-0.00553885754
+	gaitRoot = Leg_Mid_IK_R_034
 	lift = 0.0119500384,0,idle
 	lift = -0.00681801,0,walk
 }
 MEASURED
 {
-	key = 1F390FC6B673B2B00ECF4FDAFFE930CC5C1AF781
+	key = 90D692FA67883218794C1D4385C445C86E404D9B
 	of = blight_queen, KerbinFauna/fauna.bundle
 	feet = 
+	gait = walk
+	gaitData = 1.99742079,0.000152236709,78,0,0,0,0
+	gaitRoot = -
 	lift = 0.00712612364,0,idle
 	lift = 0.0272034928,0,walk
 }
 MEASURED
 {
-	key = F32681CCAD8DA7D255F89E19DF501B1AC9EEACD0
+	key = AEE6D84C8C33597115DE38C89A9631C9F2CC4417
 	of = bul, KerbinFauna/fauna.bundle
 	feet = Bip01 L Hand,Bip01 R Hand,Bip01 L Foot,Bip01 R Foot
+	gait = walk
+	gaitData = 0.16527696,0.0156937391,742,0,0,0,0
+	gaitRoot = -
+	gait = run
+	gaitData = 0.895421,0.007952623,376,0,0,0,0
+	gaitRoot = -
 	lift = -0.00128196366,0,idle
 	lift = -0.018412957,-10.2435179,walk
 	lift = -0.0167611372,-4.774573,run
@@ -42,9 +60,15 @@ MEASURED
 }
 MEASURED
 {
-	key = C1B7C0E4BAF6A285A8DEBA0A186E27B69C101FB9
+	key = A243F7A927F7D0E2EDC2CCB5DEF8D3EAB926CCF1
 	of = c04, KerbinFauna/fauna.bundle
 	feet = Bip01 L Hand,Bip01 R Hand,Bip01 L Foot,Bip01 R Foot
+	gait = walk
+	gaitData = 0.236544251,0.00434355345,221,0,0,0,0
+	gaitRoot = -
+	gait = run
+	gaitData = 0.158536643,0.001808176,92,0,0,0,0
+	gaitRoot = -
 	lift = -0.0335036851,0,idle
 	lift = -0.0160458833,0,walk
 	lift = -0.0197318755,-5.769727,run
@@ -53,9 +77,15 @@ MEASURED
 }
 MEASURED
 {
-	key = C24FC5B9805422194E3B4D78BACFF0973CFB9BDE
+	key = 7D7365ED5622E974B571032DB447C6BDF00B43DD
 	of = c05, KerbinFauna/fauna.bundle
 	feet = Bip01 R Finger0,Bip01 L Toe0,Bip01 R Toe0,Bip01 L Finger0
+	gait = walk
+	gaitData = 0.460265845,0.002805049,160,0,0,0,0
+	gaitRoot = -
+	gait = run
+	gaitData = 0.8476598,0.00319074327,182,0,0,0,0
+	gaitRoot = -
 	lift = -0.03160946,0,idle
 	lift = -0.04360258,7.906862,walk
 	lift = -0.0150271459,0,run
@@ -64,9 +94,15 @@ MEASURED
 }
 MEASURED
 {
-	key = DC9E917BAFC9EBD634CB7C31E57E6EEFFFFC1A40
+	key = B6024E5BE6097B9DD1BDDDB3B91463FB6D365144
 	of = c07, KerbinFauna/fauna.bundle
 	feet = Bip01 L Foot,Bip01 R Foot
+	gait = walk
+	gaitData = 0.9417815,0.00307097356,135,0,0,0,0
+	gaitRoot = -
+	gait = run
+	gaitData = 2.3713038,0.00272975443,120,0,0,0,0
+	gaitRoot = -
 	lift = -0.006242335,0,idle
 	lift = -0.01916394,0,walk
 	lift = -0.00140445842,0,run
@@ -75,9 +111,15 @@ MEASURED
 }
 MEASURED
 {
-	key = 60083599C25867DC099E3868E3D75095F4D08691
+	key = 2A3B6079CD101BE545A4166F7C631FA0ED54BFCB
 	of = cococlaw, KerbinFauna/fauna.bundle
 	feet = Bip01 L Finger0,Bip01 R Finger0,Bip01 L Toe0,Bip01 R Toe0
+	gait = walk
+	gaitData = 0.314207077,0.001648773,86,0,0,0,0
+	gaitRoot = -
+	gait = run
+	gaitData = 0.8249653,0.00203220849,106,0,0,0,0
+	gaitRoot = -
 	lift = -0.00991422,0,idle
 	lift = -0.038614057,5.653842,walk
 	lift = -0.00360812433,7.76790953,run
@@ -86,16 +128,25 @@ MEASURED
 }
 MEASURED
 {
-	key = 16485109086571A3122B96B901FE1982B9C33A8A
+	key = 7DA0722A0469A9BAEBDF5959F7439979636C6429
 	of = colossus, KerbinFauna/fauna.bundle
 	feet = foot.front.l,foot.front.r,foot.back.l,foot.back.r
+	gait = walk
+	gaitData = 3.01872516,0,26267,0,0.000233743442,-0.238750011,-0.000134901
+	gaitRoot = body
 	lift = -0.07428373,0,walk
 }
 MEASURED
 {
-	key = 5575D1FB6135DB16BC5DA214D2ED01DB4079288D
+	key = 3594FC1483CE295DD982CE767F5DB5EBBF71A9A4
 	of = dag, KerbinFauna/fauna.bundle
 	feet = Bip01 L Hand,Bip01 R Hand,Bip01 L Foot,Bip01 R Foot
+	gait = walk
+	gaitData = 0.237149388,0.0379951969,1266,0,0,0,0
+	gaitRoot = -
+	gait = run
+	gaitData = 1.24547112,0.03610444,1203,0,0,0,0
+	gaitRoot = -
 	lift = 1.49124961E-08,0,idle
 	lift = -0.0176002141,-6.11972046,walk
 	lift = -0.008903539,0,run
@@ -104,9 +155,15 @@ MEASURED
 }
 MEASURED
 {
-	key = CA9112BE283014185635DB7874262CA5D100DB88
+	key = AF08B0472AF0E77323FCB635CF5B67DFD51F8E3D
 	of = diranak, KerbinFauna/fauna.bundle
 	feet = Bip01 L Foot,Bip01 R Foot,Bip01 L Hand,Bip01 R Hand
+	gait = walk
+	gaitData = 0.201591626,0.00407332,80,0,0,0,0
+	gaitRoot = -
+	gait = run
+	gaitData = 0.50180006,0.00596707826,116,0,0,0,0
+	gaitRoot = -
 	lift = -0.008392418,0,idle
 	lift = -0.0180771165,6.40403,walk
 	lift = 0.005347557,8.59736252,run
@@ -115,15 +172,18 @@ MEASURED
 }
 MEASURED
 {
-	key = D8391CBD8F64C7B1E4197B6473F52718C9E520F7
+	key = 694C13133C63C9CA1D81CEC304DE39B934521FDA
 	of = ditch_dog, KerbinFauna/fauna.bundle
 	feet = DEF-foot.L,DEF-foot.R,DEF-front_foot.L,DEF-front_foot.R
+	gait = walk
+	gaitData = 0.196138218,0.008244882,870,0,0,0,0
+	gaitRoot = -
 	lift = -0.03432578,0,idle
 	lift = -0.109110922,0,walk
 }
 MEASURED
 {
-	key = 0DEC5D85AB8650B5D7EA3E67333B4D032566841E
+	key = E3198C9A0B9217A7D0CC1C0BA12DAC22365B6812
 	of = dunewing, KerbinFauna/fauna.bundle
 	feet = Bip01 L Foot,Bip01 R Foot
 	lift = 1.23381483E-09,0,idle
@@ -133,7 +193,7 @@ MEASURED
 }
 MEASURED
 {
-	key = 6650DAE96F8E332233DC8FF21AE98EBE5A7CF452
+	key = 60840F4EB9562CFA03FFF2FA64654523FFB01E2B
 	of = duskvane, KerbinFauna/fauna.bundle
 	feet = wing_phalanx_1.L_15,digit_I_phalanx.L_17,digit_II_phalanx.L_19,digit_III_phalanx.L_21,wing_phalanx_1.R_29,digit_I_phalanx.R_31,digit_II_phalanx.R_33,digit_III_phalanx.R_35,metatarsus.L_52,metatarsus.R_63
 	lift = -0.0223040078,9.841144,idle
@@ -141,7 +201,7 @@ MEASURED
 }
 MEASURED
 {
-	key = 6180C2E5EFEC8A5C45AB4F5BB097909218FE0131
+	key = 03266FF1A1CF866049DBCC4F8D02D86A0349EBBF
 	of = emberkite, KerbinFauna/fauna.bundle
 	feet = wing_phalanx_1.L_15,digit_I_phalanx.L_17,digit_II_phalanx.L_19,digit_III_phalanx.L_21,wing_phalanx_1.R_29,digit_I_phalanx.R_31,digit_II_phalanx.R_33,digit_III_phalanx.R_35,metatarsus.L_52,metatarsus.R_63
 	lift = -0.0304146167,9.841143,idle
@@ -149,9 +209,15 @@ MEASURED
 }
 MEASURED
 {
-	key = B202D46D43E7A88E1AF7CABDD2B71F18E220255B
+	key = F453490ECB27932EDC3D95550CDE4A564019FFA4
 	of = estrasson, KerbinFauna/fauna.bundle
 	feet = Bip01 L Foot,Bip01 R Foot,Bip01 L Hand,Bip01 R Hand
+	gait = walk
+	gaitData = 0.320092,0.00235920842,62,0,0,0,0
+	gaitRoot = -
+	gait = run
+	gaitData = 0.6995728,0.00208023773,56,0,0,0,0
+	gaitRoot = -
 	lift = -0.0161991715,0,idle
 	lift = -0.002852624,0,walk
 	lift = -0.0314661339,8.09382248,run
@@ -160,9 +226,15 @@ MEASURED
 }
 MEASURED
 {
-	key = 38E3A20B56A6AE937CBAD76E4520A2120271CF0E
+	key = 317EEE24FAF84B193A20BDC12D53397FCB0F3BCB
 	of = filin, KerbinFauna/fauna.bundle
 	feet = Bip01 L Hand,Bip01 R Hand,Bip01 L Foot,Bip01 R Foot
+	gait = walk
+	gaitData = 1.08272493,0.0060687433,226,0,0,0,0
+	gaitRoot = -
+	gait = run
+	gaitData = 3.19905424,0.0072771213,271,0,0,0,0
+	gaitRoot = -
 	lift = -0.000754803943,0,idle
 	lift = -0.0278956555,0,walk
 	lift = -0.008353573,0,run
@@ -172,7 +244,7 @@ MEASURED
 }
 MEASURED
 {
-	key = 1701842B48E87EE93A901DF1A8CDB8AB3248263F
+	key = 075E8A05636850BE973A7A3488D4ADC8F3041D5F
 	of = flitter, KerbinFauna/fauna.bundle
 	feet = Bip01 L Foot,Bip01 R Foot
 	lift = -5.33520677E-08,0,idle
@@ -182,9 +254,18 @@ MEASURED
 }
 MEASURED
 {
-	key = 68C061ECB2BF6E7A58049644BDE9630EF7BAFA2F
+	key = AFD85017C15D64A8347EB9BE478644979A0A7592
 	of = gloamer, KerbinFauna/fauna.bundle
 	feet = RigLFLegAnkle_017,RigRFLegAnkle_032,RigLBLegAnkle_05,RigRBLegAnkle_09
+	gait = walk
+	gaitData = 0.891866267,0,1682,0,-8.464262E-08,3.57627861E-09,1.5911994
+	gaitRoot = RigRoot_01
+	gait = run
+	gaitData = 7.432206,0,835,0,-1.98381386E-07,3.69548765E-08,3.72937942
+	gaitRoot = RigRoot_01
+	gait = stalk
+	gaitData = 0.1742301,0,801,0,-5.29016582E-08,3.09944141E-08,0.9944999
+	gaitRoot = RigRoot_01
 	lift = -0.009551755,-13.2778692,idle
 	lift = 0.0102918679,-12.4395933,walk
 	lift = 0.0141662192,-11.3654509,run
@@ -195,7 +276,7 @@ MEASURED
 }
 MEASURED
 {
-	key = DDAABF75A6D905EE7ADD9586A2B73784C0112AA7
+	key = 62178571E594DDA1F8B4F5A4531DBB869FEAAD13
 	of = gyrewing, KerbinFauna/fauna.bundle
 	feet = Bip01 L Foot,Bip01 R Foot
 	lift = 2.29400868E-07,0,idle
@@ -205,9 +286,15 @@ MEASURED
 }
 MEASURED
 {
-	key = 0E811F27EC9ACA43301834C0774D28C16EBFEBA4
+	key = 954F3921F22705B1B1668DF9875FF1A682483B2C
 	of = h01, KerbinFauna/fauna.bundle
 	feet = Bip01 L Hand,Bip01 R Hand,Bip01 L Foot,Bip01 R Foot
+	gait = walk
+	gaitData = 1.14032459,0.007895869,367,0,0,0,0
+	gaitRoot = -
+	gait = run
+	gaitData = 3.04973483,0.0066695353,310,0,0,0,0
+	gaitRoot = -
 	lift = -0.0005266654,0,idle
 	lift = -0.016261138,0,walk
 	lift = -0.00284143956,0,run
@@ -217,9 +304,15 @@ MEASURED
 }
 MEASURED
 {
-	key = 08FA4E7C004C6074CBC6D0BA7A12F79AF00C028A
+	key = A6B7DE210B45C7774CBED3C48CF8FDDC14CAA3F1
 	of = h02, KerbinFauna/fauna.bundle
 	feet = Bip01 L Hand,Bip01 R Hand,Bip01 L Foot,Bip01 R Foot
+	gait = walk
+	gaitData = 0.29464215,0.0325,962,0,0,0,0
+	gaitRoot = -
+	gait = run
+	gaitData = 0.731841564,0.0170270279,504,0,0,0,0
+	gaitRoot = -
 	lift = -0.0271005537,0,idle
 	lift = -0.015925901,0,walk
 	lift = 0.00995416,-2.81671333,run
@@ -229,9 +322,15 @@ MEASURED
 }
 MEASURED
 {
-	key = F9E39D9A20A44C2586379D6E2085EF0909B5FDF1
+	key = 54074366A092C4542F0239F131AA887F996E1F7C
 	of = h03, KerbinFauna/fauna.bundle
 	feet = Bip01 L Hand,Bip01 R Hand,Bip01 L Foot,Bip01 R Foot
+	gait = walk
+	gaitData = 0.194060162,0.03169431,1070,0,0,0,0
+	gaitRoot = -
+	gait = run
+	gaitData = 1.06670058,0.0261552129,883,0,0,0,0
+	gaitRoot = -
 	lift = 1.16663458E-07,0,idle
 	lift = -0.0141142569,-7.15955257,walk
 	lift = -0.007037286,0,run
@@ -241,9 +340,15 @@ MEASURED
 }
 MEASURED
 {
-	key = C48F3430F282CBD5AF0DBCF8A253CEED5A098A93
+	key = 97B133EB04D7506481F58888B18589D86F667107
 	of = h04, KerbinFauna/fauna.bundle
 	feet = Bip01 L Hand,Bip01 R Hand,Bip01 L Foot,Bip01 R Foot
+	gait = walk
+	gaitData = 1.30662537,0.00523879146,215,0,0,0,0
+	gaitRoot = -
+	gait = run
+	gaitData = 3.74158645,0.00487329438,200,0,0,0,0
+	gaitRoot = -
 	lift = -0.0004949357,0,idle
 	lift = -0.0295067672,0,walk
 	lift = -0.009478324,0,run
@@ -253,9 +358,15 @@ MEASURED
 }
 MEASURED
 {
-	key = 368B3A8289A9A743E66A32DDB61080F3FC9D445A
+	key = AFDF3650D084A5870C3674F151ADCE9157EC1EBD
 	of = h06, KerbinFauna/fauna.bundle
 	feet = Bip01 L Hand,Bip01 R Hand,Bip01 L Foot,Bip01 R Foot
+	gait = walk
+	gaitData = 0.130525008,0.0509937629,2617,0,0,0,0
+	gaitRoot = -
+	gait = run
+	gaitData = 0.3371523,0.0130553395,670,0,0,0,0
+	gaitRoot = -
 	lift = -0.00798874348,0,idle
 	lift = -0.00778023,0,walk
 	lift = -0.007461681,0,run
@@ -265,9 +376,15 @@ MEASURED
 }
 MEASURED
 {
-	key = 7EC381C27C3E4994E0A3BBB8FE18C0825C939E40
+	key = 4C9CEBDDF2E87B3F611323ECADEFAC8E555A233F
 	of = h08, KerbinFauna/fauna.bundle
 	feet = Bip01 L Hand,Bip01 R Hand,Bip01 L Foot,Bip01 R Foot
+	gait = walk
+	gaitData = 0.223569274,0.0286089238,436,0,0,0,0
+	gaitRoot = -
+	gait = run
+	gaitData = 1.3284198,0.0196220931,270,0,0,0,0
+	gaitRoot = -
 	lift = -0.00111911353,0,idle
 	lift = -0.04467822,-9.501358,walk
 	lift = -0.019889554,-7.159868,run
@@ -277,9 +394,15 @@ MEASURED
 }
 MEASURED
 {
-	key = D6DBB461D4CD18CC6AD84E1C6306AE6429B229D7
+	key = BCEFCFBB5E1DF438390B91E0E67D6F2F8CBD690A
 	of = h09, KerbinFauna/fauna.bundle
 	feet = Bip01 L Hand,Bip01 R Hand,Bip01 L Foot,Bip01 R Foot
+	gait = walk
+	gaitData = 0.182636708,0.0161764715,781,0,0,0,0
+	gaitRoot = -
+	gait = run
+	gaitData = 0.4750753,0.00370753929,179,0,0,0,0
+	gaitRoot = -
 	lift = -0.0237462018,0,idle
 	lift = -0.0138704479,0,walk
 	lift = 0.000979925,-6.832392,run
@@ -288,9 +411,15 @@ MEASURED
 }
 MEASURED
 {
-	key = D07B5038EFA0F39E8EA4E9A3E78BCF83CA16D78A
+	key = 5A71B5FE2827CC64259E96BF707D59E4F9FF0391
 	of = hachtaha, KerbinFauna/fauna.bundle
 	feet = Bip01 L Foot,Bip01 R Foot,Bip01 L Hand,Bip01 R Hand
+	gait = walk
+	gaitData = 0.349556863,0.00345423142,80,0,0,0,0
+	gaitRoot = -
+	gait = run
+	gaitData = 0.903728247,0.004896907,114,0,0,0,0
+	gaitRoot = -
 	lift = -0.0157893281,0,idle
 	lift = -0.0519225448,6.832444,walk
 	lift = -0.0120654609,8.489079,run
@@ -299,9 +428,15 @@ MEASURED
 }
 MEASURED
 {
-	key = 11D287B25E997AC3A1F49D6D2F12748738BA73DB
+	key = 71AD8FA2F4B0DA88B0E4F3FD4D3F154D16F2BA51
 	of = kakty, KerbinFauna/fauna.bundle
 	feet = Bip01 L Hand,Bip01 R Hand,Bip01 L Foot,Bip01 R Foot
+	gait = walk
+	gaitData = 0.318125039,0.0369507335,1110,0,0,0,0
+	gaitRoot = -
+	gait = run
+	gaitData = 0.7718637,0.0170106534,511,0,0,0,0
+	gaitRoot = -
 	lift = -0.0291879009,0,idle
 	lift = -0.0149396267,0,walk
 	lift = -0.00649469625,-3.02826715,run
@@ -310,18 +445,30 @@ MEASURED
 }
 MEASURED
 {
-	key = 9A5860E2013B1A6248EC4E0BB600AB49DE9E91BF
+	key = 3BDC2F57108264B9E21F47B9CC9BA7642FF8451C
 	of = lurcher, KerbinFauna/fauna.bundle
 	feet = Bone.005_L.003,Bone.005_R.003,Bone.009_L.004,Bone.009_R.004,Bone.005_L.019,Bone.005_L.020,Bone.005_L.021,Bone.005_L.022,Bone.005_R.019,Bone.005_R.020,Bone.005_R.021,Bone.005_R.022,Bone.009_L.005_end,Bone.009_R.005_end
+	gait = walk
+	gaitData = 1.19976711,0.00214320933,1739,0,0,0,0
+	gaitRoot = -
+	gait = run
+	gaitData = 4.07707739,0.004592063,3726,0,0,0,0
+	gaitRoot = -
 	lift = -0.0144137731,0,idle
 	lift = -0.143655434,0,walk
 	lift = -0.0564566329,0,run
 }
 MEASURED
 {
-	key = C7B81FE239045C492C2704499E5CD64A9656BFE0
+	key = 8830305E92C259E7FBA396C9937882CB4AB714E4
 	of = mossback, KerbinFauna/fauna.bundle
 	feet = RigLBLegAnkle_06,RigRBLegAnkle_010,RigLFLegAnkle_018,RigRFLegAnkle_034
+	gait = walk
+	gaitData = 1.98117471,0,2615,0,-8.936629E-08,9.536743E-09,1.68
+	gaitRoot = RigRoot_01
+	gait = run
+	gaitData = 15.9066658,0,1361,0,-2.513424E-07,-5.245208E-08,4.72500134
+	gaitRoot = RigRoot_01
 	lift = -0.0021272942,0,idle
 	lift = -0.0495633557,0,walk
 	lift = -0.0223499555,0,run
@@ -331,23 +478,29 @@ MEASURED
 }
 MEASURED
 {
-	key = 464FBAC60991576F3F2AB4AD3D4B15838A60DD78
+	key = 3CE2FAD0566C7991094D7D72CC906F8BE5D0156C
 	of = needletail, KerbinFauna/fauna.bundle
 	feet = leg_0104.L_019,leg_0104.R_023,leg_0204.L_027,leg_0204.R_046,leg_0304.L_031,leg_0304.R_050,leg_01_IK.L_052,leg_01_IK.R_054,leg_02_IK.L_056,leg_02_IK.R_058,leg_03_IK.L_060,leg_03_IK.R_062
+	gait = walk
+	gaitData = 0.1709993,0.0454551838,12982,0,0,0,0
+	gaitRoot = -
 	lift = 0.0172011,2.35911465,idle
 	lift = 0.0215982776,2.6999228,walk
 }
 MEASURED
 {
-	key = 2D8E37AB39B097C23E2AF7F5D5A65DFC23F8B644
+	key = CBDBE1248AA1AD081C64ED392FBF7E9E235DA9E2
 	of = pincerling, KerbinFauna/fauna.bundle
 	feet = 
+	gait = walk
+	gaitData = 7.4505806E-08,0.00688789366,7599,0,0,0,0
+	gaitRoot = -
 	lift = 0.000515050546,0,idle
 	lift = 0.0007217796,0,walk
 }
 MEASURED
 {
-	key = 43CD27B5C393E212956728D42907A6B8168CB959
+	key = FFCAAB3A155103E20DD6693B58B2810CEFBA1A20
 	of = plumebeak, KerbinFauna/fauna.bundle
 	feet = Bip01 L Foot,Bip01 R Foot
 	lift = -3.49766964E-07,0,idle
@@ -357,7 +510,7 @@ MEASURED
 }
 MEASURED
 {
-	key = 501F964810830176D12A78D1F2693D6154B4BB61
+	key = 93E61878A57FD53DAFEA8956CEEBC5C866D506A0
 	of = sailcrest, KerbinFauna/fauna.bundle
 	feet = wing_phalanx_1.L_15,digit_I_phalanx.L_17,digit_II_phalanx.L_19,digit_III_phalanx.L_21,wing_phalanx_1.R_29,digit_I_phalanx.R_31,digit_II_phalanx.R_33,digit_III_phalanx.R_35,metatarsus.L_52,metatarsus.R_63
 	lift = -0.0446080156,9.841144,idle
@@ -365,25 +518,37 @@ MEASURED
 }
 MEASURED
 {
-	key = 61ADA5DBCB3B0C22FB64347EBF1CBA6C968D547D
+	key = 8D0602250838C4FA623977EFE419BFF2B71B78D4
 	of = shellcrawler, KerbinFauna/fauna.bundle
 	feet = 
+	gait = run
+	gaitData = 1.18492126,0.00190299272,2223,0,0,0,0
+	gaitRoot = -
 	lift = -0.00250776974,0,idle
 	lift = 0.00188631471,0,run
 	lift = 0.003844478,0,eat
 }
 MEASURED
 {
-	key = 9C6E55665CABA78FECDF2545F74EF0A072541FDD
+	key = 08B23A7573E8C67FAB938DFCD1D5A79C3991738B
 	of = spinecrawler, KerbinFauna/fauna.bundle
 	feet = R_Ankle_022,R_Ankle_060,R_Ankle_067,R_Ankle_074,R_Ankle_088
+	gait = idle
+	gaitData = 0.03105483,0.000737840252,733,0,0,0,0
+	gaitRoot = -
 	lift = -0.01608891,0,idle
 }
 MEASURED
 {
-	key = 5CA81EDBBE965DADCB08C005CA5A85F9B5CE4A84
+	key = 73109743DED7511BDD7F51B90956AFC8981D3496
 	of = strider, KerbinFauna/fauna.bundle
 	feet = RigLBLegAnkle_06,RigRBLegAnkle_010,RigLFLegAnkle_018,RigRFLegAnkle_034
+	gait = walk
+	gaitData = 1.21128845,0,2972,0,-8.936606E-08,1.478195E-07,1.68000019
+	gaitRoot = RigRoot_01
+	gait = run
+	gaitData = 9.76291752,0,1571,0,-2.51341731E-07,2.00271629E-07,4.72500134
+	gaitRoot = RigRoot_01
 	lift = -0.0044155186,0,idle
 	lift = -0.00631972961,0,walk
 	lift = 0.00562510127,0,run
@@ -394,9 +559,15 @@ MEASURED
 }
 MEASURED
 {
-	key = 444B1E68E39B24892D4F2B134D5C140AD3E7AA02
+	key = 28673AB5742F3481FFED0C5575B94A1551D3B01D
 	of = vampignon, KerbinFauna/fauna.bundle
 	feet = Bip01 L Hand,Bip01 R Hand,Bip01 L Foot,Bip01 R Foot
+	gait = walk
+	gaitData = 0.3145287,0.00625945535,331,0,0,0,0
+	gaitRoot = -
+	gait = run
+	gaitData = 1.46501708,0.00366868381,194,0,0,0,0
+	gaitRoot = -
 	lift = -0.00121907354,0,idle
 	lift = -0.03209337,-8.861981,walk
 	lift = -0.0337915346,-6.73257732,run
@@ -405,9 +576,15 @@ MEASURED
 }
 MEASURED
 {
-	key = C0C6D7E98EDF032421D6A59251A23D3E3A262D46
+	key = FEDB58D8465B26F33FCA9761F818D66CF3EEC077
 	of = zerx, KerbinFauna/fauna.bundle
 	feet = Bip01 L Hand,Bip01 R Hand,Bip01 L Foot,Bip01 R Foot
+	gait = walk
+	gaitData = 0.3179653,0.038589213,1116,0,0,0,0
+	gaitRoot = -
+	gait = run
+	gaitData = 0.747072935,0.0161134172,466,0,0,0,0
+	gaitRoot = -
 	lift = -0.0294530168,0,idle
 	lift = -0.0145856915,0,walk
 	lift = 0.00746653043,-2.84995914,run

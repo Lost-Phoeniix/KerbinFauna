@@ -460,7 +460,8 @@ namespace KerbinFauna
 
 			LiveHerd Band(int n)
 			{
-				var h = new LiveHerd { sp = def, member = new Ecosystem.Member { Herd = new Herd(def.Stats, n, 1, 0), Species = def }, near = new NearModel[n], phase = new float[n] };
+				var h = new LiveHerd { sp = def, member = new Ecosystem.Member { Herd = new Herd(def.Stats, n, 1, 0), Species = def }, near = new NearModel[n], phase = new float[n],
+					tint = Enumerable.Range(0, n).Select(i => { float[] t = Variety.Tint(i * 7919 + 1); return new Vector4(t[0], t[1], t[2], t[3]); }).ToArray() };   // the little differences in colour, as in flight
 				for (int i = 0; i < Math.Min(n, nearMax); i++) h.near[i] = Staged();
 				return h;
 			}
@@ -1271,11 +1272,11 @@ namespace KerbinFauna
 
 			// why this prey is never hunted, if so
 			Catalogue zoo; ConfigNode speeds;
+			Catalogue Zoo() { if (zoo == null) { zoo = new Catalogue(); zoo.Load(Others(), Nodes("FAUNA_BIOMES"), null); } return zoo; }   // every other creature
 			ConfigNode Speeds() => speeds ?? (speeds = (File.Exists(PluginFile("speeds.cfg")) ? ConfigNode.Load(PluginFile("speeds.cfg")) : null) ?? new ConfigNode());
 			string Doubt(string prey)
 			{
-				if (zoo == null) { zoo = new Catalogue(); zoo.Load(Others(), Nodes("FAUNA_BIOMES"), null); }
-				SpeciesDef p = zoo.Species.Find(s => s.Name == prey); if (p == null || def == null) return "";
+				SpeciesDef p = Zoo().Species.Find(s => s.Name == prey); if (p == null || def == null) return "";
 				if (!livesOn.Any(b => zoo.CanLiveOn(p, b))) return "  (not on its worlds)";
 				if ((p.Stats.Medium == Medium.Water) != (def.Stats.Medium == Medium.Water)) return "  (out of reach)";
 				return def.Stats.Medium != Medium.Water && F(Speeds(), prey, 0f) > 0.9f * def.Stats.RunSpeed ? "  (too fast for it)" : "";
@@ -1418,6 +1419,9 @@ namespace KerbinFauna
 				GUILayout.Label("Model: " + Say(node.GetNode("MODEL"), k => k + ":"), small);
 				ConfigNode[] homes = node.GetNodes("HABITAT");
 				if (homes.Length == 0) GUILayout.Label("No home yet: it lives nowhere. Give it one under Home.", warn);
+				if (def != null && def.Stats.Diet == Diet.Predator)
+					foreach (CelestialBody b in Worlds().Where(b => livesOn.Contains(b.bodyName) && !Zoo().Species.Exists(q => Zoo().CanLiveOn(q, b.bodyName) && Catalogue.Eats(def, q))))
+						GUILayout.Label("It hunts, but nothing it eats lives on " + Called(b) + ": there it only wanders.", warn);
 				foreach (ConfigNode h in homes)
 				{
 					GUILayout.Label("Home " + Say(h, k => homeWords.TryGetValue(k, out string w) ? w : k), small);

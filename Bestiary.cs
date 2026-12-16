@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using KerbinFauna.Logic;
 using UnityEngine;
@@ -15,6 +16,8 @@ namespace KerbinFauna
 		public readonly SortedSet<string> Met = new SortedSet<string>(StringComparer.Ordinal);   // biome display names
 		public bool Camera, InPerson;
 		public string Note;
+		public double Shot;   // how good the kept photo is (Photo.DataAmount), 0: none kept
+		public bool Rare;     // its rare colouring photographed
 	}
 
 	[KSPAddon(KSPAddon.Startup.SpaceCentre, false)]
@@ -23,7 +26,7 @@ namespace KerbinFauna
 		internal static readonly Dictionary<string, BestiaryEntry> Entries = new Dictionary<string, BestiaryEntry>(StringComparer.Ordinal);
 		internal static readonly SortedSet<string> Moments = new SortedSet<string>(StringComparer.Ordinal);   // "Kerbin:Hunt": moments photographed per world
 		const float MetRange = 500;   // m: how close a craft must come to an animal to have met its species
-		static readonly Dictionary<string, Texture2D> pictures = new Dictionary<string, Texture2D>(), silhouettes = new Dictionary<string, Texture2D>();
+		static readonly Dictionary<string, Texture2D> pictures = new Dictionary<string, Texture2D>(), silhouettes = new Dictionary<string, Texture2D>(), photos = new Dictionary<string, Texture2D>();
 		static Bestiary instance;
 		PopupDialog button, book;
 
@@ -43,7 +46,28 @@ namespace KerbinFauna
 			e.Note = note;
 		}
 
+		// the player's photo of a species for its card, in this game's save folder: the best one kept, cut to the card's shape
+		static string PhotoFile(string species) => Path.Combine(KSPUtil.ApplicationRootPath, "saves/" + HighLogic.SaveFolder + "/KerbinFauna/" + string.Concat(species.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)) + ".jpg");
+		internal static bool TestHasPhoto(string species) => File.Exists(PhotoFile(species));
+		internal static void Keep(SpeciesDef sp, Texture2D picture, double quality)
+		{
+			BestiaryEntry e = Get(sp.Name);
+			if (picture == null || quality <= e.Shot) return;
+			try
+			{
+				int w = picture.width, h = Mathf.Min(picture.height, Mathf.RoundToInt(w * 220f / 320f)); if (h == picture.height) w = Mathf.RoundToInt(h * 320f / 220f);
+				var cut = new Texture2D(w, h, TextureFormat.RGB24, false);
+				cut.SetPixels(picture.GetPixels((picture.width - w) / 2, (picture.height - h) / 2, w, h)); cut.Apply();
+				string file = PhotoFile(sp.Name); Directory.CreateDirectory(Path.GetDirectoryName(file));
+				File.WriteAllBytes(file, cut.EncodeToJPG(85)); Destroy(cut);
+				e.Shot = quality;
+				if (photos.TryGetValue(sp.Name, out Texture2D old)) { Destroy(old); photos.Remove(sp.Name); }
+			}
+			catch (Exception x) { Debug.LogWarning("[KerbinFauna] the photo for the Bestiary wasn't kept: " + x.Message); }
+		}
+
 		internal static void Caught(CelestialBody b, Moment m) => Moments.Add(b.bodyName + ":" + m);
+		internal static void CaughtRare(SpeciesDef sp) => Get(sp.Name).Rare = true;
 
 		internal static string BiomeAt(CelestialBody b, double lat, double lon) => ScienceUtil.GetBiomedisplayName(b, ScienceUtil.GetExperimentBiome(b, lat, lon));
 
@@ -94,7 +118,7 @@ namespace KerbinFauna
 				rows.Add(new DialogGUIGridLayout(new RectOffset(0, 0, 4, 12), new Vector2(160f, 250f), new Vector2(8f, 8f), GridLayoutGroup.Corner.UpperLeft,
 					GridLayoutGroup.Axis.Horizontal, TextAnchor.UpperLeft, GridLayoutGroup.Constraint.FixedColumnCount, 5, here.Select(s => Card(s, b)).ToArray()));
 				// the moments of this world as badges: lit once photographed (a creator's 0 science switches one off)
-				string badges = string.Join("   ", Enumerable.Range(1, Photo.MomentTitle.Length - 1).Where(m => Photo.MomentScience[m] > 0)
+				string badges = string.Join("   ", Enumerable.Range(1, Photo.MomentTitle.Length - 1).Where(m => Photo.MomentScience[m] > 0 && (m != (int)Moment.Rare || FaunaParams.Rares()))
 					.Select(m => Moments.Contains(b.bodyName + ":" + (Moment)m) ? "<color=#8fe08f>[ " + Photo.MomentTitle[m] + " ]</color>" : "<color=#666666>[ " + Photo.MomentTitle[m] + " ]</color>").ToArray());
 				rows.Add(new DialogGUILabel("Moments: " + badges, true));
 			}
@@ -132,6 +156,7 @@ namespace KerbinFauna
 				text = "<b>" + s.Title + "</b>\n" + mark(e.Camera, "camera") + "   " + mark(e.InPerson, "in person") + "\n" + where;
 				double earned = Earned(s, b);
 				if (earned >= 0) text += "\nScience: " + earned.ToString("0.#");
+				if (e.Rare) text += "\n<color=#e0c060>Rare colouring seen (" + Variety.RareNames[Variety.RareKind(s.Name)] + ")</color>";
 				if (!string.IsNullOrEmpty(e.Note)) text += "\n<size=11><i>" + e.Note + "</i></size>";
 			}
 			return new DialogGUIVerticalLayout(160f, 250f, 2f, new RectOffset(), TextAnchor.UpperLeft,
@@ -151,6 +176,11 @@ namespace KerbinFauna
 
 		static Texture2D Picture(SpeciesDef s, bool silhouette)
 		{
+			if (!silhouette && (photos.TryGetValue(s.Name, out Texture2D mine) || File.Exists(PhotoFile(s.Name))))   // the player's own shot
+			{
+				if (mine == null) { mine = new Texture2D(2, 2, TextureFormat.RGB24, false); if (mine.LoadImage(File.ReadAllBytes(PhotoFile(s.Name)))) photos[s.Name] = mine; else { Destroy(mine); mine = null; } }
+				if (mine != null) return mine;
+			}
 			if (!pictures.ContainsKey(s.Name))
 			{
 				FaunaWorld.CardPicture(s, 320, 220, out Texture2D full, out Texture2D sil);
@@ -199,7 +229,7 @@ namespace KerbinFauna
 		{
 			if (catalogue == null) LoadAll();
 			const int layer = 8;   // PartsList_Icons: nothing else draws on it outside the editor
-			Visual v = visuals[s];
+			Visual v = Vis(s);
 			var root = new GameObject("kfCard");
 			root.transform.position = new Vector3(0f, 20000f, 0f);
 			var bounds = new Bounds();

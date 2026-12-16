@@ -17,12 +17,22 @@
 - Levels of detail, made automatically from any model: fewer triangles and animation frames the further away an animal is.
 - For creators: `HABITAT` takes `minSlope`, `maxSlope`, `launchSites` and `spot`.
 - Layers of air: a flier can live high up in a band of heights, on any world, Jool and the worlds without ground too. Its flocks fly
-  there day and night and never land. `HABITAT` takes `minHeight` and `maxHeight`; the editor shows the heights as a graph.
+  up there while awake and come down to rest on the ground below; over Jool they never come down. `HABITAT` takes `minHeight` and `maxHeight`; the editor shows the heights as a graph.
 - Editor: "Add to all biomes", and a list of everything the creature will be saved with, to check before saving.
 - KSP Retooled: its own builds of the models for Windows, Linux and Mac. The close-up animals move there now, and fish schools and
   bird flocks run on DirectX 11 and 12, Vulkan and OpenGL (a Mac draws them as herds for now).
-- How each model stands on its feet is measured once and kept (`measured.txt`, and `PluginData/measured.cfg` for your own creatures):
-  the animals load in about 4 s at the first flight instead of 40.
+- How each model stands and walks is measured once and kept (`measured.txt`, and `PluginData/measured.cfg` for your own creatures).
+- The animals load in the background now: the flight starts at once and herds appear as their kind is ready, those of the world you
+  are on first. The next world on your path loads as soon as the encounter shows on the map, long before you arrive; the animals
+  of a world you left are let go after five minutes. "Read my creatures' files again" no longer freezes the game.
+- Every animal's colouring differs a little from its herd's. Now and then a herd has one in its species' rare colouring (pale, dark,
+  warm or cool): photograph it for the moment "a rare colouring", worth its own science, and its card in the Bestiary notes it. The
+  chance (one herd in ten) and an off switch are on the settings page; fish schools and bird flocks have neither.
+- The Bestiary shows your own best photo of each species once you have photographed it.
+- Checks for planet makers and creators: a hunter with nothing to eat on one of its worlds, and biomes no animal lives in (in KSP.log,
+  and in the editor's "Check it before you save" and "the biomes of a world").
+- Swarms step faster again: fish schools about a quarter, bird swarms of 16,000 and more about 10 % (each GPU thread takes an animal in
+  cell order).
 - For creators: `MODEL` takes `glb`, `triangles`, `offset`, `tint`, `hide`, `lods` and `CLIP` nodes; `ANIMATION` takes `measure = false`;
   species take `author`, `licence` and `source`.
 - Hunters only charge from where they can still catch their prey. A spent one slows down, walks on and lies down.

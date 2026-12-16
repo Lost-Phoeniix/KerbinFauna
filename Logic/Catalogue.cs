@@ -270,6 +270,26 @@ namespace KerbinFauna.Logic
 			return false;
 		}
 
+		/// <summary>The hunters living on the body with nothing they eat living there too.</summary>
+		public List<string> HuntersWithoutPrey(string body)
+		{
+			var here = Species.FindAll(s => CanLiveOn(s, body)); var r = new List<string>();
+			foreach (SpeciesDef p in here) if (p.Stats.Diet == Diet.Predator && !here.Exists(q => Eats(p, q))) r.Add(p.Name);
+			return r;
+		}
+
+		/// <summary>The body's biomes no species lives in (by place only: height, latitude and slope not counted; spots aside).</summary>
+		public List<string> EmptyBiomes(string body, IEnumerable<string> biomes)
+		{
+			biomeTags.TryGetValue(body, out var map); var r = new List<string>();
+			foreach (string biome in biomes)
+			{
+				string b = Norm(biome); HashSet<string> tags = null; map?.TryGetValue(b, out tags);
+				if (!Species.Exists(s => s.Habitats.Exists(h => h.Spot == null && Fits(h, body, b, tags, 0, 0, false, null) > Miss.Place))) r.Add(biome);
+			}
+			return r;
+		}
+
 		/// <summary>Whether `prey` is on the predator's menu.</summary>
 		public static bool Eats(SpeciesDef predator, SpeciesDef prey) =>
 			predator.Stats.Diet == Diet.Predator && prey != predator &&

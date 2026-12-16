@@ -37,8 +37,14 @@ namespace KerbinFauna
 		public bool fragileHD = true;
 		[GameParameters.CustomParameterUI("Debug: put animals here", toolTip = "The \"Why don't I see it?\" window gets a button that puts a herd next to you, for looking at one")]
 		public bool debugPut = false;
+		[GameParameters.CustomParameterUI("Rare colourings", toolTip = "Now and then a herd has one animal in its species' rare colouring: photograph it for extra science")]
+		public bool rares = true;
+		[GameParameters.CustomFloatParameterUI("Chance of a rare one", minValue = 0.02f, maxValue = 0.5f, stepCount = 25, displayFormat = "P0", toolTip = "Share of herds with a rare one")]
+		public float rareChance = 0.1f;
 
 		public static bool Photography() => HighLogic.CurrentGame?.Parameters?.CustomParams<FaunaParams>()?.photography ?? true;
+		public static bool Rares() => HighLogic.CurrentGame?.Parameters?.CustomParams<FaunaParams>()?.rares ?? true;
+		public static double RareChance() => HighLogic.CurrentGame?.Parameters?.CustomParams<FaunaParams>()?.rareChance ?? 0.1;
 		public static bool DebugPut() => HighLogic.CurrentGame?.Parameters?.CustomParams<FaunaParams>()?.debugPut ?? false;
 		public static bool FragileHD() => HighLogic.CurrentGame?.Parameters?.CustomParams<FaunaParams>()?.fragileHD ?? true;
 

@@ -123,7 +123,7 @@ namespace KerbinFauna
 				bool high = h.HasValue("minHeight");
 				if (node.GetValue("medium") == "air" && b != null)
 				{
-					if (b.hasSolidSurface && GUILayout.Toggle(high, " In a layer of air: flies there day and night, never lands") != high) next = () => AirLayer(h, b, !high);
+					if (b.hasSolidSurface && GUILayout.Toggle(high, " In a layer of air: up there while awake, rests on the ground below") != high) next = () => AirLayer(h, b, !high);
 					if (high) { Range("Air from", "Air to", h, "minHeight", "maxHeight", Top(b) * 0.2f, Top(b) * 0.3f, 0f, Top(b), " m"); Heights(h, b); }
 				}
 				Slide("Herds per km²", h, "density", 0.1f, 0.005f, 1f, "", true);
@@ -235,6 +235,19 @@ namespace KerbinFauna
 					foreach (CfgNode n in Nodes("FAUNA_BIOMES").Where(n => n.Get("body") == b.bodyName)) foreach (var v in n.Values) if (Catalogue.Norm(v.Key) == Catalogue.Norm(name)) table.SetValue(name, v.Value, true);
 			}
 
+			// the world's biomes no animal lives in, with the places as noted here (not saved yet) and every creature, this one too
+			Catalogue tableZoo; string tableOf;
+			List<string> Empty(CelestialBody w)
+			{
+				string of = table.ToString() + "|" + Others().Count();
+				if (of != tableOf)
+				{
+					tableOf = of; tableZoo = new Catalogue();
+					tableZoo.Load(Others().Concat(new[] { Copy(node, "") }).ToList(), Nodes("FAUNA_BIOMES").Where(n => n.Get("body") != w.bodyName).Concat(new[] { Copy(table, "") }).ToList(), null);
+				}
+				return tableZoo.EmptyBiomes(w.bodyName, w.BiomeMap.Attributes.Select(a => a.name).Distinct());
+			}
+
 			void PlacesPart()
 			{
 				placing = GUILayout.Toggle(placing, " For planet makers: the biomes of a world");
@@ -252,7 +265,8 @@ namespace KerbinFauna
 				{
 					GUILayout.BeginHorizontal();
 					if (GUILayout.Toggle(biomeOpen == name, name, GUI.skin.button, GUILayout.Width(170)) != (biomeOpen == name)) next = () => biomeOpen = biomeOpen == name ? null : name;
-					GUILayout.Label(table.GetValue(name) ?? "nothing noted: no animals", value);
+					bool none = table.GetValue(name) != null && Empty(w).Contains(name);
+					GUILayout.Label(table.GetValue(name) == null ? "nothing noted: no animals" : table.GetValue(name) + (none ? ": no animal lives in such places" : ""), none ? warnValue : value);
 					GUILayout.EndHorizontal();
 					if (biomeOpen != name) continue;
 					for (int i = 0; i < tags.Length; i += 3) { GUILayout.BeginHorizontal(); foreach (string t in tags.Skip(i).Take(3)) Tick(table, name, t, t, true, GUILayout.Width(120)); GUILayout.EndHorizontal(); }

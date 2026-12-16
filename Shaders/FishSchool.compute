@@ -45,6 +45,8 @@ StructuredBuffer<float4> _Pred;       // predators, two each: [2q] xyz position,
 // the same buffers, read-only, for Step (D3D11 allows 8 writable buffers a kernel; Step only writes the next state)
 StructuredBuffer<float4> _PosR, _VelR, _SortPosR, _SortVelR;
 StructuredBuffer<uint> _CellCountR, _CellStartR;
+RWStructuredBuffer<uint> _Order;   // Scatter: which fish is in each slot of the cell order
+StructuredBuffer<uint> _OrderR;    // STEP: thread t takes the fish in slot t, so a group's threads read the same cells (exact: each fish's sums unchanged)
 RWStructuredBuffer<float> _Roll;      // per fish: its roll (rad, + into a left turn), smoothed
 RWStructuredBuffer<float4> _State;    // per fish: x seconds to its next kick, y glide speed, z heading it turns to, w its speed factor
 StructuredBuffer<float4> _Groups;     // the school's groups (FishSchool.Summarise, twice a second): centre xyz, w fish; biggest first
@@ -136,15 +138,16 @@ void AddSums(uint3 id : SV_DispatchThreadID) { if (id.x < _Table) _CellStart[id.
 void Scatter(uint3 id : SV_DispatchThreadID)
 {
 	uint i = id.x;
-	if (i >= _Count || _HashOf[i] == DEAD) return;
+	if (i >= _Count) return;
+	if (_HashOf[i] == DEAD) { _PosNext[i] = _PosR[i]; _VelNext[i] = _VelR[i]; return; }   // dead: not in the order, carried over here
 	uint dst = _CellStart[_HashOf[i]] + _Rank[i];
-	_SortPos[dst] = _Pos[i]; _SortVel[dst] = _Vel[i];
+	_SortPos[dst] = _PosR[i]; _SortVel[dst] = _VelR[i]; _Order[dst] = i;   // read-only inputs: D3D11.0 allows a kernel 8 writable buffers
 }
 [numthreads(256, 1, 1)]
 void STEP(uint3 id : SV_DispatchThreadID)
 {
-	uint i = id.x;
-	if (i >= _Count) return;
+	if (id.x >= _CellStartR[_Table - 1] + _CellCountR[_Table - 1]) return;   // past the living (the dead: carried over in Scatter)
+	uint i = _OrderR[id.x];
 	float4 p4 = _PosR[i];
 	if (p4.w < 0.5) { _PosNext[i] = p4; _VelNext[i] = _VelR[i]; return; }
 	float3 p = p4.xyz, v = _VelR[i].xyz;

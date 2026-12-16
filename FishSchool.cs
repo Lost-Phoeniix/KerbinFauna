@@ -19,7 +19,7 @@ namespace KerbinFauna
 		readonly ComputeShader cs;
 		readonly int kClear, kCount, kScanBlocks, kScanSums, kAddSums, kScatter, kStep, kCull;
 		ComputeBuffer pos, vel, posNext, velNext;
-		readonly ComputeBuffer cellCount, cellStart, blockSum, hashOf, rank, sortPos, sortVel, pred;
+		readonly ComputeBuffer cellCount, cellStart, blockSum, hashOf, rank, sortPos, sortVel, pred, order;
 		readonly uint table;
 		readonly Mesh mesh, meshFar; Mesh[] models = new Mesh[0];
 		public readonly Material Material;
@@ -59,7 +59,7 @@ namespace KerbinFauna
 			if (table / 1024 > 1024) throw new ArgumentException("FishSchool: at most 512k fish (the prefix sum scans 1024 blocks)");
 			blockSum = new ComputeBuffer((int)table / 1024, 4);   // table is a power of two >= 1024
 			hashOf = new ComputeBuffer(count, 4); rank = new ComputeBuffer(count, 4);
-			sortPos = new ComputeBuffer(count, 16); sortVel = new ComputeBuffer(count, 16);
+			sortPos = new ComputeBuffer(count, 16); sortVel = new ComputeBuffer(count, 16); order = new ComputeBuffer(count, 4);
 			pred = new ComputeBuffer(2 * MaxPredators, 16);
 			groupBuf = new ComputeBuffer(MaxGroups, 16);
 			state = new ComputeBuffer(count, 16);
@@ -70,6 +70,7 @@ namespace KerbinFauna
 			cs.SetBuffer(kScanSums, "_BlockSum", blockSum);
 			cs.SetBuffer(kAddSums, "_CellStart", cellStart); cs.SetBuffer(kAddSums, "_BlockSum", blockSum);
 			cs.SetBuffer(kScatter, "_CellStart", cellStart); cs.SetBuffer(kScatter, "_HashOf", hashOf); cs.SetBuffer(kScatter, "_Rank", rank); cs.SetBuffer(kScatter, "_SortPos", sortPos); cs.SetBuffer(kScatter, "_SortVel", sortVel);
+			cs.SetBuffer(kScatter, "_Order", order); cs.SetBuffer(kStep, "_OrderR", order);
 			cs.SetBuffer(kStep, "_CellCountR", cellCount); cs.SetBuffer(kStep, "_CellStartR", cellStart); cs.SetBuffer(kStep, "_SortPosR", sortPos); cs.SetBuffer(kStep, "_SortVelR", sortVel); cs.SetBuffer(kStep, "_Pred", pred); cs.SetBuffer(kStep, "_Groups", groupBuf); cs.SetBuffer(kStep, "_State", state); cs.SetBuffer(kStep, "_Roll", roll);
 			var rng = new System.Random(seed);
 			var p = new Vector4[count]; var v = new Vector4[count];
@@ -159,7 +160,7 @@ namespace KerbinFauna
 				AsyncGPUReadback.Request(pos, r => { summaryPending = false; if (!pos.IsValid()) return; if (r.hasError) ReadbackErrors++; else { Readbacks++; Summarise(r.GetData<Vector4>().ToArray(), velCache); } });
 			}
 			cs.SetBuffer(kCount, "_Pos", pos);
-			cs.SetBuffer(kScatter, "_Pos", pos); cs.SetBuffer(kScatter, "_Vel", vel);
+			cs.SetBuffer(kScatter, "_PosR", pos); cs.SetBuffer(kScatter, "_VelR", vel); cs.SetBuffer(kScatter, "_PosNext", posNext); cs.SetBuffer(kScatter, "_VelNext", velNext);
 			cs.SetBuffer(kStep, "_PosR", pos); cs.SetBuffer(kStep, "_VelR", vel); cs.SetBuffer(kStep, "_PosNext", posNext); cs.SetBuffer(kStep, "_VelNext", velNext);
 			int fishGroups = (Count + 255) / 256, cellGroups = ((int)table + 255) / 256;
 			cs.Dispatch(kClear, cellGroups, 1, 1);
@@ -294,7 +295,7 @@ namespace KerbinFauna
 
 		public void Dispose()
 		{
-			foreach (ComputeBuffer b in new[] { pos, vel, posNext, velNext, cellCount, cellStart, blockSum, hashOf, rank, sortPos, sortVel, pred, groupBuf, state, roll, vis, args, levelMin }) b?.Release();
+			foreach (ComputeBuffer b in new[] { pos, vel, posNext, velNext, cellCount, cellStart, blockSum, hashOf, rank, sortPos, sortVel, pred, order, groupBuf, state, roll, vis, args, levelMin }) b?.Release();
 			Gone(mesh); Gone(meshFar); Gone(Material); Gone(cs);
 		}
 

@@ -66,7 +66,7 @@ namespace KerbinFauna
 
 		readonly ComputeShader cs;
 		readonly int kStep, kCull, kClear, kBin, kScan, kScanTops, kScanAdd, kFill, kSummary, kShadeClear, kShadeSplat, kShadeBlurX, kShadeBlurY;
-		readonly ComputeBuffer cellCount, cellStart, cellFill, sPos, sVel, cellOf, blockSum;   // the neighbour grid (BirdFlock.compute)
+		readonly ComputeBuffer cellCount, cellStart, cellFill, sPos, sVel, cellOf, blockSum, order;   // the neighbour grid (BirdFlock.compute)
 		readonly int cells;
 		ComputeBuffer pos, vel, posNext, velNext;
 		readonly ComputeBuffer anim, state, roll, groundBuf, pred, alarm;
@@ -95,7 +95,7 @@ namespace KerbinFauna
 		public float MinPixels = 1f;
 		int levels;
 
-		public BirdFlock(ComputeShader compute, Shader shader, int count, float body, int seed, GroundFn groundAt, PerchFn perchesAt = null, bool airborne = false)
+		public BirdFlock(ComputeShader compute, Shader shader, int count, float body, int seed, GroundFn groundAt, PerchFn perchesAt = null, bool airborne = false, float startHeight = float.NaN)
 		{
 			if (count > 65536) throw new ArgumentException("BirdFlock: at most 65536 birds");
 			Count = count; Body = body; ground = groundAt; perches = perchesAt; Sight = Mathf.Max(8f, body * 25f); Spacing = body * 3;
@@ -110,7 +110,7 @@ namespace KerbinFauna
 			cs.SetBuffer(kSummary, "_Partial", partial); cs.SetBuffer(kSummary, "_Hist", hist);
 			binW = Mathf.Max(0.25f, body * 3 * Mathf.Sqrt(count) / 40);
 			cells = Mathf.Max(1024, Mathf.NextPowerOfTwo(2 * count));
-			cellCount = new ComputeBuffer(cells, 4); cellStart = new ComputeBuffer(cells, 4); cellFill = new ComputeBuffer(cells, 4); sPos = new ComputeBuffer(count, 16); sVel = new ComputeBuffer(count, 16); cellOf = new ComputeBuffer(count, 4); blockSum = new ComputeBuffer(cells / 1024, 4);
+			cellCount = new ComputeBuffer(cells, 4); cellStart = new ComputeBuffer(cells, 4); cellFill = new ComputeBuffer(cells, 4); sPos = new ComputeBuffer(count, 16); sVel = new ComputeBuffer(count, 16); order = new ComputeBuffer(count, 4); cellOf = new ComputeBuffer(count, 4); blockSum = new ComputeBuffer(cells / 1024, 4);
 			foreach (int k in new[] { kClear, kBin, kScan, kScanTops, kScanAdd, kFill })
 			{
 				cs.SetBuffer(k, "_CellCount", cellCount); cs.SetBuffer(k, "_CellStart", cellStart); cs.SetBuffer(k, "_CellFill", cellFill); cs.SetBuffer(k, "_SPos", sPos); cs.SetBuffer(k, "_SVel", sVel); cs.SetBuffer(k, "_CellOf", cellOf); cs.SetBuffer(k, "_BlockSum", blockSum);
@@ -122,6 +122,7 @@ namespace KerbinFauna
 			args = new ComputeBuffer(5 * (MaxLevels + 1), 4, ComputeBufferType.IndirectArguments);
 			levelMin = new ComputeBuffer(MaxLevels, 4);
 			alarm = new ComputeBuffer(128 * 128, 4); alarm.SetData(new uint[128 * 128]); cs.SetBuffer(kStep, "_Alarm", alarm);   // BirdFlock.compute's ALARM squared
+			cs.SetBuffer(kFill, "_Order", order); cs.SetBuffer(kStep, "_OrderR", order);
 			cs.SetBuffer(kStep, "_CountR", cellCount); cs.SetBuffer(kStep, "_StartR", cellStart); cs.SetBuffer(kStep, "_SPosR", sPos); cs.SetBuffer(kStep, "_SVelR", sVel);
 			cs.SetBuffer(kStep, "_Anim", anim); cs.SetBuffer(kStep, "_State", state); cs.SetBuffer(kStep, "_Roll", roll); cs.SetBuffer(kStep, "_Ground", groundBuf); cs.SetBuffer(kStep, "_Pred", pred); cs.SetBuffer(kStep, "_Perch", perchBuf);
 			cs.SetBuffer(kCull, "_Vis", vis); cs.SetBuffer(kCull, "_Args", args); cs.SetBuffer(kCull, "_LevelMin", levelMin); cs.SetBuffer(kCull, "_Ground", groundBuf); cs.SetBuffer(kShadeSplat, "_Ground", groundBuf);
@@ -143,7 +144,7 @@ namespace KerbinFauna
 			for (int i = 0; i < count; i++)
 			{
 				Vector3 q = new Vector3((float)rng.NextDouble() - 0.5f, (float)rng.NextDouble() - 0.5f, (float)rng.NextDouble() - 0.5f) * 2 * spread;
-				q.z += GroundHeight(q.x, q.y) + FlyHeight;
+				q.z += GroundHeight(q.x, q.y) + (float.IsNaN(startHeight) ? FlyHeight : startHeight);   // startHeight: up in its layer of air
 				float own = (float)rng.NextDouble();
 				p[i] = new Vector4(q.x, q.y, q.z, 1);
 				v[i] = new Vector4(Mathf.Cos(dir) * Cruise, Mathf.Sin(dir) * Cruise, 0, (float)rng.NextDouble());
@@ -163,7 +164,7 @@ namespace KerbinFauna
 			pos.SetData(p); posNext.SetData(p); vel.SetData(v); velNext.SetData(v); state.SetData(st); anim.SetData(an); roll.SetData(new float[count]);
 			Now = down ? Mode.Landed : Mode.Flying; ModeLeft = down ? 20 + 60 * (float)rng.NextDouble() : 20 + 30 * (float)rng.NextDouble();
 			if (down) { Centre = new Vector3(LandAt.x, LandAt.y, GroundHeight(LandAt.x, LandAt.y)); Grounded = Alive = count; }
-			else Centre = new Vector3(0, 0, GroundHeight(0, 0) + FlyHeight);   // left at sea level, a flock over land above 1.4 km was too far off to ever be moved or drawn
+			else Centre = new Vector3(0, 0, GroundHeight(0, 0) + (float.IsNaN(startHeight) ? FlyHeight : startHeight));   // left at sea level, a flock over land above 1.4 km was too far off to ever be moved or drawn
 		}
 
 		// the home area's ground grid over a new radius round a centre (frame xy), sampled at once (a flock on its way covers kilometres)
@@ -430,7 +431,7 @@ namespace KerbinFauna
 			cs.SetBuffer(kBin, "_PosR", pos); cs.Dispatch(kBin, (Count + 63) / 64, 1, 1);
 			cs.Dispatch(kScan, cells / 1024, 1, 1);
 			if (cells > 1024) { cs.Dispatch(kScanTops, 1, 1, 1); cs.Dispatch(kScanAdd, cells / 1024, 1, 1); }   // one block: its own starts are final
-			cs.SetBuffer(kFill, "_PosR", pos); cs.SetBuffer(kFill, "_VelR", vel); cs.Dispatch(kFill, (Count + 63) / 64, 1, 1);
+			cs.SetBuffer(kFill, "_PosR", pos); cs.SetBuffer(kFill, "_VelR", vel); cs.SetBuffer(kFill, "_PosNext", posNext); cs.SetBuffer(kFill, "_VelNext", velNext); cs.Dispatch(kFill, (Count + 63) / 64, 1, 1);
 			cs.SetBuffer(kStep, "_PosR", pos); cs.SetBuffer(kStep, "_VelR", vel); cs.SetBuffer(kStep, "_PosNext", posNext); cs.SetBuffer(kStep, "_VelNext", velNext);
 			cs.Dispatch(kStep, (Count + 63) / 64, 1, 1);
 			ComputeBuffer t = pos; pos = posNext; posNext = t;
@@ -598,7 +599,7 @@ namespace KerbinFauna
 
 		public void Dispose()
 		{
-			foreach (ComputeBuffer b in new[] { pos, vel, posNext, velNext, anim, state, roll, groundBuf, pred, alarm, perchBuf, cellCount, cellStart, cellFill, sPos, sVel, cellOf, blockSum, vis, args, levelMin, partial, hist, shadeN, shadeTmp }) b?.Release();
+			foreach (ComputeBuffer b in new[] { pos, vel, posNext, velNext, anim, state, roll, groundBuf, pred, alarm, perchBuf, cellCount, cellStart, cellFill, sPos, sVel, cellOf, blockSum, order, vis, args, levelMin, partial, hist, shadeN, shadeTmp }) b?.Release();
 			Gone(far); Gone(Material); Gone(cs);
 			if (shadeGo != null) { Gone(shadeGo); Gone(shadeMat); shadeTex.Release(); Gone(shadeTex); }
 		}

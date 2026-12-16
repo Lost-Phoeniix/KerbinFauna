@@ -46,6 +46,8 @@ RWStructuredBuffer<uint> _CellCount, _CellStart, _CellFill, _CellOf;   // the gr
 RWStructuredBuffer<float4> _SPos, _SVel;   // the birds copied in cell order (Fill): a cell's neighbours read in a row, not scattered
 StructuredBuffer<uint> _CountR, _StartR;   // the same, read only in Step (D3D11.0 allows a kernel 8 writable buffers)
 StructuredBuffer<float4> _SPosR, _SVelR;
+RWStructuredBuffer<uint> _Order;   // Fill: which bird is in each slot of the cell order
+StructuredBuffer<uint> _OrderR;    // Step: thread t takes the bird in slot t, so a group's threads read the same cells (exact: each bird's sums unchanged)
 uint _Cells, _MaxSeen;   // grid table size (a multiple of 1024, a power of two); how many in sight a bird heeds at most
 uint _Topo;              // 1 (a swarm): it flies with its TOPO nearest (starlings: about seven, Ballerini et al. 2008), not all in sight
 #define TOPO 7
@@ -149,10 +151,10 @@ void Fill(uint3 id : SV_DispatchThreadID)
 	uint i = id.x;
 	if (i >= _Count) return;
 	uint h = _CellOf[i], slot;
-	if (h == 0xffffffffu) return;
+	if (h == 0xffffffffu) { _PosNext[i] = _PosR[i]; _VelNext[i] = _VelR[i]; return; }   // dead: not in the order, carried over here
 	InterlockedAdd(_CellFill[h], 1, slot);
 	slot += _CellStart[h];
-	_SPos[slot] = _PosR[i]; _SVel[slot] = _VelR[i];
+	_SPos[slot] = _PosR[i]; _SVel[slot] = _VelR[i]; _Order[slot] = i;
 }
 
 // a new clip: the old one fades out over 0.2 s from where it was
@@ -166,8 +168,8 @@ void SetClip(inout float4 an, inout float phase, float clip)
 [numthreads(64, 1, 1)]
 void Step(uint3 id : SV_DispatchThreadID)
 {
-	uint i = id.x;
-	if (i >= _Count) return;
+	if (id.x >= _StartR[_Cells - 1] + _CountR[_Cells - 1]) return;   // past the living (the dead: carried over in Fill)
+	uint i = _OrderR[id.x];
 	float4 p4 = _PosR[i], v4 = _VelR[i];
 	if (p4.w < 0.5) { _PosNext[i] = p4; _VelNext[i] = v4; return; }
 	float3 p = p4.xyz, v = v4.xyz;

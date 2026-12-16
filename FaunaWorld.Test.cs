@@ -82,6 +82,7 @@ namespace KerbinFauna
 			if (scenes.Contains("swarms")) foreach (string g in f.GetValue("glb").Split(';')) yield return SwarmEditor(g);
 			if (scenes.Contains("habitats")) yield return HabitatScene();
 			if (scenes.Contains("layers")) yield return LayerEditor();
+			if (scenes.Contains("soi")) yield return SoiEditor();
 			if (scenes.Contains("guide")) yield return GuideScene(f.GetValue("glb").Split(';').Select(g => g.Split('=').Last()).ToArray());
 			if (scenes == "editor" || scenes == "swarms" || scenes == "guide" || scenes == "habitats") { Finish(); yield break; }
 			const string save = "kf_test";
@@ -93,12 +94,12 @@ namespace KerbinFauna
 			yield return WaitFor(() => HighLogic.LoadedScene == GameScenes.SPACECENTER, 600f, "space center");
 			yield return new WaitForSecondsRealtime(3f);
 			string craft = Path.Combine(KSPUtil.ApplicationRootPath, "Ships/VAB/Kerbal 1.craft");
-			if (scenes.Contains("photo") || scenes.Contains("moments")) craft = PhotoCraft(craft);
+			if (scenes.Contains("photo") || scenes.Contains("moments") || scenes.Contains("variety")) craft = PhotoCraft(craft);
 			FlightDriver.StartWithNewLaunch(craft, "Squad/Flags/default", "LaunchPad", HighLogic.CurrentGame.CrewRoster.DefaultCrewForVessel(ConfigNode.Load(craft)));
 			yield return WaitFor(() => HighLogic.LoadedSceneIsFlight && FlightGlobals.ready && FlightGlobals.ActiveVessel != null && FaunaWorld.Instance != null, 600f, "flight");
 			yield return new WaitForSecondsRealtime(5f);
 			Note(FaunaWorld.Instance.TestCatalogue());
-			foreach (string s in scenes.Split(',')) if (s.Trim() == "finder") yield return FinderScene(); else if (s.Trim() == "layers") yield return LayerFlight(); else if (s.Trim() == "load") yield return LoadScene(); else if (s.Trim() != "editor" && s.Trim() != "swarms" && s.Trim() != "guide" && s.Trim() != "habitats") yield return Scene(s.Trim());
+			foreach (string s in scenes.Split(',')) if (s.Trim() == "finder") yield return FinderScene(); else if (s.Trim() == "layers") yield return LayerFlight(); else if (s.Trim() == "load") yield return LoadScene(); else if (s.Trim() == "soi") yield return SoiFlight(); else if (s.Trim() != "editor" && s.Trim() != "swarms" && s.Trim() != "guide" && s.Trim() != "habitats") yield return Scene(s.Trim());
 			Finish();
 		}
 
@@ -264,16 +265,70 @@ namespace KerbinFauna
 		IEnumerator LoadScene()
 		{
 			Note("== load");
-			double cold = FaunaWorld.LoadSeconds; var first = FaunaWorld.TestStands();
-			Note("  first flight, all measured: " + cold.ToString("F1", ci) + " s for " + first.Count + " species");
+			yield return WaitFor(() => !FaunaWorld.Loading, 300f, "the models loading");
+			double cold = FaunaWorld.LoadSeconds, worst = FaunaWorld.LoadWorstMs; var first = FaunaWorld.TestStands();
+			Note("  first flight, in the background: " + cold.ToString("F1", ci) + " s for " + first.Count + " species, the longest frame " + worst.ToString("F0", ci) + " ms");
+			Note((worst < 150 ? "  ok: " : "  WRONG: ") + "no long stall while loading (" + worst.ToString("F0", ci) + " ms)");
 			yield return new WaitForSecondsRealtime(2f);
 			Note("  " + FaunaWorld.Instance.Reload().Split('\n')[0]);
+			yield return new WaitForSecondsRealtime(2f);
+			yield return WaitFor(() => !FaunaWorld.Loading, 300f, "the models loading again");
 			double warm = FaunaWorld.LoadSeconds; var again = FaunaWorld.TestStands();
-			Note("  read again, from measured.cfg: " + warm.ToString("F1", ci) + " s");
-			var differ = first.Keys.Where(k => !again.ContainsKey(k) || again[k] != first[k]).ToList();
+			Note("  read again, in the background: " + warm.ToString("F1", ci) + " s");
+			var differ = first.Keys.Where(k => again.ContainsKey(k) && again[k] != first[k]).ToList();   // a reload queues this world's kinds only
 			foreach (string k in differ.Take(5)) Note("    " + k + ": " + first[k] + "  ->  " + (again.ContainsKey(k) ? again[k] : "gone"));
 			Note((differ.Count == 0 ? "  ok: " : "  WRONG: ") + "every species stands the same from the file (" + (first.Count - differ.Count) + " of " + first.Count + ")");
-			Note((warm < Math.Max(5, cold / 3) ? "  ok: " : "  WRONG: ") + "read from the file it is quick: " + warm.ToString("F1", ci) + " s against " + cold.ToString("F1", ci) + " s");
+			var here = FaunaWorld.Instance.TestLoaded().Where(n => first.ContainsKey(n)).ToList();
+			Note((first.Keys.Count(k => again.ContainsKey(k)) >= again.Count && again.Count > 0 ? "  ok: " : "  WRONG: ") + "this world's kinds loaded again (" + again.Count + " of " + first.Count + "; kinds of other worlds wait for their world)");
+		}
+
+		// a creature of the Mun only (the sample creature as "Munling"): not loaded on Kerbin, loaded once the Mun is ahead on the map
+		IEnumerator SoiEditor()
+		{
+			Note("== soi: editor"); FaunaWorld.CreatureEditor e = FaunaWorld.CreatureEditor.Instance;
+			e.Open(); e.TrySample(0); if (e.node == null) throw new Exception("no sample: " + e.status);
+			e.node.SetValue("title", "Munling", true); e.node.RemoveNodes("HABITAT");
+			e.Settle(PSystemManager.Instance.localBodies.Find(b => b.bodyName == "Mun")).SetValue("density", "3", true);
+			Note("  saved: " + e.Save("KFEditorTest/Munling/Munling.glb") + "; " + e.status); e.Close();
+			yield return null;
+		}
+
+		// the craft on the Mun's own path, 13 degrees behind and a little lower: an encounter on the map; the Munling loads before
+		// arrival; on the Mun its herds come; Kerbin's models go after a while there (shortened to 20 s)
+		IEnumerator SoiFlight()
+		{
+			FaunaWorld w = FaunaWorld.Instance; Note("== soi");
+			yield return WaitFor(() => !FaunaWorld.Loading, 300f, "Kerbin's models");
+			w.Reload();   // the Munling, new, was measured at the start (KSP's loading screen); read again, it waits for its world
+			yield return new WaitForSecondsRealtime(3f);
+			yield return WaitFor(() => !FaunaWorld.Loading, 300f, "Kerbin's models again");
+			int kerbin = w.TestLoaded().Count;
+			Note((!w.TestLoaded().Contains("Munling") ? "  ok: " : "  WRONG: ") + "on Kerbin " + kerbin + " kinds loaded, not the Munling");
+			CelestialBody mun = FlightGlobals.GetBodyByName("Mun"), home = FlightGlobals.GetHomeBody(); Orbit mo = mun.orbit;
+			holding = false; Vessel cv = FlightGlobals.ActiveVessel;
+			FlightGlobals.fetch.SetShipOrbit(FlightGlobals.Bodies.IndexOf(home), mo.eccentricity, mo.semiMajorAxis * 0.97, mo.inclination, mo.LAN, mo.meanAnomaly - 12 * Math.PI / 180, mo.argumentOfPeriapsis, 0);
+			cv.Landed = false; cv.Splashed = false; cv.situation = Vessel.Situations.ORBITING;   // the test hold left it "landed": KSP plans no path for that
+			string path = "";
+			for (float t = 0; t < 60 && !w.TestLoaded().Contains("Munling"); t += 1)
+			{
+				yield return new WaitForSecondsRealtime(1f);
+				path = ""; int n = 0; for (Orbit o = cv.orbit; o != null && n < 6; o = o.nextPatch, n++) { path += (o.referenceBody?.bodyName ?? "?") + (o.activePatch ? "" : "(inactive)") + " " + o.patchEndTransition + "; "; if (!o.activePatch) break; }
+			}
+			Note("  the path: " + path + " situation " + cv.situation + ", mean anomaly behind the Mun " + ((mo.meanAnomaly - cv.orbit.meanAnomaly) * 180 / Math.PI).ToString("F1", ci) + " deg");
+			Note((w.TestLoaded().Contains("Munling") ? "  ok: " : "  WRONG: ") + "the Munling loaded while still on Kerbin's side (" + FlightGlobals.ActiveVessel.mainBody.bodyName + ")");
+			FaunaWorld.UnloadAfter = 20;
+			double lat = 0, lon = 0;
+			if (!Find(w, mun, w.TestSpecies("Munling"), 0, out lat, out lon)) Note("  WRONG: no Munling place on the Mun");
+			Hold(mun, lat, lon, false); FlightGlobals.fetch.SetVesselPosition(FlightGlobals.Bodies.IndexOf(mun), lat, lon, 5.0, Vector3.zero, false, true);
+			yield return WaitFor(() => FlightGlobals.ActiveVessel != null && FlightGlobals.ActiveVessel.mainBody == mun, 60f, "reaching the Mun");
+			yield return new WaitForSecondsRealtime(10f);
+			Note("  on the Mun: " + string.Join("; ", w.TestHerds(FlightGlobals.ActiveVessel.GetWorldPos3D()).Take(3).ToArray()));
+			Note((w.TestHerds(FlightGlobals.ActiveVessel.GetWorldPos3D()).Any(l => l.Contains("Munling")) ? "  ok: " : "  WRONG: ") + "Munlings on the Mun");
+			yield return new WaitForSecondsRealtime(35f);
+			int left = w.TestLoaded().Count;
+			Note((left < kerbin ? "  ok: " : "  WRONG: ") + "Kerbin's models freed after a while on the Mun: " + left + " kinds loaded (" + string.Join(", ", w.TestLoaded().ToArray()) + ")");
+			FaunaWorld.UnloadAfter = 300;
+			yield return Film("soi-mun", () => FlightGlobals.ActiveVessel.GetWorldPos3D(), t => (Vector3d)(Quaternion.AngleAxis((float)(4 * t), (Vector3)(FlightGlobals.ActiveVessel.GetWorldPos3D() - mun.position).normalized) * Vector3.forward) * 30 + (FlightGlobals.ActiveVessel.GetWorldPos3D() - mun.position).normalized * 8, 8f);
 		}
 
 		// layers of air: the bird sample as "Skybird", homes only in the air (2-3 km over Kerbin's grasslands; Jool, which has no ground, at once), the height graph, the summary before saving
@@ -413,6 +468,8 @@ namespace KerbinFauna
 				case "photo": target = "strider"; lonCentre = sunLon - 45; break;
 				// special moments through the HD camera: a hunt, a kill, a stampede (dusk: the night hunters awake, still light)
 				case "moments": target = "gloamer"; lonCentre = sunLon + 95; break;
+				// colour variety: a strider herd with a rare one, its shades close up, the rare one photographed
+				case "variety": target = "strider"; lonCentre = sunLon - 45; break;
 				default:
 					// film_hunt:<predator>: that predator made hungry in its own hours (night hunters at dusk, still light), its chase filmed
 					if (id.StartsWith("film_hunt:", StringComparison.Ordinal))
@@ -484,6 +541,7 @@ namespace KerbinFauna
 			if (id == "scare") { yield return Scare(w, kerbin, v); yield break; }
 			if (id == "photo") { yield return PhotoScene(w, kerbin, v); yield break; }
 			if (id == "moments") { yield return MomentsScene(w, kerbin, v); yield break; }
+			if (id == "variety") { yield return VarietyScene(w, kerbin, v); yield break; }
 			if (id == "hunt") { yield return Hunt(w, kerbin, v); yield break; }
 			if (id == "school") { yield return School(w, kerbin, v); yield break; }
 			if (show) { yield return Showcase(id, w, kerbin, v, id.StartsWith("inspect:", StringComparison.Ordinal) ? target : null); yield break; }
@@ -821,6 +879,37 @@ namespace KerbinFauna
 			Note("  moments in the Bestiary: " + string.Join(", ", Bestiary.Moments.ToArray()));
 		}
 
+		// a herd of 12 striders 40 m to the camera's side, one in its species' rare colouring (the chance forced to 1): the herd's shades
+		// filmed, the rare one photographed through the HD camera: the moment "a rare colouring", its flag and the photo on its card
+		IEnumerator VarietyScene(FaunaWorld w, CelestialBody kerbin, Vessel v)
+		{
+			holdUpright = true;
+			yield return new WaitForSecondsRealtime(2f);
+			ModuleFaunaCamera c = v.FindPartModulesImplementing<ModuleFaunaCamera>().First(m => m.part.partInfo.name == "kfHDCamera");
+			Vector3d up = (v.GetWorldPos3D() - kerbin.position).normalized, side = Vector3d.Exclude(up, (Vector3d)c.part.transform.forward).normalized;
+			FaunaWorld.TestRareChance = 1; w.TestSpawn("strider", v.GetWorldPos3D() + side * 40, 12); FaunaWorld.TestRareChance = -1;
+			yield return new WaitForSecondsRealtime(3f);
+			Func<Vector3d> rare = w.TestRare(v.GetWorldPos3D(), out string about);
+			Note("  " + about);
+			if (rare == null) { Note("  WRONG: no rare one in the herd"); yield break; }
+			Vector3d r0 = rare(), across = Vector3d.Cross(up, (r0 - v.GetWorldPos3D()).normalized).normalized;
+			yield return Film("variety-herd", Smooth(rare), t => across * 9 + up * 2.5 - (r0 - v.GetWorldPos3D()).normalized * 4 + across * (0.3 * t), 8f);
+			Func<Vector3d> aim = () => rare() + up * 0.6;
+			FieldCameraView.Toggle(c);
+			filming = true; StartCoroutine(ViewFilm("variety-photo"));
+			for (float t = 0; t < 2f; t += Time.deltaTime) { Point(c, aim()); yield return null; }
+			Func<double> frac = () => 1.2 / (2 * (aim() - (Vector3d)c.part.transform.position).magnitude * Math.Tan(c.Zoom.Fov * 0.5 * Math.PI / 180));
+			while (frac() < 0.35 && c.Zoom.In())
+				for (float t = 0; t < 1.2f; t += Time.deltaTime) { Point(c, aim()); yield return null; }
+			Snap(c, "the rare one");
+			Note((FieldCameraView.LastMoment == Moment.Rare ? "  ok: " : "  WRONG: ") + "the moment: " + FieldCameraView.LastMoment);
+			yield return Results(c, aim);
+			FieldCameraView.Toggle(c);
+			yield return null; yield return null; filming = false; yield return null;
+			BestiaryEntry e = Bestiary.Get("strider");
+			Note((e.Rare && e.Shot > 0 && Bestiary.TestHasPhoto("strider") ? "  ok: " : "  WRONG: ") + "the Bestiary: rare colouring " + e.Rare + ", photo kept (quality " + e.Shot.ToString("F2", ci) + ") " + Bestiary.TestHasPhoto("strider"));
+		}
+
 		IEnumerator Results(ModuleFaunaCamera c, Func<Vector3d> animal)
 		{
 			for (float t = 0; t < 2.5f; t += Time.deltaTime) { Point(c, animal()); yield return null; }
@@ -840,6 +929,7 @@ namespace KerbinFauna
 
 		void Snap(ModuleFaunaCamera c, string what)
 		{
+			Note("    aim: " + FieldCameraView.TestAim());
 			FieldCameraView.TestShoot();
 			PhotoCandidate s = FieldCameraView.LastShot;
 			Note("    shot at " + what + " (" + c.Zoom.Power.ToString("F1", ci) + "x, AZ " + c.Pan.Value.ToString("F0", ci) + ", EL " + c.Tilt.Value.ToString("F0", ci) + "): " + FieldCameraView.LastLine
@@ -1619,7 +1709,20 @@ namespace KerbinFauna
 
 		internal string TestCatalogue() => catalogue.Species.Count + " species: " + string.Join(", ", catalogue.Species.Select(s => s.Name + (visuals[s].prefab != null ? "" : " (placeholder)")).ToArray());
 
-		internal bool TestHasModel(string name) => visuals[TestSpecies(name)].prefab != null;
+		internal static double TestRareChance = -1;   // >= 0: the chance of a rare one in new herds, for a test
+		// the rare animal of the nearest herd holding one: where it is, and what it is
+		internal Func<Vector3d> TestRare(Vector3d from, out string about)
+		{
+			LiveHerd h = herds.Where(x => x.rare >= 0 && x.herd.A[x.rare].Alive).OrderBy(x => (HerdWorld(x, 0, 0) - from).magnitude).FirstOrDefault();
+			if (h == null) { about = "no herd with a rare one"; return null; }
+			Vector4 t = h.tint[h.rare]; int k = h.rare;
+			about = h.sp.Name + " herd of " + h.herd.AliveCount + ": number " + k + " is " + Variety.RareNames[Variety.RareKind(h.sp.Name)] + " (tint " + t.ToString("F2") + "); the others' shades "
+				+ h.tint.Where((x, j) => j != k).Min(x => x.y).ToString("F2", CultureInfo.InvariantCulture) + " .. " + h.tint.Where((x, j) => j != k).Max(x => x.y).ToString("F2", CultureInfo.InvariantCulture);
+			Vector3d up = (HerdWorld(h, 0, 0) - h.body.position).normalized; double half = h.sp.Height / 2;
+			return () => AnimalWorld(h, k) + up * half;
+		}
+		internal List<string> TestLoaded() => visuals.Keys.Select(s => s.Name).ToList();
+		internal bool TestHasModel(string name) => Vis(TestSpecies(name)).prefab != null;
 
 		internal Vector3d TestNearestAnimal(string species, Vector3d to)
 		{
