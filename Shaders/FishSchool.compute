@@ -48,7 +48,6 @@ StructuredBuffer<uint> _CellCountR, _CellStartR;
 RWStructuredBuffer<uint> _Order;   // Scatter: which fish is in each slot of the cell order
 StructuredBuffer<uint> _OrderR;    // STEP: thread t takes the fish in slot t, so a group's threads read the same cells (exact: each fish's sums unchanged)
 RWStructuredBuffer<float> _Roll;      // per fish: its roll (rad, + into a left turn), smoothed
-RWStructuredBuffer<float> _Climb;     // per fish: the climb rate it copies from its neighbours, chosen at its last kick
 RWStructuredBuffer<float4> _State;    // per fish: x seconds to its next kick, y glide speed, z heading it turns to, w its speed factor
 StructuredBuffer<float4> _Groups;     // the school's groups (FishSchool.Summarise, twice a second): centre xyz, w fish; biggest first
 
@@ -166,6 +165,77 @@ void STEP(uint3 id : SV_DispatchThreadID)
 	float body = _Body;
 	float rr = body * 1.3;   // too close: always moved away from, whoever it is
 	float d0 = body * 1.3, la = body * 5, d1 = body, lali = body * 4;   // preferred distance, attraction and alignment ranges
+	float3 rep = 0;
+	uint seen = 0;
+	float inf1 = 0, inf2 = 0, dp1 = 0, dp2 = 0, vz1 = 0, vz2 = 0;
+	int3 c = CellOf(p);
+	uint turn = i + (uint)(_Time * 25);
+	float cw = _Cell / SPLIT;   // a cell's width
+	for (int dz = -SPLIT; dz <= SPLIT; dz++)
+	for (int dy = -SPLIT; dy <= SPLIT; dy++)
+	for (int dx = -SPLIT; dx <= SPLIT; dx++)
+	{
+		float3 lo = (c + int3(dx, dy, dz)) * cw, gap = max(max(lo - p, p - lo - cw), 0);
+		if (dot(gap, gap) > _Cell * _Cell) continue;   // no part of this cell in sight
+		uint h = Hash(c + int3(dx, dy, dz));
+		uint s = _CellStartR[h], e = s + _CellCountR[h], every = max(1, (e - s + MAXCELL - 1) / MAXCELL);
+		float many = every;
+		for (uint k = s + turn % every; k < e; k += every)
+		{
+			float3 d = _SortPosR[k].xyz - p;   // towards the neighbour
+			float r = length(d);
+			if (r > _Cell || r < 1e-5) continue;   // r ~ 0: the fish itself
+			seen++;
+			if (r < rr) rep -= d / r * (1 - r / rr) * many;
+			float rh = length(d.xy);
+			if (rh < 1e-4) continue;
+			// angles from dot and cross products (no trigonometry per neighbour): theta where it is seen (0 ahead), dphi how
+			// differently it heads
+			float2 u = d.xy / rh;
+			float cosT = dot(fh, u), sinT = fh.x * u.y - fh.y * u.x;
+			if (cosT < -0.65) continue;   // behind it: not seen
+			float4 vj = _SortVelR[k];
+			float vl = length(vj.xy);
+			float sinP = vl > 1e-4 ? (fh.x * vj.y - fh.y * vj.x) / vl : 0;
+			float front = 1 + 0.6 * cosT;   // those ahead count more
+			float att = 0.18 * _Coh * (rh - d0) / d0 / (1 + (rh / la) * (rh / la)) * sinT * front;
+			float ali = 0.45 * _Align * (rh + d1) / d1 * exp(-(rh / lali) * (rh / lali)) * sinP * front;
+			float turn = att + ali, infl = abs(turn);
+			if (infl > inf1) { inf2 = inf1; dp2 = dp1; vz2 = vz1; inf1 = infl; dp1 = turn; vz1 = vj.z; }
+			else if (infl > inf2) { inf2 = infl; dp2 = turn; vz2 = vj.z; }
+		}
+	}
+	// Groups: its own is the nearest. Another group in sight, not much smaller than its own, draws it over gently: groups that have
+	// split drift back together. Alone (nobody in sight) for over a second it searches: to the nearest group in sight, else round
+	// in a wide circle; alone for 20 s, to the biggest group wherever it is. So no fish stays lost.
+	float lost = seen > 0 ? 0 : max(p4.w - 1, 0) + _Dt;
+	float2 aim = 0;   // where groups or the search draw it (level), 0: nowhere
+	float aimWeight = 0;
+	uint own = 0; float ownD = 1e9;
+	for (uint g = 0; g < _GroupCount; g++) { float d = distance(p, _Groups[g].xyz); if (d < ownD) { ownD = d; own = g; } }
+	if (_GroupCount > 0)
+	{
+		if (lost <= 0)
+		{
+			for (uint g = 0; g < _GroupCount; g++)
+			{
+				if (g == own) continue;
+				float3 d = _Groups[g].xyz - p; float r = length(d);
+				if (r < _SeeGroups && r > 1e-3 && _Groups[g].w >= 0.5 * _Groups[own].w) aim += d.xy / r * (1 - r / _SeeGroups);
+			}
+			aimWeight = 0.25;
+		}
+		else if (lost > 1)
+		{
+			float3 to = 0;
+			if (ownD < _SeeGroups) to = _Groups[own].xyz - p;
+			else if (lost > 20) to = _Groups[0].xyz - p;
+			aim = length(to.xy) > 1e-3 ? to.xy : float2(cos(heading + 0.6), sin(heading + 0.6));   // none in sight: round in a wide circle
+			aimWeight = 1;
+		}
+	}
+	float home = length(p.xy);   // a soft leash on its area: the school roams, but not off across the ocean
+	if (home > _HomeRadius) { aim -= p.xy / home * saturate((home - _HomeRadius) / _HomeRadius) * 2; aimWeight = max(aimWeight, 0.5); }
 	// predators: at once and at burst speed (no waiting for a kick), harder the closer. A fish gets out of the predator's path,
 	// sideways and a little away, rather than straight ahead of it, and notices one heading its way from further off: a cone
 	// opens ahead of each predator and the school splits round it (the "fountain" escape of real schools)
@@ -194,91 +264,16 @@ void STEP(uint3 id : SV_DispatchThreadID)
 	bool kick;
 	if (st.x < 0) { st.x += _Dt; kick = st.x >= 0; }
 	else { st.x -= _Dt; kick = st.x <= 0 || fear > 0.3; }
-	// only a kick decides from the neighbours in sight: between kicks it looks only at those close enough to bump into
-	float sight = kick ? _Cell : rr;
-	float3 rep = 0;
-	uint seen = 0;
-	float inf1 = 0, inf2 = 0, dp1 = 0, dp2 = 0, vz1 = 0, vz2 = 0;
-	int3 c = CellOf(p);
-	uint turn = i + (uint)(_Time * 25);
-	float cw = _Cell / SPLIT;   // a cell's width
-	for (int dz = -SPLIT; dz <= SPLIT; dz++)
-	for (int dy = -SPLIT; dy <= SPLIT; dy++)
-	for (int dx = -SPLIT; dx <= SPLIT; dx++)
-	{
-		float3 lo = (c + int3(dx, dy, dz)) * cw, gap = max(max(lo - p, p - lo - cw), 0);
-		if (dot(gap, gap) > sight * sight) continue;   // no part of this cell in sight
-		uint h = Hash(c + int3(dx, dy, dz));
-		uint s = _CellStartR[h], e = s + _CellCountR[h], every = max(1, (e - s + MAXCELL - 1) / MAXCELL);
-		float many = every;
-		for (uint k = s + turn % every; k < e; k += every)
-		{
-			float3 d = _SortPosR[k].xyz - p;   // towards the neighbour
-			float r = length(d);
-			if (r > sight || r < 1e-5) continue;   // r ~ 0: the fish itself
-			seen++;
-			if (r < rr) rep -= d / r * (1 - r / rr) * many;
-			if (!kick) continue;
-			float rh = length(d.xy);
-			if (rh < 1e-4) continue;
-			// angles from dot and cross products (no trigonometry per neighbour): theta where it is seen (0 ahead), dphi how
-			// differently it heads
-			float2 u = d.xy / rh;
-			float cosT = dot(fh, u), sinT = fh.x * u.y - fh.y * u.x;
-			if (cosT < -0.65) continue;   // behind it: not seen
-			float4 vj = _SortVelR[k];
-			float vl = length(vj.xy);
-			float sinP = vl > 1e-4 ? (fh.x * vj.y - fh.y * vj.x) / vl : 0;
-			float front = 1 + 0.6 * cosT;   // those ahead count more
-			float att = 0.18 * _Coh * (rh - d0) / d0 / (1 + (rh / la) * (rh / la)) * sinT * front;
-			float ali = 0.45 * _Align * (rh + d1) / d1 * exp(-(rh / lali) * (rh / lali)) * sinP * front;
-			float turn = att + ali, infl = abs(turn);
-			if (infl > inf1) { inf2 = inf1; dp2 = dp1; vz2 = vz1; inf1 = infl; dp1 = turn; vz1 = vj.z; }
-			else if (infl > inf2) { inf2 = infl; dp2 = turn; vz2 = vj.z; }
-		}
-	}
-	// Groups: its own is the nearest. Another group in sight, not much smaller than its own, draws it over gently: groups that have
-	// split drift back together. Alone (nobody in sight) for over a second it searches: to the nearest group in sight, else round
-	// in a wide circle; alone for 20 s, to the biggest group wherever it is. So no fish stays lost.
-	// between kicks a fish with nobody close is not yet lost: that is judged at its next kick (at most 1.4 s on)
-	float was = max(p4.w - 1, 0), lost = seen > 0 ? 0 : kick || was > 0 ? was + _Dt : 0;
-	// the climb it copies from its most influential neighbours, chosen at the kick and held until the next
-	if (kick) _Climb[i] = (inf1 > 0 ? 0.5 * vz1 : 0) + (inf2 > 0 ? 0.3 * vz2 : 0);
-	float2 aim = 0;   // where groups or the search draw it (level), 0: nowhere
-	float aimWeight = 0;
-	uint own = 0; float ownD = 1e9;
-	for (uint g = 0; g < _GroupCount; g++) { float d = distance(p, _Groups[g].xyz); if (d < ownD) { ownD = d; own = g; } }
-	if (_GroupCount > 0)
-	{
-		if (lost <= 0)
-		{
-			for (uint g = 0; g < _GroupCount; g++)
-			{
-				if (g == own) continue;
-				float3 d = _Groups[g].xyz - p; float r = length(d);
-				if (r < _SeeGroups && r > 1e-3 && _Groups[g].w >= 0.5 * _Groups[own].w) aim += d.xy / r * (1 - r / _SeeGroups);
-			}
-			aimWeight = 0.25;
-		}
-		else if (lost > 1)
-		{
-			float3 to = 0;
-			if (ownD < _SeeGroups) to = _Groups[own].xyz - p;
-			else if (lost > 20) to = _Groups[0].xyz - p;
-			aim = length(to.xy) > 1e-3 ? to.xy : float2(cos(heading + 0.6), sin(heading + 0.6));   // none in sight: round in a wide circle
-			aimWeight = 1;
-		}
-	}
-	float home = length(p.xy);   // a soft leash on its area: the school roams, but not off across the ocean
-	if (home > _HomeRadius) { aim -= p.xy / home * saturate((home - _HomeRadius) / _HomeRadius) * 2; aimWeight = max(aimWeight, 0.5); }
 	if (kick)
 	{
 		uint seed = i * 7919u + (uint)(_Time * 25) * 104729u;
 		float n1 = Rand(seed), n2 = Rand(seed + 1), n3 = Rand(seed + 2), n4 = Rand(seed + 3);
-		float turn = clamp(dp1 + dp2, -1.0, 1.0) + (n1 + n2 - 1) * 0.35;   // the two most influential, and a little of its own mind
+		// the two most influential, and a little of its own mind; gentle, as big turns at every kick broke up the school's common
+		// heading (owner 2026-12-16)
+		float turn = clamp(dp1 + dp2, -0.6, 0.6) + (n1 + n2 - 1) * 0.15;
 		if (length(aim) > 1e-4) turn = lerp(turn, Wrap(atan2(aim.y, aim.x) - heading), aimWeight);
 		if (fear > 0) turn = lerp(turn, Wrap(atan2(flee.y, flee.x) - heading), saturate(fear * 2));
-		st.z = heading + clamp(turn, -1.6, 1.6);
+		st.z = heading + clamp(turn, -0.8 - 0.8 * fear, 0.8 + 0.8 * fear);   // a calm kick turns at most 46 degrees, an escape 92
 		st.y = _Cruise * st.w * (1.15 + 0.35 * n3) + fear * (_Burst - _Cruise);
 		st.x = fear > 0.3 ? -0.2 : 0.6 + 0.8 * n4;
 	}
@@ -301,7 +296,7 @@ void STEP(uint3 id : SV_DispatchThreadID)
 	// a gentle pull to the band's middle so the school follows the wave, and never within 2 m of the surface.
 	float centre = -(_Depth + _DepthRange * 0.6 * sin(_Time * 0.06 + (p.x + p.y) * 0.012));
 	float top = centre + _DepthRange * 0.6, bottom = centre - _DepthRange * (0.6 + fear);
-	float vz = _Climb[i] + rep.z * _Cruise;
+	float vz = (inf1 > 0 ? 0.5 * vz1 : 0) + (inf2 > 0 ? 0.3 * vz2 : 0) + rep.z * _Cruise;
 	if (p.z > top) vz -= (p.z - top) * 0.3;
 	if (p.z < bottom) vz += (bottom - p.z) * 0.3;
 	vz += (centre - p.z) * 0.05;
