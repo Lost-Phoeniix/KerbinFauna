@@ -29,10 +29,13 @@
   warm or cool): photograph it for the moment "a rare colouring", worth its own science, and its card in the Bestiary notes it. The
   chance (one herd in ten) and an off switch are on the settings page; fish schools and bird flocks have neither.
 - The Bestiary shows your own best photo of each species once you have photographed it.
+- Wildlife cameras: an animal counts when half of it is in the central frame. Zoomed in close, one taller than the picture said
+  "nothing in the frame" while its head and neck filled it.
 - Checks for planet makers and creators: a hunter with nothing to eat on one of its worlds, and biomes no animal lives in (in KSP.log,
   and in the editor's "Check it before you save" and "the biomes of a world").
-- Swarms step faster again: fish schools about a quarter, bird swarms of 16,000 and more about 10 % (each GPU thread takes an animal in
-  cell order).
+- Swarms step faster again: fish schools in about half the time, bird swarms of 16,000 and more about 10 % faster (each GPU thread
+  takes an animal in cell order; a fish looks round its whole neighbourhood only when it kicks, in between only at those it could bump
+  into, and holds the climb it chose at the kick).
 - For creators: `MODEL` takes `glb`, `triangles`, `offset`, `tint`, `hide`, `lods` and `CLIP` nodes; `ANIMATION` takes `measure = false`;
   species take `author`, `licence` and `source`.
 - Hunters only charge from where they can still catch their prey. A spent one slows down, walks on and lies down.

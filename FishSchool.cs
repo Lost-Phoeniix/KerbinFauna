@@ -64,6 +64,7 @@ namespace KerbinFauna
 			groupBuf = new ComputeBuffer(MaxGroups, 16);
 			state = new ComputeBuffer(count, 16);
 			roll = new ComputeBuffer(count, 4); roll.SetData(new float[count]);   // level
+			climb = new ComputeBuffer(count, 4); climb.SetData(new float[count]);
 			cs.SetBuffer(kClear, "_CellCount", cellCount);
 			cs.SetBuffer(kCount, "_CellCount", cellCount); cs.SetBuffer(kCount, "_HashOf", hashOf); cs.SetBuffer(kCount, "_Rank", rank);
 			cs.SetBuffer(kScanBlocks, "_CellCount", cellCount); cs.SetBuffer(kScanBlocks, "_CellStart", cellStart); cs.SetBuffer(kScanBlocks, "_BlockSum", blockSum);
@@ -71,7 +72,7 @@ namespace KerbinFauna
 			cs.SetBuffer(kAddSums, "_CellStart", cellStart); cs.SetBuffer(kAddSums, "_BlockSum", blockSum);
 			cs.SetBuffer(kScatter, "_CellStart", cellStart); cs.SetBuffer(kScatter, "_HashOf", hashOf); cs.SetBuffer(kScatter, "_Rank", rank); cs.SetBuffer(kScatter, "_SortPos", sortPos); cs.SetBuffer(kScatter, "_SortVel", sortVel);
 			cs.SetBuffer(kScatter, "_Order", order); cs.SetBuffer(kStep, "_OrderR", order);
-			cs.SetBuffer(kStep, "_CellCountR", cellCount); cs.SetBuffer(kStep, "_CellStartR", cellStart); cs.SetBuffer(kStep, "_SortPosR", sortPos); cs.SetBuffer(kStep, "_SortVelR", sortVel); cs.SetBuffer(kStep, "_Pred", pred); cs.SetBuffer(kStep, "_Groups", groupBuf); cs.SetBuffer(kStep, "_State", state); cs.SetBuffer(kStep, "_Roll", roll);
+			cs.SetBuffer(kStep, "_CellCountR", cellCount); cs.SetBuffer(kStep, "_CellStartR", cellStart); cs.SetBuffer(kStep, "_SortPosR", sortPos); cs.SetBuffer(kStep, "_SortVelR", sortVel); cs.SetBuffer(kStep, "_Pred", pred); cs.SetBuffer(kStep, "_Groups", groupBuf); cs.SetBuffer(kStep, "_State", state); cs.SetBuffer(kStep, "_Roll", roll); cs.SetBuffer(kStep, "_Climb", climb);
 			var rng = new System.Random(seed);
 			var p = new Vector4[count]; var v = new Vector4[count];
 			Radius = body * Spacing * 0.62f * Mathf.Pow(count, 1f / 3f);   // spheres of body*Spacing packed loosely (0.62 = cbrt of a 0.24 packing)
@@ -217,7 +218,7 @@ namespace KerbinFauna
 		public float SeeGroups = 40f;   // how far a fish sees another group (m)
 		public int GroupCount { get; private set; }
 		public readonly Vector4[] Groups = new Vector4[MaxGroups];   // centre xyz, w fish; biggest first (from the last Summarise)
-		readonly ComputeBuffer groupBuf, state, roll;   // state: per fish kick timer, glide speed, heading it turns to, speed factor
+		readonly ComputeBuffer groupBuf, state, roll, climb;   // state: per fish kick timer, glide speed, heading it turns to, speed factor
 		readonly System.Collections.Generic.Dictionary<long, int> cellFill = new System.Collections.Generic.Dictionary<long, int>();
 		readonly System.Collections.Generic.Dictionary<long, Vector4> cellSum = new System.Collections.Generic.Dictionary<long, Vector4>();
 		readonly System.Collections.Generic.List<Vector4> found = new System.Collections.Generic.List<Vector4>();
@@ -295,7 +296,7 @@ namespace KerbinFauna
 
 		public void Dispose()
 		{
-			foreach (ComputeBuffer b in new[] { pos, vel, posNext, velNext, cellCount, cellStart, blockSum, hashOf, rank, sortPos, sortVel, pred, order, groupBuf, state, roll, vis, args, levelMin }) b?.Release();
+			foreach (ComputeBuffer b in new[] { pos, vel, posNext, velNext, cellCount, cellStart, blockSum, hashOf, rank, sortPos, sortVel, pred, order, groupBuf, state, roll, climb, vis, args, levelMin }) b?.Release();
 			Gone(mesh); Gone(meshFar); Gone(Material); Gone(cs);
 		}
 

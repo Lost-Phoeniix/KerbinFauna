@@ -10,6 +10,7 @@ namespace KerbinFauna.Logic
 		public double X, Y;          // viewport 0..1 (0, 0 bottom left)
 		public double Distance;      // m from the lens; <= 0: behind the camera
 		public double HeightFrac;    // its height over the picture's height
+		public double WidthFrac;     // its width over the picture's width
 		public bool Blocked;         // terrain between the lens and it
 		public bool Alert;           // its herd has noticed something (alert or fleeing)
 		public Moment Moment;        // special behaviour it is caught in
@@ -45,7 +46,12 @@ namespace KerbinFauna.Logic
 			return m;
 		}
 
-		public static bool InFrame(in PhotoCandidate c) => c.Distance > 0 && Math.Abs(c.X - 0.5) <= Frame / 2 && Math.Abs(c.Y - 0.5) <= Frame / 2;
+		/// <summary>In the central frame: at least half of it each way, or half the frame filled by one bigger than the frame. Zoomed in
+		/// close, an animal taller than the picture had its middle off the frame while its head and neck filled it (KSP 2026-12-16:
+		/// "nothing in the frame"). A point-sized one: its middle in the frame.</summary>
+		public static bool InFrame(in PhotoCandidate c) => c.Distance > 0 && Half(c.X, c.WidthFrac) && Half(c.Y, c.HeightFrac);
+
+		static bool Half(double at, double size) => Math.Min(at + size / 2, 0.5 + Frame / 2) - Math.Max(at - size / 2, 0.5 - Frame / 2) >= 0.5 * Math.Min(size, Frame);
 
 		/// <summary>The subject of a shot: the biggest good candidate (-1: none), and a line for the viewfinder: what was hit, or why
 		/// the most promising one does not count yet.</summary>

@@ -364,6 +364,7 @@ namespace KerbinFauna
 					c.X = 0.5 + local.x / (2 * local.z * tanH * aspect);
 					c.Y = 0.5 + local.y / (2 * local.z * tanH);
 					c.HeightFrac = s.size / (2 * local.z * tanH);
+					c.WidthFrac = c.HeightFrac / aspect;
 					if (Photo.InFrame(c) && c.Distance <= cam.range) c.Blocked = Physics.Linecast(eye, at, 1 << 15);   // terrain (local scenery) in the way
 						// Parallax grass and leaves have no colliders: a picture through tall grass still counts (accepted as a known limit)
 				}
@@ -427,7 +428,23 @@ namespace KerbinFauna
 		}
 
 		internal static string TestAim() => view == null ? "no view" : view.subjects.Count + " animals in reach, " + view.cands.Count(c => Photo.InFrame(c)) + " in the frame"
-			+ (view.subjects.Count > 0 ? ", the nearest " + Vector3.Angle(view.look * Vector3.forward, (Vector3)view.subjects.OrderBy(s => (s.at - (Vector3d)view.eye).sqrMagnitude).First().at - view.eye).ToString("F1", CultureInfo.InvariantCulture) + " deg off the axis" : "");
+			+ (view.subjects.Count > 0 ? ", the nearest " + Vector3.Angle(view.look * Vector3.forward, (Vector3)view.subjects.OrderBy(s => (s.at - (Vector3d)view.eye).sqrMagnitude).First().at - view.eye).ToString("F1", CultureInfo.InvariantCulture) + " deg off the axis" : "") + Diag();
+
+		// the camera that draws the picture against the lens the frame is judged from, and the nearest animal both ways
+		static string Diag()
+		{
+			Camera mc = FlightCamera.fetch != null ? FlightCamera.fetch.mainCamera : null;
+			if (view == null || mc == null) return "";
+			CultureInfo ci = CultureInfo.InvariantCulture;
+			string s = "; drawn by " + mc.name + " " + Vector3.Angle(mc.transform.forward, view.look * Vector3.forward).ToString("F2", ci) + " deg, " + (mc.transform.position - view.eye).magnitude.ToString("F2", ci)
+				+ " m off the lens, fov " + mc.fieldOfView.ToString("F2", ci) + " (lens " + view.cam.Zoom.Fov.ToString("F2", ci) + "), " + mc.pixelWidth + "x" + mc.pixelHeight + " of " + Screen.width + "x" + Screen.height;
+			int k = -1;
+			for (int i = 0; i < view.subjects.Count; i++) if (k < 0 || (view.subjects[i].at - (Vector3d)view.eye).sqrMagnitude < (view.subjects[k].at - (Vector3d)view.eye).sqrMagnitude) k = i;
+			if (k < 0 || k >= view.cands.Count) return s;
+			Vector3 vp = mc.WorldToViewportPoint(view.subjects[k].at);
+			return s + "; the nearest on screen at " + vp.x.ToString("F3", ci) + ", " + vp.y.ToString("F3", ci) + ", judged " + view.cands[k].X.ToString("F3", ci) + ", " + view.cands[k].Y.ToString("F3", ci)
+;
+		}
 
 		internal static void TestShoot() { if (view != null) view.Shoot(); }
 
