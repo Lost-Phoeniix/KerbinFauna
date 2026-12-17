@@ -39,7 +39,9 @@
   mind, so the school keeps a common heading.
 - Air layers by how thick the air is: `minPressure` and `maxPressure` (kPa), or "By how thick the air is" in the editor. The same
   creature lives at its own height on every world with air that thick.
-- Every animal of a herd is a little bigger or smaller than its kind (up to a tenth); bigger ones take longer strides.
+- Every animal of a herd is a little bigger or smaller than its kind (up to a tenth); bigger ones take longer strides. Fish schools
+  and bird flocks too, and they get the shade differences (no rare colouring). Each creature can set its own colour variation
+  (`colourVariation`) and chance of a rare one (`rareChance`), with sliders in the editor.
 - Animals act on craft, by one physical rule (the hit's momentum pushes, its energy against what the part survives breaks): bird
   strikes; and for planet packs' creatures, shoving a craft they walk into (`pushesCraft`) and ramming boats (`ramsBoats`). None of
   ours push or ram. A switch for each on the settings page. A flock sees a craft faster than 30 m/s no sooner than one at 30 m/s, so a

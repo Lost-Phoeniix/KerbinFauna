@@ -78,6 +78,7 @@ namespace KerbinFauna.Logic
 		public CfgNode Model;   // MODEL node, read by the game side
 		public string Colour = "0.5,0.5,0.5,1";
 		public string Behaviour;   // its own behaviour's class (a pack's code), or null
+		public double ColourVariation = 1, RareChance = -1;   // its shade differences (times the usual); its herds' chance of a rare one (-1: the game's)
 		public bool PushesCraft, RamsBoats;   // a pack's creature may shove craft it walks into / ram boats; none of ours do
 	}
 
@@ -98,6 +99,7 @@ namespace KerbinFauna.Logic
 			"yawAccel", "vigilance", "cohesion", "escapeUphill", "alertNoise", "fleeNoise",
 			"medium", "flight", "flySpeed", "minFlySpeed", "climbRate", "flyHeight", "flightInterval", "swimDepth", "depthRange",
 			"behaviour",   // a class in a pack's DLL (FaunaBehaviour) that moves it in its own way
+			"colourVariation", "rareChance",   // how much its animals differ in shade (1 the usual); its own chance of a rare colouring (0 to 1)
 			"pushesCraft", "ramsBoats",   // true: a land animal leans on and charges craft in its way / a swimmer may ram a boat
 			"author", "licence", "source"   // about the model: for people, not read by the game
 		};
@@ -153,6 +155,9 @@ namespace KerbinFauna.Logic
 			D(n, "mass", ref s.Mass); D(n, "science", ref s.Science); D(n, "regrowTime", ref s.RegrowTime);
 			if (s.Science < 0) { Warn(n, s.Name + ": science below 0, worked out instead"); s.Science = 0; } I(n, "herdMin", ref s.HerdMin); I(n, "herdMax", ref s.HerdMax);
 			s.Colour = n.Get("colour") ?? s.Colour; s.Behaviour = n.Get("behaviour");
+			D(n, "colourVariation", ref s.ColourVariation); D(n, "rareChance", ref s.RareChance);
+			if (s.ColourVariation < 0) { Warn(n, s.Name + ": colourVariation below 0, 0 used"); s.ColourVariation = 0; }
+			if (n.Get("rareChance") != null && (s.RareChance < 0 || s.RareChance > 1)) { Warn(n, s.Name + ": rareChance is a share from 0 to 1, the game's used"); s.RareChance = -1; }
 			bool.TryParse(n.Get("pushesCraft") ?? "", out s.PushesCraft); bool.TryParse(n.Get("ramsBoats") ?? "", out s.RamsBoats);
 			D(n, "walkSpeed", ref t.WalkSpeed); D(n, "runSpeed", ref t.RunSpeed); D(n, "accel", ref t.Accel);
 			D(n, "lateralAccel", ref t.LateralAccel); D(n, "pivotRate", ref t.PivotRate); D(n, "fleeRadius", ref t.FleeRadius);

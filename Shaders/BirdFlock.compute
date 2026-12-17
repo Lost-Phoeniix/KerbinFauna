@@ -27,6 +27,7 @@
 #pragma kernel ShadeBlurX
 #pragma kernel ShadeBlurY
 
+#include "Variety.cginc"   // its size: a bigger bird beats and steps slower
 #define FLY 0
 #define GLIDE 1
 #define IDLE 2
@@ -312,7 +313,7 @@ void Step(uint3 id : SV_DispatchThreadID)
 			roll = 0;
 			float clip = st.z == 1 ? EAT : st.z == 2 ? WALK : IDLE;
 			SetClip(an, phase, clip);
-			phase = frac(phase + _Dt / (clip == EAT ? _ClipSecs.y : clip == WALK ? _ClipSecs.z : _ClipSecs.x));
+			phase = frac(phase + _Dt / KFSize(i) / (clip == EAT ? _ClipSecs.y : clip == WALK ? _ClipSecs.z : _ClipSecs.x));
 		}
 	}
 	else
@@ -412,7 +413,7 @@ void Step(uint3 id : SV_DispatchThreadID)
 			bool flap = vz > 0.3 || hs < target - 0.5 || hs < _MinSpeed || fear > 0 || st.z > 0.5;
 			if (land && dist < 4 && (toPerch ? abs(p.z - perch.z) < 2 && vz <= 0.3 : h < 2)) flap = false;
 			SetClip(an, phase, flap ? FLY : GLIDE);
-			if (flap) phase = frac(phase + _Dt * _Wingbeat * (fear > 0 || vz > 1 ? 1.25 : 1));
+			if (flap) phase = frac(phase + _Dt * _Wingbeat / KFSize(i) * (fear > 0 || vz > 1 ? 1.25 : 1));
 		}
 	}
 	an.w = min(an.w + _Dt / 0.2, 1);

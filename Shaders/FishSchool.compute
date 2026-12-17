@@ -29,6 +29,7 @@
 // for. Before, the first 160 were read and the rest went unseen: they pushed nobody away, more crowded in, and the school filled the
 // grid's cells into squares.
 #define DEAD 0xffffffff
+#include "Variety.cginc"   // its size: a bigger fish beats its tail slower
 
 RWStructuredBuffer<float4> _Pos;      // xyz, w: 0 dead, else 1 + seconds it has been alone (nobody in sight; read this step)
 RWStructuredBuffer<float4> _Vel;      // xyz velocity, w: tail-beat phase
@@ -309,7 +310,7 @@ void STEP(uint3 id : SV_DispatchThreadID)
 	_State[i] = st;
 	_PosNext[i] = float4(p, 1 + min(lost, 60));
 	// the tail beats faster when it swims faster
-	_VelNext[i] = float4(v, frac(_VelR[i].w + _Dt * (1.5 + speed / max(_Body, 0.01) * 0.8)));
+	_VelNext[i] = float4(v, frac(_VelR[i].w + _Dt * (1.5 + speed / max(_Body * KFSize(i), 0.01) * 0.8)));
 }
 
 // ---- drawing: which fish a camera draws this frame, full (near) or as a few triangles (far) ----

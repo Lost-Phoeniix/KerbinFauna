@@ -163,6 +163,8 @@ FAUNA_SPECIES
     hungerTime = 7200
     eatTime = 900
     regrowTime = 129600          // s until an eaten animal's place in the herd is filled again
+    colourVariation = 1          // how much its animals differ in shade: 0 all alike, 1 the usual (7 % brighter or darker, 4 % warmer or cooler), up to 4
+    rareChance = 0.1             // optional: share of its herds with one in the rare colouring; left out: the game setting's
     pushesCraft = false          // true: a land animal shoves a craft it walks into, a charging one can break a part (none of ours do)
     ramsBoats = false            // true: a swimmer may ram a boat in its flee radius (none of ours do)
     science = 12                 // optional: photo science of both halves (camera, in person); left out: from rarity and size, 1-15 a half
@@ -228,10 +230,12 @@ centre they do. The editor's Home tab sets it with "In a layer of air" and draws
 Or by how thick the air is: `minPressure = 20` and `maxPressure = 50` (kPa) is where the air is that thick on each world (on Kerbin
 about 4.5 to 9.5 km), the same creature at its own height on Eve, Laythe and Jool, and none on Duna, whose air is never that thick.
 
-Every animal of a herd is a little bigger or smaller than its kind (up to a tenth), and moves its legs to match.
+Every animal of a herd, school or flock is a little bigger or smaller than its kind (up to a tenth), and moves its legs, wings or tail
+to match.
 
-Every animal gets a slightly different shade, and now and then a herd has one in its species' rare colouring (pale, dark, warm or
-cool, the same for all of a kind). The rare colouring needs nothing in the `.cfg`: it works on every creature drawn with the mod's
+Every animal gets a slightly different shade (`colourVariation`, or "Colour variation" in the editor; fish schools and bird flocks
+too), and now and then a herd has one in its species' rare colouring (pale, dark, warm or cool, the same for all of a kind; not in
+swarms). How often: the game setting, or the creature's own `rareChance`. The rare colouring needs nothing in the `.cfg`: it works on every creature drawn with the mod's
 `KerbinFauna/Creature` shader (all `.glb` models and the mod's own); `rareScience` in `FAUNA_SETTINGS` sets its photo's science.
 
 Every typo, unknown key, bad value, missing habitat or missing prey is written to `KSP.log` as `[KerbinFauna] ...`, with the

@@ -11,6 +11,7 @@ Shader "KerbinFauna/BirdFlock"
 		_MainTex ("Colour", 2D) = "white" {}
 		_Gloss ("Smoothness", Range(0, 1)) = 0.2
 		_Cutoff ("See-through below", Range(0, 1)) = 0.5
+		_Vary ("Colour variation", Float) = 1
 	}
 	SubShader
 	{
@@ -38,6 +39,7 @@ Shader "KerbinFauna/BirdFlock"
 		half _Gloss, _Cutoff;
 		sampler2D _MainTex;
 		#include "UnderwaterFog.cginc"
+		#include "Variety.cginc"   // each bird's own size and shade
 
 		#define FRAMES 57
 		static const float clipStart[5] = { 0, 16, 17, 33, 45 };
@@ -64,7 +66,7 @@ Shader "KerbinFauna/BirdFlock"
 		#endif
 		}
 
-		struct Input { float2 tex; float3 worldPos; };
+		struct Input { float2 tex; float3 worldPos; float3 tint; };
 
 		void vert(inout appdata_full v, out Input o)
 		{
@@ -97,7 +99,7 @@ Shader "KerbinFauna/BirdFlock"
 					else if (an.x >= 2) local = float3(-0.3, side * 0.12, 0.2);
 				}
 			}
-			o.tex = v.texcoord.xy;
+			o.tex = v.texcoord.xy; o.tint = KFTint(bird);
 			// its axes: along its flight (pitched with the climb, at most 35 degrees), level on the ground; banked into turns
 			float hl = length(vel.xy);
 			float2 h = hl > 1e-7 ? vel.xy / hl : float2(1, 0);
@@ -107,7 +109,7 @@ Shader "KerbinFauna/BirdFlock"
 			float3 up = cross(f, left);
 			float bank = air ? _Roll[bird] : 0, cb = cos(bank), sb = sin(bank);
 			float3 l2 = left * cb - up * sb; up = up * cb + left * sb; left = l2;
-			float3 pos = p.xyz + (f * local.x + left * local.y + up * local.z) * _Scale;
+			float3 pos = p.xyz + (f * local.x + left * local.y + up * local.z) * _Scale * KFSize(bird);
 			v.vertex = mul(unity_WorldToObject, mul(_ToWorld, float4(pos, 1)));
 			float3 n = f * nrm.x + left * nrm.y + up * nrm.z;   // outward normals: a mirroring frame maps them as it maps the surface, no flip
 			v.normal = normalize(mul((float3x3)unity_WorldToObject, mul((float3x3)_ToWorld, n)));
@@ -119,7 +121,7 @@ Shader "KerbinFauna/BirdFlock"
 			#ifdef _ALPHATEST_ON
 			if (_Model > 0.5) clip(c.a - _Cutoff);
 			#endif
-			o.Albedo = _Model > 0.5 ? c.rgb : _Color.rgb;
+			o.Albedo = (_Model > 0.5 ? c.rgb : _Color.rgb) * IN.tint;
 			o.Smoothness = _Gloss;
 		}
 		void fog(Input IN, SurfaceOutputStandard o, inout fixed4 color) { KFUnderwaterFog(IN.worldPos, color); }

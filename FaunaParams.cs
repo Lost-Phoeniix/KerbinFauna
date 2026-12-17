@@ -39,7 +39,7 @@ namespace KerbinFauna
 		public bool debugPut = false;
 		[GameParameters.CustomParameterUI("Rare colourings", toolTip = "Now and then a herd has one animal in its species' rare colouring: photograph it for extra science")]
 		public bool rares = true;
-		[GameParameters.CustomFloatParameterUI("Chance of a rare one", minValue = 0.02f, maxValue = 0.5f, stepCount = 25, displayFormat = "P0", toolTip = "Share of herds with a rare one")]
+		[GameParameters.CustomFloatParameterUI("Chance of a rare one", minValue = 0.02f, maxValue = 0.5f, stepCount = 25, displayFormat = "P0", toolTip = "Share of herds with a rare one, for creatures without their own (rareChance)")]
 		public float rareChance = 0.1f;
 		[GameParameters.CustomParameterUI("Bird strikes", toolTip = "A craft flying into birds is pushed and can lose a part (by the hit's energy against what the part survives); the bird dies")]
 		public bool birdStrikes = true;

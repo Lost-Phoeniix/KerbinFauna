@@ -490,7 +490,7 @@ namespace KerbinFauna
 			LiveHerd Band(int n)
 			{
 				var h = new LiveHerd { sp = def, member = new Ecosystem.Member { Herd = new Herd(def.Stats, n, 1, 0), Species = def }, near = new NearModel[n], phase = new float[n],
-					tint = Enumerable.Range(0, n).Select(i => { float[] t = Variety.Tint(i * 7919 + 1); return new Vector4(t[0], t[1], t[2], t[3]); }).ToArray() };   // the little differences in colour, as in flight
+					tint = Enumerable.Range(0, n).Select(i => { float[] t = Variety.Tint(i * 7919 + 1, F(node, "colourVariation", 1f)); return new Vector4(t[0], t[1], t[2], t[3]); }).ToArray() };   // the little differences in colour, as in flight
 				for (int i = 0; i < Math.Min(n, nearMax); i++) h.near[i] = Staged();
 				return h;
 			}
@@ -1413,6 +1413,13 @@ namespace KerbinFauna
 				bool own = node.HasValue("science"), set = GUILayout.Toggle(own, " Set the photo science by hand");
 				if (set != own) next = () => { if (set) node.SetValue("science", "6", true); else node.RemoveValue("science"); };
 				if (own) Slide("Science", node, "science", 6f, 1f, 60f, "", false, true);
+				Slide("Colour variation", node, "colourVariation", 1f, 0f, 4f, " x the usual");
+				if (!swarm)   // swarms have no rare one
+				{
+					bool ownRare = node.HasValue("rareChance"), setRare = GUILayout.Toggle(ownRare, " Its own chance of a rare colouring (else the game setting's)");
+					if (setRare != ownRare) next = () => { if (setRare) node.SetValue("rareChance", "0.1", true); else node.RemoveValue("rareChance"); };
+					if (ownRare) Slide("Herds with a rare one", node, "rareChance", 0.1f, 0f, 1f, "");
+				}
 				EveryPart(hunts, air, water);
 				GUILayout.Space(6); GUILayout.Label("Press \"" + (swarm ? "Swarm" : "Herd") + "\" below the picture to watch them live by these settings.", small);
 			}

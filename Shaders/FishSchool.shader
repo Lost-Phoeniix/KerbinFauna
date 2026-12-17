@@ -13,6 +13,7 @@ Shader "KerbinFauna/FishSchool"
 		_MainTex ("Model colour", 2D) = "white" {}
 		_EmissionMap ("Model glow", 2D) = "black" {}
 		_Cutoff ("See-through below", Range(0, 1)) = 0.5
+		_Vary ("Colour variation", Float) = 1
 	}
 	SubShader
 	{
@@ -41,6 +42,7 @@ Shader "KerbinFauna/FishSchool"
 		half _Cutoff;
 		float _Model, _GlowGain, _VisBase;   // _VisBase: where this draw's level starts in _Visible   // per draw (FishSchool): 1 for the species' own model, textured
 		#include "UnderwaterFog.cginc"   // KSP's underwater fog
+		#include "Variety.cginc"   // each fish's own size and shade
 
 		// the vertex works in world space already: identity object matrices
 		void setup()
@@ -51,7 +53,7 @@ Shader "KerbinFauna/FishSchool"
 		#endif
 		}
 
-		struct Input { float along; float side; float2 tex; float3 worldPos; };
+		struct Input { float along; float side; float2 tex; float3 worldPos; float3 tint; };
 
 		void vert(inout appdata_full v, out Input o)
 		{
@@ -63,15 +65,16 @@ Shader "KerbinFauna/FishSchool"
 		#endif
 			float4 p = _Pos[fish];
 			float4 vel = _Vel[fish];
+			float k = KFSize(fish); o.tint = KFTint(fish);
 			// between simulation steps: on along its velocity, the tail beat on at the compute shader's rate
 			p.xyz += vel.xyz * _Ahead;
-			vel.w += _Ahead * (1.5 + length(vel.xyz) / max(_Scale, 0.01) * 0.8);
+			vel.w += _Ahead * (1.5 + length(vel.xyz) / max(_Scale * k, 0.01) * 0.8);
 			float along = v.vertex.x + 0.5;   // from the shape, not the uv: the model's uv is its texture's
 			o.along = along; o.side = saturate(0.5 + v.vertex.z * 2.5); o.tex = v.texcoord.xy;
 			// local fish shape: x forward, y left, z up (metres before _Scale); the rear half swings in a travelling wave
-			float3 local = v.vertex.xyz * _Scale;
+			float3 local = v.vertex.xyz * _Scale * k;
 			float rear = saturate(1 - along * 1.6);
-			local.y += sin(vel.w * 6.2832 - along * 7) * _Wave * _Scale * rear * rear;
+			local.y += sin(vel.w * 6.2832 - along * 7) * _Wave * _Scale * k * rear * rear;
 			float3 f = vel.xyz;
 			float fl = length(f);
 			f = fl > 1e-4 ? f / fl : float3(1, 0, 0);
@@ -99,7 +102,7 @@ Shader "KerbinFauna/FishSchool"
 				#ifdef _ALPHATEST_ON
 				if (!eye) clip(c.a - _Cutoff);
 				#endif
-				o.Albedo = eye ? 0.02 : c.rgb;
+				o.Albedo = eye ? 0.02 : c.rgb * IN.tint;
 				o.Emission = eye ? 0 : tex2D(_EmissionMap, IN.tex).rgb * _GlowGain;
 				o.Smoothness = eye ? 0.95 : _Gloss;
 				o.Metallic = 0.1;
@@ -107,7 +110,7 @@ Shader "KerbinFauna/FishSchool"
 				return;
 			}
 			float belly = saturate((0.35 - IN.side) * 4);
-			o.Albedo = lerp(_Color.rgb, _Belly.rgb, belly);
+			o.Albedo = lerp(_Color.rgb, _Belly.rgb, belly) * IN.tint;
 			float stripe = saturate(1 - abs(IN.side - 0.55) * 14) * saturate(IN.along * 3);
 			o.Emission = _Glow.rgb * stripe;
 			o.Smoothness = lerp(_Gloss, 0.85, belly);   // a wet, silvery flank and belly: they flash as the fish roll

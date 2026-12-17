@@ -1,6 +1,7 @@
 // Pure C#: how the animals of a herd differ in colour. Every one a little (shade and warmth, fixed per animal), and now and then
 // one in a herd in its species' rare colouring: pale, dark, warm or cool. A tint multiplies the model's colour; its fourth number
-// washes it out toward a light grey (the pale one). GPU swarms (fish schools, bird flocks) have none: they are drawn as they are.
+// washes it out toward a light grey (the pale one). GPU swarms (fish schools, bird flocks) get their size and shade on the GPU
+// (Shaders/Variety.cginc, the same ranges), and no rare one.
 using System;
 
 namespace KerbinFauna.Logic
@@ -9,11 +10,11 @@ namespace KerbinFauna.Logic
 	{
 		public const double Shade = 0.07, Warmth = 0.04;   // the small shifts every animal has: brightness, red against blue
 
-		/// <summary>One animal's small shift (seed: its herd and number): r, g, b factors and no wash.</summary>
-		public static float[] Tint(int seed)
+		/// <summary>One animal's small shift (seed: its herd and number; amount: its species' colour variation, 1 the usual): r, g, b factors and no wash.</summary>
+		public static float[] Tint(int seed, double amount = 1)
 		{
 			var r = new Random(seed);
-			double shade = 1 + Shade * (2 * r.NextDouble() - 1), warm = Warmth * (2 * r.NextDouble() - 1);
+			double shade = 1 + amount * Shade * (2 * r.NextDouble() - 1), warm = amount * Warmth * (2 * r.NextDouble() - 1);
 			return new[] { (float)(shade * (1 + warm)), (float)shade, (float)(shade * (1 - warm)), 0f };
 		}
 
