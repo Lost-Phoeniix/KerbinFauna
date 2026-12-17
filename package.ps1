@@ -18,6 +18,10 @@ if ($bundle) { Copy-Item $bundle "$dst\fauna.bundle" } elseif ($Zip) { throw 'no
 $six = Get-ChildItem "$PSScriptRoot\..\..\work\kk\fauna-bundle6\fauna-unity6-*.bundle" -ErrorAction SilentlyContinue
 if ($six) { Copy-Item $six.FullName $dst }
 Copy-Item "$PSScriptRoot\LICENSE", "$PSScriptRoot\CREDITS.md", "$PSScriptRoot\README.md" $dst
+# the worked own-behaviour example as source; its cfg as .txt (KSP reads every .cfg in GameData, and the example's DLL isn't there)
+New-Item -ItemType Directory -Force "$dst\Examples\Behaviour" | Out-Null
+Copy-Item "$PSScriptRoot\Examples\Behaviour\ClapclapCircle.cs", "$PSScriptRoot\Examples\Behaviour\ClapclapCircle.csproj" "$dst\Examples\Behaviour\"
+Copy-Item "$PSScriptRoot\Examples\Behaviour\GameData\KerbinFaunaExample\ClapclapCircle.cfg" "$dst\Examples\Behaviour\ClapclapCircle.cfg.txt"
 Get-ChildItem -Recurse $dst | ForEach-Object { $_.FullName.Substring($dst.Length + 1) }
 if ($Zip) {
     $v = (Get-Content "$dst\KerbinFauna.version" -Raw | ConvertFrom-Json).VERSION

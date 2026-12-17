@@ -41,11 +41,20 @@ namespace KerbinFauna
 		public bool rares = true;
 		[GameParameters.CustomFloatParameterUI("Chance of a rare one", minValue = 0.02f, maxValue = 0.5f, stepCount = 25, displayFormat = "P0", toolTip = "Share of herds with a rare one")]
 		public float rareChance = 0.1f;
+		[GameParameters.CustomParameterUI("Bird strikes", toolTip = "A craft flying into birds is pushed and can lose a part (by the hit's energy against what the part survives); the bird dies")]
+		public bool birdStrikes = true;
+		[GameParameters.CustomParameterUI("Pack animals push craft", toolTip = "Planet-pack animals made to (pushesCraft) shove a landed craft they walk into; a charging one can break a part. None of Kerbin Fauna's own do")]
+		public bool animalsPush = true;
+		[GameParameters.CustomParameterUI("Pack swimmers ram boats", toolTip = "Planet-pack swimmers made to (ramsBoats) sometimes ram a boat that comes too close. None of Kerbin Fauna's own do")]
+		public bool swimmersRam = true;
 
 		public static bool Photography() => HighLogic.CurrentGame?.Parameters?.CustomParams<FaunaParams>()?.photography ?? true;
 		public static bool Rares() => HighLogic.CurrentGame?.Parameters?.CustomParams<FaunaParams>()?.rares ?? true;
 		public static double RareChance() => HighLogic.CurrentGame?.Parameters?.CustomParams<FaunaParams>()?.rareChance ?? 0.1;
 		public static bool DebugPut() => HighLogic.CurrentGame?.Parameters?.CustomParams<FaunaParams>()?.debugPut ?? false;
+		public static bool Strikes() => HighLogic.CurrentGame?.Parameters?.CustomParams<FaunaParams>()?.birdStrikes ?? true;
+		public static bool Pushes() => HighLogic.CurrentGame?.Parameters?.CustomParams<FaunaParams>()?.animalsPush ?? true;
+		public static bool Rams() => HighLogic.CurrentGame?.Parameters?.CustomParams<FaunaParams>()?.swimmersRam ?? true;
 		public static bool FragileHD() => HighLogic.CurrentGame?.Parameters?.CustomParams<FaunaParams>()?.fragileHD ?? true;
 
 		/// <summary>The key chosen for leaving the camera view (Tab without a game).</summary>

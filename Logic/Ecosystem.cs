@@ -13,6 +13,7 @@ namespace KerbinFauna.Logic
 			public SpeciesDef Species;
 			public object Tag;                // game side data
 			public double OffsetX, OffsetY;   // herd frame -> shared frame
+			public bool OwnsMotion;           // its own behaviour (a pack's code) moves it: the herd's step is left out
 			internal int Serial;
 		}
 
@@ -41,7 +42,7 @@ namespace KerbinFauna.Logic
 
 		public void Step(double dt, double time)
 		{
-			foreach (Member m in Members) m.Herd.Step(dt, time);
+			foreach (Member m in Members) if (!m.OwnsMotion) m.Herd.Step(dt, time);
 			coupleTimer -= dt;
 			if (coupleTimer > 0) return;
 			coupleTimer = 0.5;

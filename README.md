@@ -43,7 +43,8 @@ GameData/KerbinFauna/
 
 ## For creators
 
-Everything is config. Nothing needs code, and every file can live in your own mod's folder.
+Everything is config, and every file can live in your own mod's folder. Code is only needed for an animal's own way of moving and
+attacking (see "Own behaviour (code)").
 
 ### The creature editor
 
@@ -79,13 +80,27 @@ explains it, and a click on any number lets you type it. Unsaved work is asked a
    ground (Jool, the Sun) can't be picked yet. Every world has its own numbers: herds per km², height, steepness, latitude. The map
    of the open world shows where it can live; a click on it sets a spot, where one herd always is. The land round the space centre
    (1.5 km) and the launch sites (800 m) is kept clear unless you allow it.
-   Planet makers can note here what each biome of a world is like, and save that as a `FAUNA_BIOMES` file for their pack.
+   A flier's layer of air goes by height, or ticked "By how thick the air is", by pressure: the same air on every world, at its own
+   height there (a world whose air is never that thick has none).
+   Planet makers can note here what each biome of a world is like, and save that as a `FAUNA_BIOMES` file for their pack. "Suggest"
+   fills a biome from its name (Grasslands, Peaks, Shores...) or, when the name says nothing, from its land (height, slope, latitude,
+   sea); "Your own kind of place" adds a word of your own, which creatures can then live in.
 8. **Save & share:** saves `GameData/<folder>/<creature>/` with the model and its `.cfg`. It lives in the next flight.
    "My creatures" opens, renames and deletes them.
 
 **"Why don't I see it?"** In flight, the paw button in the toolbar says where the nearest animals of a kind are, or why there are none,
 and shows the way. With "Debug: put animals here" ticked on the settings page it can put some in front of you to look at (no science from those), give your own creature a home where you stand,
 and read your creatures' files again after you changed them.
+
+**A variant of ours:** "Make a variant of one of ours" opens one of the mod's animals as a new creature: change its name, colour
+(Tint), size, home and behaviour, and save it. Only its `.cfg` is saved; the model stays the mod's own. (In a fish school or bird
+flock the colour doesn't show yet.)
+
+**Install a pack:** "Install an animal pack" lists the newest zips in `AnimalPacks/` and your Downloads (or type a path), shows what
+one would add, and unpacks it into GameData. Only a pack's own folder and a pack's kinds of file are installed; a zip with anything
+else (a path out of GameData, another mod's folder, a program) is refused. A pack with code (a `.dll`) is installed only once you tick
+that you trust its maker, and needs a restart; the rest live in the next flight. A pack already there is replaced only when you say
+so, and "Remove" takes one out again. Both keep the old files in `KerbinFauna/PluginData/Deleted`.
 
 **Animal pack:** tick any of your creatures and press "Build the animal pack". `AnimalPacks/` in the KSP folder then holds a zip that
 installs like any mod (with `CREDITS.md` and a `.version` file) and a `.netkan` file for CKAN. Upload the zip to SpaceDock and
@@ -148,6 +163,8 @@ FAUNA_SPECIES
     hungerTime = 7200
     eatTime = 900
     regrowTime = 129600          // s until an eaten animal's place in the herd is filled again
+    pushesCraft = false          // true: a land animal shoves a craft it walks into, a charging one can break a part (none of ours do)
+    ramsBoats = false            // true: a swimmer may ram a boat in its flee radius (none of ours do)
     science = 12                 // optional: photo science of both halves (camera, in person); left out: from rarity and size, 1-15 a half
     colour = 0.3, 0.3, 0.3, 1    // placeholder colour while there is no model
 
@@ -208,6 +225,10 @@ A flier (`medium = air`) can live in a layer of air instead: `minHeight = 2000` 
 `HABITAT` put its flocks up there, over that habitat's places, while they are awake; asleep they come down to rest on the ground
 below. That works on any world, Jool and the other worlds without ground too (`body = Jool`, no biomes), where they never come down. Where the land reaches above `maxHeight`, none live; over the space
 centre they do. The editor's Home tab sets it with "In a layer of air" and draws the heights: the air, the highest ground, the layer.
+Or by how thick the air is: `minPressure = 20` and `maxPressure = 50` (kPa) is where the air is that thick on each world (on Kerbin
+about 4.5 to 9.5 km), the same creature at its own height on Eve, Laythe and Jool, and none on Duna, whose air is never that thick.
+
+Every animal of a herd is a little bigger or smaller than its kind (up to a tenth), and moves its legs to match.
 
 Every animal gets a slightly different shade, and now and then a herd has one in its species' rare colouring (pale, dark, warm or
 cool, the same for all of a kind). The rare colouring needs nothing in the `.cfg`: it works on every creature drawn with the mod's
@@ -346,6 +367,31 @@ flipbook), so a new clip needs no numbers in any config:
 4. Check it in game: `work/kk/fauna-ksptest/run.ps1 -Scenes inspect:<id>` (speeds and feet in KSP.log, a motion burst and the
    ground gap in the results).
 
+### Own behaviour (code)
+
+For an animal that moves or attacks in a way of its own (a sea serpent that coils round a boat and strikes), a pack can bring a small
+DLL. Its class derives from `KerbinFauna.FaunaBehaviour`, and the species names it: `behaviour = MyPack.SeaSerpent` in its
+`FAUNA_SPECIES`. Each herd of it gets one:
+
+| Member | When |
+|---|---|
+| `bool OwnsMotion` | True: the mod's own step leaves the herd to you (also `herd.OwnsMotion`, switched as you need). |
+| `Start(FaunaHerd herd)` | The herd was just made near the craft. |
+| `Step(FaunaHerd herd, double dt)` | Every frame, after the mod's own step (or instead of it). |
+| `Touch(FaunaHerd herd, int i, Part part, Vector3d meet)` | Animal `i` touches a craft part; `meet` is its velocity against the part's. |
+| `End(FaunaHerd herd)` | The herd goes. |
+
+`FaunaHerd` gives the species and its stats, `Herd.A` (each animal's `X`, `Y`: m east and north of the herd's centre; `Z`: m above
+the ground, for swimmers the altitude; `Heading`: radians from east, anticlockwise; `Speed`, `State`, `Alive`), `World(i)` and
+`Local(world, out x, out y)`, `Ground(i)`, `Velocity(i)`, `Size(i)`, the nearest craft `Craft(i, range)`, and what it can do:
+`Hit(i, part, meet, at)` (the part takes the animal's momentum, and breaks when the hit carries more energy than the part survives
+hitting the ground at its crash tolerance), `Kill(i)`. An error in a behaviour switches it off for that species and is logged once.
+
+The worked example ships in `KerbinFauna/Examples/Behaviour`: our clapclap circles under a boat that comes near, and after ten
+seconds one of the pack rams it, then they back off. Build it with `dotnet build -c Release` (`KSP_ROOT` set to your KSP folder) and
+put `KerbinFaunaExample.dll` and `ClapclapCircle.cfg` (rename it from `.cfg.txt`; it needs ModuleManager) into
+`GameData/KerbinFaunaExample`. Your own species need no patch: they say `behaviour = ...` themselves.
+
 ## How it behaves
 
 | Behaviour | Rule |
@@ -365,6 +411,7 @@ flipbook), so a new clip needs no numbers in any config:
 | Consistency | Eaten animals are saved per herd and come back after `regrowTime`. Time warp moves each herd to where its grazing area has wandered, unseen. |
 | Settings | `settings.cfg` is the install's; each save has its own page in KSP's Difficulty Settings (tab "Kerbin Fauna", also from the pause menu in flight): animals on/off, density (0.2-2, new areas), detail (Low: half as many animals and fewer close up in full detail; High: half as many again), hearing, animal, bird and swarm shadows, wildlife photography (off: ambient wildlife only, no camera parts in the editor, no camera views, no Bestiary), the key that leaves the camera view, the fragile HD camera. Off on either side is off; the densities multiply. |
 | Wildlife cameras | Field camera (Science Tech) and smaller HD camera (Advanced Exploration), radial; Digital Camera (Basic Science), an inventory item for Kerbals on EVA. "Camera view" looks through the lens (or the Kerbal's eyes): right drag aims, the wheel zooms, a click shoots, the settings key (default Tab) or the button leaves. A shot counts when at least half the animal is in the central frame (zoomed in close: when it fills half the frame), at least 15 % of its height, in range and not behind terrain. It becomes science data (stored, transmitted, recovered like stock data; a Kerbal's photos go into the craft on boarding), shown in a results dialog with the picture and a field note. Each species has two halves: by craft camera and in person (digital camera), each worth 1-15 science by rarity and size; species key `science` sets a species' own figure, settings.cfg `photoScience` scales them all. Field camera 60 % of its half, HD and digital all; half for an animal that had seen you. The HD camera's lens cracks in the open airstream over 1 kPa or over 8 g (part keys `crackPressure`, `crackG`; settings page "Fragile HD camera"); a cracked camera stays broken until recovered. Moments: a photo that also catches a hunt (a predator stalking or chasing), a kill (a predator eating), a roost lifting (a flock rising with part of it still perched), a stampede (a land herd with 5 or more fleeing) or a migration swarm pays a one-off subject per world on top, its own results dialog left of the frame; values in settings.cfg (`huntScience` 15, `killScience` 20, `roostScience` 10, `stampedeScience` 10, `migrationScience` 15; 0 switches one off). |
+| Craft contact | One physical rule for every hit: the part takes the animal's momentum against it, and breaks when the hit carries more energy than the part survives hitting the ground at its crash tolerance. Bird strikes: a craft over 20 m/s against a bird kills it (big birds and every bird of a flock). Pack creatures made to (`pushesCraft = true`, a land animal) lean on a craft they walk into with what their feet hold (0.6 of their weight), a charge also gives its momentum once, and they can't walk through it; swimmers made to (`ramsBoats = true`) ram a boat in their flee radius at one alarm in three (then 60 s of rest). None of Kerbin Fauna's own creatures push or ram. Each kind has its switch on the settings page. Only animals near a loaded craft count. |
 | Bestiary | A "Bestiary" button while the R&D building is open (Science and Career games; KSP closes R&D in Sandbox). Every species of every world with fauna, as a card: "?" until one of your craft (or a Kerbal) comes within 500 m of one, then its black silhouette and the biomes where it was met, then, once photographed, its picture, name, which halves are in (camera, in person), the science earned and the field note. Under each world's cards, its moments as badges, lit once photographed. Pictures are rendered from each species' own model in its idle pose when the Bestiary opens (modders' species get one too). Saved per game; works in sandbox as a collection (photos give no science there). |
 
 ## Files
@@ -380,6 +427,9 @@ flipbook), so a new clip needs no numbers in any config:
 | `BirdFlock.cs` | Unity only (tested offline in `work/kk/unity`, `fauna-tools/bird-rig.ps1`). A GPU bird flock: when to fly and land, the ground grids, simulation, culling, drawing. |
 | `FootIK.cs`, `GaitProbe.cs` | Unity only. Leg detection and standing pose; gait speeds from the clips (checked offline by `leg-check.ps1`). |
 | `FaunaApi.cs` | The public cross-mod API. |
+| `FaunaBehaviour.cs`, `Examples/Behaviour` | Own behaviour for pack makers (`FaunaBehaviour`, `FaunaHerd`), and the worked example. |
+| `FaunaWorld.Craft.cs`, `Logic/Impact.cs` | Animals acting on craft: bird strikes, pack creatures pushing and ramming, pack makers' behaviours; the physical rule for a hit. |
+| `CreatureEditor.Install.cs` | Installing and removing animal packs in the editor (every zip entry checked by `Logic/Creator.PackEntry`). |
 | `FaunaParams.cs` | The per-save settings page (KSP Difficulty Settings). |
 | `CreatureEditor.cs`, `CreatureEditor.Home.cs`, `Logic/Creator.cs` | The creature editor at the main menu (`Home`: where it lives, map, biome table); guessing clips from names, and the files of an animal pack. |
 | `GlbModel.cs` | Unity only (checked offline on 95 models, `work/kk/fauna-tools/glb-check.ps1`). Reads a `.glb` into a prefab. |
@@ -406,7 +456,7 @@ KSP runs Unity's Mono, usually somewhat slower than .NET Framework; expect rough
 (estimate, not measured). Not measured at all: terrain queries (`groundSamplesPerFrame`), drawing, near-model animation.
 Keep schools and flocks under about 100 (GPU schools excepted: thousands of fish, on the graphics card).
 
-## Cross-mod API (`KerbinFauna.FaunaApi`, `Version = 1`)
+## Cross-mod API (`KerbinFauna.FaunaApi`, `Version = 2`)
 
 Bind by reflection so neither mod needs the other; signatures use only KSP/Unity/System types and never change (new
 methods bump `Version`).
@@ -417,6 +467,8 @@ methods bump `Version`).
 | `void Threaten(CelestialBody body, Vector3d worldPos, double radius, double seconds)` | Herds that feel it flee for `seconds`. |
 | `bool FindNearest(CelestialBody body, Vector3d worldPos, double radius, out Vector3d at, out double massKg)` | Nearest living animal, for a predator that hunts. |
 | `event Action<string, string, Vector3d> Eaten` | species, predator, where; also raised for kills by fauna predators. |
+| `void Push(Part part, Vector3d impulse, Vector3d at)` | A push on a part (N s, world), in the next physics step. (2) |
+| `bool Hit(Part part, double kg, Vector3d meet, Vector3d at)` | Something of `kg` hits a part at `meet` m/s: momentum, and broken (true) above the energy it survives. (2) |
 
 Unkerbal Things binds it in `FaunaBridge.cs`; the Moho worm's eruption eats animals within 14 m and scares herds within
 400 m (`faunaPrey` in its `settings.cfg`).

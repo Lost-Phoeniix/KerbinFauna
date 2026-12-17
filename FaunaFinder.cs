@@ -63,8 +63,9 @@ namespace KerbinFauna
 				string on = string.Join(", ", FlightGlobals.Bodies.Where(o => catalogue.CanLiveOn(s, o.bodyName)).Select(o => o.displayName.LocalizeRemoveGender()).ToArray());
 				return "It doesn't live on " + b.displayName.LocalizeRemoveGender() + ". " + (on.Length > 0 ? "It lives on: " + on + "." : "It lives on no world installed here.");
 			}
-			Habitat layer = s.Habitats.FirstOrDefault(h => h.Layer);
-			if (layer != null && !Catalogue.LayerWithin(s, v.altitude, spawnRadius)) return "It lives in the air from " + Far(layer.MinHeight) + " to " + Far(layer.MaxHeight) + " up. They are there once you are within " + Far(spawnRadius) + " of that.";
+			double lo = 0, hi = 0;
+			Habitat layer = s.Habitats.FirstOrDefault(h => h.Heights(b.bodyName, out lo, out hi));
+			if (layer != null && !Catalogue.LayerWithin(s, b.bodyName, v.altitude, spawnRadius)) return "It lives in the air from " + Far(lo) + " to " + Far(hi) + " up. They are there once you are within " + Far(spawnRadius) + " of that.";
 			if (layer == null && v.heightFromTerrain > spawnRadius) return "You are too high. Animals are there once you are within " + Far(spawnRadius) + " of the ground.";
 			double alt = b.TerrainAltitude(lat, lon, true);
 			if (layer == null && !Stands(b, s, alt)) return s.Stats.Medium != Medium.Water ? "This is open water, and it lives on land." : "It needs water at least " + Math.Round(s.Stats.SwimDepth + s.Stats.DepthRange + 2) + " m deep.";
@@ -78,8 +79,10 @@ namespace KerbinFauna
 
 		/// <summary>Creatures with a .glb of their own: saved in the editor now, or installed.</summary>
 		internal static List<ConfigNode> WithGlb() => edited.Values.Concat(GameDatabase.Instance.GetConfigNodes("FAUNA_SPECIES").Where(n => !edited.ContainsKey(n.GetValue("name") ?? "")))
-			.Where(n => !gone.Contains(n.GetValue("name") ?? "") && n.GetNode("MODEL")?.GetValue("glb") != null && File.Exists(GlbOf(n))).ToList();
-		static string GlbOf(ConfigNode n) => Path.Combine(KSPUtil.ApplicationRootPath, "GameData/" + n.GetNode("MODEL").GetValue("glb"));
+			.Where(n => !gone.Contains(n.GetValue("name") ?? "") && Home(n) != null && File.Exists(GlbOf(n))).ToList();
+		// where a creature of the editor lives in GameData: its .glb, or a variant of ours (no model file of its own) its .cfg
+		internal static string Home(ConfigNode n) => n.GetNode("MODEL")?.GetValue("glb") ?? n.GetNode("MODEL")?.GetValue("home");
+		static string GlbOf(ConfigNode n) => Path.Combine(KSPUtil.ApplicationRootPath, "GameData/" + Home(n));
 
 		// what else the creature's .cfg holds: a file written by hand may have more than one creature
 		static ConfigNode Besides(ConfigNode n)

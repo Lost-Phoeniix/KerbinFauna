@@ -17,6 +17,15 @@ namespace KerbinFauna.Logic
 			return new[] { (float)(shade * (1 + warm)), (float)shade, (float)(shade * (1 - warm)), 0f };
 		}
 
+		public const double Sizes = 0.1;   // the most an animal is bigger or smaller than its kind's size (share)
+
+		/// <summary>One animal's size against its kind's (seed: its herd and number), 0.9 to 1.1, most near 1.</summary>
+		public static float Size(int seed)
+		{
+			var r = new Random(seed ^ 0x51e7);
+			return (float)(1 + Sizes * (r.NextDouble() + r.NextDouble() - 1));
+		}
+
 		/// <summary>Which animal of a herd of `count` is the rare one, or -1: a herd has one with this chance.</summary>
 		public static int Rare(int herdSeed, int count, double chance)
 		{

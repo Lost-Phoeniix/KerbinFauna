@@ -417,10 +417,11 @@ namespace KerbinFauna
 				Vector3 around = SummaryOnGpu();
 				// the first few hundred birds and the sums back, not every bird (the callbacks come in order, on the main thread, into the
 				// same arrays every time: no garbage)
-				int n = Mathf.Min(Count, Tracked);
-				if (posCache == null) { posCache = new Vector4[n]; velCache = new Vector4[n]; }
-				AsyncGPUReadback.Request(vel, n * 16, 0, r => { if (!r.hasError) r.GetData<Vector4>().CopyTo(velCache); });
-				AsyncGPUReadback.Request(pos, n * 16, 0, r => { if (!r.hasError) { r.GetData<Vector4>().CopyTo(posCache); Last = posCache; LastVel = velCache; LastTime = Time.time; } });
+				int n = TrackAll ? Count : Mathf.Min(Count, Tracked);
+				if (posCache == null || posCache.Length != n) { posCache = new Vector4[n]; velCache = new Vector4[n]; }
+				// an answer asked for before TrackAll changed has the old length: dropped
+				AsyncGPUReadback.Request(vel, n * 16, 0, r => { if (!r.hasError && r.GetData<Vector4>().Length == velCache.Length) r.GetData<Vector4>().CopyTo(velCache); });
+				AsyncGPUReadback.Request(pos, n * 16, 0, r => { if (!r.hasError && r.GetData<Vector4>().Length == posCache.Length) { r.GetData<Vector4>().CopyTo(posCache); Last = posCache; LastVel = velCache; LastTime = Time.time; } });
 				AsyncGPUReadback.Request(partial, r => { partialOk = !r.hasError; if (partialOk) r.GetData<Vector4>().CopyTo(partialData); });
 				AsyncGPUReadback.Request(hist, r => { summaryPending = false; if (partialOk && !r.hasError) { r.GetData<uint>().CopyTo(histData); Fold(around); } });
 			}
@@ -443,6 +444,7 @@ namespace KerbinFauna
 		public float SummaryEvery = 0.5f;
 		// shortcut: only the first Tracked birds come back, so a herd of more logic animals keeps its own for the rest; raise it if one ever has
 		const int Tracked = 512;
+		public bool TrackAll;   // every bird back (a fast craft near: bird strikes), not only the first Tracked
 		Vector4[] posCache, velCache;
 		public Vector4[] Last { get; private set; }   // the first Tracked birds' positions (w: 0 dead, 1 flying, 2 on the ground) at the last readback
 		public Vector4[] LastVel { get; private set; }

@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A worked example of an own behaviour for Kerbin Fauna (README: "Own behaviour (code)"). Build: dotnet build -c Release
+       (KSP_ROOT set to your KSP folder, Kerbin Fauna installed there). Then copy bin\Release\net40\KerbinFaunaExample.dll and
+       GameData\KerbinFaunaExample\*.cfg into your KSP's GameData\KerbinFaunaExample. -->
+  <PropertyGroup>
+    <AssemblyName>KerbinFaunaExample</AssemblyName>
+    <TargetFramework>net40</TargetFramework>
+    <LangVersion>12.0</LangVersion>
+    <KspManaged Condition="'$(KSP_ROOT)' != ''">$(KSP_ROOT)\KSP_x64_Data\Managed</KspManaged>
+    <KspManaged Condition="'$(KspManaged)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Kerbal Space Program\KSP_x64_Data\Managed</KspManaged>
+    <KerbinFaunaDll Condition="'$(KerbinFaunaDll)' == ''">$(KspManaged)\..\..\GameData\KerbinFauna\Plugins\KerbinFauna.dll</KerbinFaunaDll>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <Reference Include="KerbinFauna"><HintPath>$(KerbinFaunaDll)</HintPath><Private>false</Private></Reference>
+    <Reference Include="Assembly-CSharp"><HintPath>$(KspManaged)\Assembly-CSharp.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.CoreModule"><HintPath>$(KspManaged)\UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>

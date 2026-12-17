@@ -32,7 +32,22 @@ namespace KerbinFauna.Logic
 		public bool LaunchSites;   // also at the space centre and the launch sites, which are kept clear otherwise
 		public double[] Spot;      // latitude, longitude, radius (m): one herd, always there; null: herds by density wherever the rest fits
 		public double MinHeight = double.NaN, MaxHeight = double.NaN;   // a layer of air (m above sea level): it lives up there, over the habitat's places, and never lands
-		public bool Layer => !double.IsNaN(MinHeight) && !double.IsNaN(MaxHeight);
+		public double MinPressure = double.NaN, MaxPressure = double.NaN;   // or the layer by how thick the air is (kPa): its heights on each world from HeightOf
+		public bool ByPressure => !double.IsNaN(MinPressure) && !double.IsNaN(MaxPressure);
+		public bool Layer => ByPressure || !double.IsNaN(MinHeight) && !double.IsNaN(MaxHeight);
+		/// <summary>Game side: the height (m above sea level) where a body's air has this pressure (kPa); 0 where it is never that thick,
+		/// the top of the air where it is thinner; NaN: a body without air.</summary>
+		public static Func<string, double, double> HeightOf;
+
+		/// <summary>The layer's heights on this body (m above sea level); false: no layer here (not a layer, or air never that thick).</summary>
+		public bool Heights(string body, out double lo, out double hi)
+		{
+			if (!ByPressure) { lo = MinHeight; hi = MaxHeight; return Layer; }
+			lo = hi = double.NaN;
+			if (HeightOf == null) return false;
+			lo = HeightOf(body, MaxPressure); hi = HeightOf(body, MinPressure);   // thinner air higher up
+			return hi > lo;   // NaN (no air) or the air never as thick as MinPressure: false
+		}
 
 		/// <summary>Is this within the spot's radius?</summary>
 		public bool Near(double lat, double lon, double bodyRadius)
@@ -62,6 +77,8 @@ namespace KerbinFauna.Logic
 		public double Science;   // photo science of both halves together (camera and in person); 0: from its rarity and size (Logic/Photo.cs)
 		public CfgNode Model;   // MODEL node, read by the game side
 		public string Colour = "0.5,0.5,0.5,1";
+		public string Behaviour;   // its own behaviour's class (a pack's code), or null
+		public bool PushesCraft, RamsBoats;   // a pack's creature may shove craft it walks into / ram boats; none of ours do
 	}
 
 	public sealed class Catalogue
@@ -80,11 +97,13 @@ namespace KerbinFauna.Logic
 			"calmAfter", "spread", "range", "rangeSpeed", "endurance", "recovery", "huntRadius", "chaseRadius", "hungerTime", "eatTime", "meal",
 			"yawAccel", "vigilance", "cohesion", "escapeUphill", "alertNoise", "fleeNoise",
 			"medium", "flight", "flySpeed", "minFlySpeed", "climbRate", "flyHeight", "flightInterval", "swimDepth", "depthRange",
+			"behaviour",   // a class in a pack's DLL (FaunaBehaviour) that moves it in its own way
+			"pushesCraft", "ramsBoats",   // true: a land animal leans on and charges craft in its way / a swimmer may ram a boat
 			"author", "licence", "source"   // about the model: for people, not read by the game
 		};
 		static readonly HashSet<string> HabitatKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-		{ "tags", "body", "biomes", "density", "minAltitude", "maxAltitude", "minLatitude", "maxLatitude", "minSlope", "maxSlope", "launchSites", "spot", "minHeight", "maxHeight" };
-		static readonly HashSet<string> ModelKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "mu", "glb", "bundle", "asset", "scale", "rotation", "offset", "tint", "lods", "triangles", "hide", "feet", "ik", "school", "schoolPixels", "flock", "flockPixels", "migrationFlock", "migrationSeason", "migrationHeight", "migrationEvery", "migrationSpacing" };   // school: a swimmer drawn as a GPU school of that many fish (FishSchool); schoolPixels: its levels of detail; flock: a flier drawn as a GPU flock of that many birds (BirdFlock); flockPixels: its levels of detail; migration*: swarms of it flying to the equator in its season (Logic/Migration.cs, FaunaWorld.Migration.cs)
+		{ "tags", "body", "biomes", "density", "minAltitude", "maxAltitude", "minLatitude", "maxLatitude", "minSlope", "maxSlope", "launchSites", "spot", "minHeight", "maxHeight", "minPressure", "maxPressure" };
+		static readonly HashSet<string> ModelKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "mu", "glb", "home", "bundle", "asset", "scale", "rotation", "offset", "tint", "lods", "triangles", "hide", "feet", "ik", "school", "schoolPixels", "flock", "flockPixels", "migrationFlock", "migrationSeason", "migrationHeight", "migrationEvery", "migrationSpacing" };   // school: a swimmer drawn as a GPU school of that many fish (FishSchool); schoolPixels: its levels of detail; flock: a flier drawn as a GPU flock of that many birds (BirdFlock); flockPixels: its levels of detail; migration*: swarms of it flying to the equator in its season (Logic/Migration.cs, FaunaWorld.Migration.cs)
 		static readonly HashSet<string> AnimationKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
 		{ "idle", "walk", "run", "graze", "rest", "alert", "eat", "fly", "glide", "takeoff", "land", "swim", "stalk", "die", "walkSpeed", "runSpeed", "runPlay", "measure" };
 		static readonly HashSet<string> ClipKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "name", "from", "start", "end" };
@@ -133,7 +152,8 @@ namespace KerbinFauna.Logic
 			t.BodyLength = s.Length;
 			D(n, "mass", ref s.Mass); D(n, "science", ref s.Science); D(n, "regrowTime", ref s.RegrowTime);
 			if (s.Science < 0) { Warn(n, s.Name + ": science below 0, worked out instead"); s.Science = 0; } I(n, "herdMin", ref s.HerdMin); I(n, "herdMax", ref s.HerdMax);
-			s.Colour = n.Get("colour") ?? s.Colour;
+			s.Colour = n.Get("colour") ?? s.Colour; s.Behaviour = n.Get("behaviour");
+			bool.TryParse(n.Get("pushesCraft") ?? "", out s.PushesCraft); bool.TryParse(n.Get("ramsBoats") ?? "", out s.RamsBoats);
 			D(n, "walkSpeed", ref t.WalkSpeed); D(n, "runSpeed", ref t.RunSpeed); D(n, "accel", ref t.Accel);
 			D(n, "lateralAccel", ref t.LateralAccel); D(n, "pivotRate", ref t.PivotRate); D(n, "fleeRadius", ref t.FleeRadius);
 			t.AlertRadius = t.FleeRadius * 2; D(n, "alertRadius", ref t.AlertRadius);
@@ -181,6 +201,9 @@ namespace KerbinFauna.Logic
 				D(c, "minSlope", ref h.MinSlope); D(c, "maxSlope", ref h.MaxSlope); bool.TryParse(c.Get("launchSites") ?? "", out h.LaunchSites);
 				D(c, "minHeight", ref h.MinHeight); D(c, "maxHeight", ref h.MaxHeight);
 				if (double.IsNaN(h.MinHeight) != double.IsNaN(h.MaxHeight) || h.MinHeight > h.MaxHeight) { Warn(n, s.Name + " HABITAT: a layer of air needs minHeight below maxHeight; it lives on the ground there"); h.MinHeight = h.MaxHeight = double.NaN; }
+				D(c, "minPressure", ref h.MinPressure); D(c, "maxPressure", ref h.MaxPressure);
+				if (double.IsNaN(h.MinPressure) != double.IsNaN(h.MaxPressure) || h.MinPressure >= h.MaxPressure || h.MinPressure < 0) { if (!double.IsNaN(h.MinPressure) || !double.IsNaN(h.MaxPressure)) Warn(n, s.Name + " HABITAT: a layer by pressure needs 0 <= minPressure < maxPressure (kPa); ignored"); h.MinPressure = h.MaxPressure = double.NaN; }
+				else if (h.Body == null && h.Tags.Count == 0) Warn(n, s.Name + " HABITAT: a layer by pressure needs tags or a body");
 				if (c.Get("spot") != null && ((h.Spot = Vec(c.Get("spot"))) == null || h.Spot.Length != 3 || h.Body == null)) { Warn(n, s.Name + " HABITAT: spot needs a body and latitude, longitude, radius (m); skipped"); continue; }
 				if (h.Tags.Count == 0 && h.Body == null) Warn(n, s.Name + " HABITAT: needs tags or body (never matches)");
 				s.Habitats.Add(h);
@@ -208,9 +231,11 @@ namespace KerbinFauna.Logic
 		{
 			if (h.Body != null && !string.Equals(h.Body, body, StringComparison.OrdinalIgnoreCase)) return Miss.World;
 			if (h.Body != null ? h.Biomes.Count > 0 && !h.Biomes.Contains(b) : tags == null || !tags.Overlaps(h.Tags)) return Miss.Place;
+			double hi = double.NaN;
+			if (h.Layer && !h.Heights(body, out _, out hi)) return Miss.World;   // by pressure: no air here, or never that thick
 			if (lat < h.MinLatitude || lat > h.MaxLatitude) return Miss.Latitude;
 			if (altitude < h.MinAltitude) return Miss.Low;
-			if (altitude > h.MaxAltitude || h.Layer && altitude > h.MaxHeight) return Miss.High;
+			if (altitude > h.MaxAltitude || h.Layer && altitude > hi) return Miss.High;
 			if (slope != null && (h.MinSlope > 0 || h.MaxSlope < 90)) { double d = slope(); if (d < h.MinSlope) return Miss.Flat; if (d > h.MaxSlope) return Miss.Steep; }
 			return launchSite && !h.LaunchSites && !h.Layer ? Miss.LaunchSite : Miss.None;   // the air over the space centre is open
 		}
@@ -238,7 +263,7 @@ namespace KerbinFauna.Logic
 					return "This is " + biome + ". It lives in: " + string.Join(", ", new List<string>(near.Body != null ? near.Biomes : near.Tags).ToArray()) + ".";
 				case Miss.Latitude: return "It lives between " + N(near.MinLatitude) + "° and " + N(near.MaxLatitude) + "° from the equator; this is " + N(Math.Abs(latitude)) + "°.";
 				case Miss.Low: return "The land is too low here (" + N(altitude) + " m). It lives above " + N(near.MinAltitude) + " m.";
-				case Miss.High: if (near.Layer && altitude > near.MaxHeight) return "The land here (" + N(altitude) + " m) reaches above the air it lives in (" + N(near.MinHeight) + " to " + N(near.MaxHeight) + " m).";
+				case Miss.High: if (near.Heights(body, out double lo, out double hi) && altitude > hi) return "The land here (" + N(altitude) + " m) reaches above the air it lives in (" + N(lo) + " to " + N(hi) + " m).";
 					return "The land is too high here (" + N(altitude) + " m). It lives below " + N(near.MaxAltitude) + " m.";
 				case Miss.Flat: return "It is too flat here. It lives on slopes over " + N(near.MinSlope) + "°.";
 				case Miss.Steep: return "It is too steep here. It lives on slopes under " + N(near.MaxSlope) + "°.";
@@ -264,9 +289,9 @@ namespace KerbinFauna.Logic
 		}
 
 		/// <summary>Does the species live in a layer of air within reach of this height (m above sea level)?</summary>
-		public static bool LayerWithin(SpeciesDef s, double altitude, double reach)
+		public static bool LayerWithin(SpeciesDef s, string body, double altitude, double reach)
 		{
-			foreach (Habitat h in s.Habitats) if (h.Layer && altitude >= h.MinHeight - reach && altitude <= h.MaxHeight + reach) return true;
+			foreach (Habitat h in s.Habitats) if ((h.Body == null || string.Equals(h.Body, body, StringComparison.OrdinalIgnoreCase)) && h.Heights(body, out double lo, out double hi) && altitude >= lo - reach && altitude <= hi + reach) return true;
 			return false;
 		}
 

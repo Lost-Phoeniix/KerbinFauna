@@ -44,8 +44,31 @@ namespace KerbinFauna
 			static float Top(CelestialBody b) => b.atmosphere ? (float)b.atmosphereDepth : 20000f;   // the sliders' top: the air's, or 20 km over an airless world
 			internal static void AirLayer(ConfigNode h, CelestialBody b, bool on)
 			{
-				if (!on) { h.RemoveValue("minHeight"); h.RemoveValue("maxHeight"); return; }
+				if (!on) { foreach (string k in new[] { "minHeight", "maxHeight", "minPressure", "maxPressure" }) h.RemoveValue(k); return; }
 				h.SetValue("minHeight", N(Mathf.Round(Top(b) * 0.2f / 100f) * 100f), true); h.SetValue("maxHeight", N(Mathf.Round(Top(b) * 0.3f / 100f) * 100f), true);
+			}
+
+			// the same layer by how thick its air is (kPa), or back to heights: the pressures at its heights on this world, and back
+			internal static void Thick(ConfigNode h, CelestialBody b, bool on)
+			{
+				if (on && b.atmosphere)
+				{
+					h.SetValue("minPressure", N((float)b.GetPressure(F(h, "maxHeight", Top(b) * 0.3f))), true); h.SetValue("maxPressure", N((float)b.GetPressure(F(h, "minHeight", Top(b) * 0.2f))), true);
+					h.RemoveValue("minHeight"); h.RemoveValue("maxHeight");
+				}
+				else if (!on && h.HasValue("minPressure"))
+				{
+					h.SetValue("minHeight", N(Mathf.Round((float)AirHeight(b.bodyName, F(h, "maxPressure", 50f)))), true); h.SetValue("maxHeight", N(Mathf.Round((float)AirHeight(b.bodyName, F(h, "minPressure", 20f)))), true);
+					h.RemoveValue("minPressure"); h.RemoveValue("maxPressure");
+				}
+			}
+
+			// the layer's heights on this world (m above sea level): its own, or where the air is as thick as it says
+			static void LayerOn(ConfigNode h, CelestialBody b, out float lo, out float hi)
+			{
+				if (!h.HasValue("minPressure")) { lo = F(h, "minHeight", 0f); hi = F(h, "maxHeight", 0f); return; }
+				double a = AirHeight(b.bodyName, F(h, "maxPressure", 0f)), c = AirHeight(b.bodyName, F(h, "minPressure", 0f));
+				lo = double.IsNaN(a) ? 0f : (float)a; hi = double.IsNaN(c) ? 0f : (float)c;
 			}
 
 			internal void Spot(CelestialBody b, double lat, double lon)
@@ -61,12 +84,14 @@ namespace KerbinFauna
 				if (open != null) Map(open);
 				GUILayout.Label("On every world that has", GUILayout.ExpandWidth(true));
 				ConfigNode any = node.GetNodes("HABITAT").FirstOrDefault(n => !n.HasValue("body")), t = any ?? new ConfigNode("HABITAT"); HashSet<string> noted = Noted();
-				for (int i = 0; i < tags.Length; i += 3)
+				string[] kinds = Kinds(Listed(t, "tags"));
+				for (int i = 0; i < kinds.Length; i += 3)
 				{
 					GUILayout.BeginHorizontal();
-					for (int k = i; k < i + 3 && k < tags.Length; k++) { GUI.enabled = noted.Contains(tags[k]) || Listed(t, "tags").Contains(tags[k]); Tick(t, "tags", tags[k], tags[k], true, GUILayout.Width(120)); }
+					for (int k = i; k < i + 3 && k < kinds.Length; k++) { GUI.enabled = noted.Contains(kinds[k]) || Listed(t, "tags").Contains(kinds[k]); Tick(t, "tags", kinds[k], kinds[k], true, GUILayout.Width(120)); }
 					GUI.enabled = true; GUILayout.EndHorizontal();
 				}
+				if (OwnWord("Your own kind of place") is string mine) next = () => { List<string> l = Listed(t, "tags"); if (!l.Contains(mine)) l.Add(mine); t.SetValue("tags", string.Join(", ", l.ToArray()), true); };
 				if (any == null && t.HasValue("tags")) next = () => { t.SetValue("density", node.GetNode("HABITAT")?.GetValue("density") ?? "0.1", true); node.AddNode(t); };
 				else if (any != null && !t.HasValue("tags")) next = () => node.RemoveNode(t);
 				List<string> on = Listed(t, "tags");
@@ -120,11 +145,20 @@ namespace KerbinFauna
 			// b: the world the numbers are for (the home world for "every world that has")
 			void Numbers(ConfigNode h, bool water, CelestialBody b)
 			{
-				bool high = h.HasValue("minHeight");
+				bool high = h.HasValue("minHeight") || h.HasValue("minPressure"), thick = h.HasValue("minPressure");
 				if (node.GetValue("medium") == "air" && b != null)
 				{
 					if (b.hasSolidSurface && GUILayout.Toggle(high, " In a layer of air: up there while awake, rests on the ground below") != high) next = () => AirLayer(h, b, !high);
-					if (high) { Range("Air from", "Air to", h, "minHeight", "maxHeight", Top(b) * 0.2f, Top(b) * 0.3f, 0f, Top(b), " m"); Heights(h, b); }
+					if (high && b.atmosphere && GUILayout.Toggle(thick, " By how thick the air is: the same air on every world, at its own height there") != thick) next = () => Thick(h, b, !thick);
+					if (high && thick)
+					{
+						float p0 = (float)b.GetPressure(0);   // log sliders: a few kPa high up, thousands deep in Jool
+						if (Slide("Air from", h, "minPressure", p0 * 0.2f, 0.01f, p0, " kPa", true) && F(h, "maxPressure", p0 * 0.5f) <= F(h, "minPressure", 0f)) h.SetValue("maxPressure", N(F(h, "minPressure", 0f) * 1.5f), true);
+						if (Slide("thick to", h, "maxPressure", p0 * 0.5f, 0.01f, p0, " kPa", true) && F(h, "minPressure", p0 * 0.2f) >= F(h, "maxPressure", 0f)) h.SetValue("minPressure", N(F(h, "maxPressure", 0f) / 1.5f), true);
+						GUILayout.Label("Thinner air is higher up. On a world whose air is never as thick as " + N(F(h, "minPressure", 0f)) + " kPa it doesn't live.", small);
+					}
+					else if (high) Range("Air from", "Air to", h, "minHeight", "maxHeight", Top(b) * 0.2f, Top(b) * 0.3f, 0f, Top(b), " m");
+					if (high) Heights(h, b);
 				}
 				Slide("Herds per km²", h, "density", 0.1f, 0.005f, 1f, "", true);
 				float within = F(h, "density", 0.1f) * Mathf.PI * (float)(spawnRadius * spawnRadius / 1e6);   // one roll per km² and species: 1 is the most
@@ -142,7 +176,7 @@ namespace KerbinFauna
 			// the heights of a world and the layer it lives in: its air (blue, to the top of the air), the highest ground (grey), the layer (green)
 			void Heights(ConfigNode h, CelestialBody b)
 			{
-				float lo = F(h, "minHeight", 0f), hi = F(h, "maxHeight", 0f), air = b.atmosphere ? (float)b.atmosphereDepth : 0f;
+				LayerOn(h, b, out float lo, out float hi); float air = b.atmosphere ? (float)b.atmosphereDepth : 0f;
 				float land = !b.hasSolidSurface ? 0f : grounds.TryGetValue(b.bodyName, out Relief g) ? g.top : (float)(b.pqsController.radiusMax - b.pqsController.radius);   // the map's highest sample, else PQS's bound
 				float top = Mathf.Max(Mathf.Max(air, hi), Mathf.Max(land, 1000f)) * 1.08f;
 				Rect r = GUILayoutUtility.GetRect(380f, 220f, GUILayout.Width(380f), GUILayout.Height(220f));
@@ -228,6 +262,50 @@ namespace KerbinFauna
 				return noted;
 			}
 
+			// the kinds of place to tick: ours, every one noted in a FAUNA_BIOMES, the ones in this table, and those already ticked
+			string[] Kinds(IEnumerable<string> ticked) =>
+				tags.Concat(Noted().Select(Catalogue.Norm)).Concat(table != null ? table.values.Cast<ConfigNode.Value>().Where(v => v.name != "body").SelectMany(v => Listed(table, v.name)) : Enumerable.Empty<string>())
+					.Concat(ticked).Where(x => x.Length > 0).Distinct().ToArray();
+
+			// a word of the planet maker's own for a kind of place (a new tag): returned once when added
+			string ownWord = "";
+			string OwnWord(string label)
+			{
+				GUILayout.BeginHorizontal(); GUILayout.Label(label, GUILayout.Width(170));
+				ownWord = GUILayout.TextField(ownWord, 30, GUILayout.Width(150));
+				string w = Catalogue.Norm(ownWord); bool ok = w.Length > 1 && w.All(char.IsLetterOrDigit);
+				GUI.enabled = ok; bool add = GUILayout.Button("Add", GUILayout.Width(50)); GUI.enabled = true;
+				GUILayout.EndHorizontal();
+				if (!add) return null;
+				ownWord = ""; return w;
+			}
+
+			// what a biome probably is (Logic/Creator.SuggestTags): its name, else its land, read once per world on a 96 x 48 grid
+			readonly Dictionary<string, Dictionary<string, double[]>> lands = new Dictionary<string, Dictionary<string, double[]>>();
+			List<string> Suggest(CelestialBody b, string biome)
+			{
+				if (!lands.TryGetValue(b.bodyName, out var of))
+				{
+					lands[b.bodyName] = of = new Dictionary<string, double[]>();   // biome -> samples, sum of heights, highest, sum of slopes, sum of |latitude|, under the sea
+					for (int y = 0; y < 48; y++)
+						for (int x = 0; x < 96; x++)
+						{
+							double lat = (y + 0.5) * 180 / 48 - 90, lon = (x + 0.5) * 360 / 96 - 180, alt = b.TerrainAltitude(lat, lon, true);
+							string n = b.BiomeMap.GetAtt(lat * Mathf.Deg2Rad, lon * Mathf.Deg2Rad).name;
+							if (!of.TryGetValue(n, out double[] s)) of[n] = s = new[] { 0, 0, -1e9, 0, 0, 0 };
+							s[0]++; s[1] += alt; s[2] = Math.Max(s[2], alt); s[3] += Slope(b, lat, lon); s[4] += Math.Abs(lat); if (b.ocean && alt < 0) s[5]++;
+						}
+				}
+				of.TryGetValue(biome, out double[] v);
+				return v == null ? Creator.SuggestTags(biome, 0, 0, 0, 0, 0) : Creator.SuggestTags(biome, v[1] / v[0], v[2], v[3] / v[0], v[4] / v[0], v[5] / v[0]);
+			}
+
+			internal ConfigNode TestTable() => table;
+			internal void SuggestAll(CelestialBody w)
+			{
+				foreach (string n in w.BiomeMap.Attributes.Select(a => a.name).Distinct()) if (table.GetValue(n) == null) table.SetValue(n, string.Join(", ", Suggest(w, n).ToArray()), true);
+			}
+
 			internal void Table(CelestialBody b)
 			{
 				tabled = b.bodyName; biomeOpen = null; table = new ConfigNode("FAUNA_BIOMES"); table.AddValue("body", b.bodyName);
@@ -242,8 +320,8 @@ namespace KerbinFauna
 				string of = table.ToString() + "|" + Others().Count();
 				if (of != tableOf)
 				{
-					tableOf = of; tableZoo = new Catalogue();
-					tableZoo.Load(Others().Concat(new[] { Copy(node, "") }).ToList(), Nodes("FAUNA_BIOMES").Where(n => n.Get("body") != w.bodyName).Concat(new[] { Copy(table, "") }).ToList(), null);
+					tableOf = of; tableZoo = new Catalogue();   // no creature open (the start page): the others only
+					tableZoo.Load(Others().Concat(node != null ? new[] { Copy(node, "") } : new CfgNode[0]).ToList(), Nodes("FAUNA_BIOMES").Where(n => n.Get("body") != w.bodyName).Concat(new[] { Copy(table, "") }).ToList(), null);
 				}
 				return tableZoo.EmptyBiomes(w.bodyName, w.BiomeMap.Attributes.Select(a => a.name).Distinct());
 			}
@@ -261,7 +339,9 @@ namespace KerbinFauna
 					GUILayout.EndHorizontal();
 				}
 				CelestialBody w = can.FirstOrDefault(b => b.bodyName == tabled); if (w == null) return;
-				foreach (string name in w.BiomeMap.Attributes.Select(a => a.name).Distinct())
+				string[] names = w.BiomeMap.Attributes.Select(a => a.name).Distinct().ToArray();
+				if (GUILayout.Button("Suggest for every biome with nothing noted (from its name, else its land)")) next = () => SuggestAll(w);
+				foreach (string name in names)
 				{
 					GUILayout.BeginHorizontal();
 					if (GUILayout.Toggle(biomeOpen == name, name, GUI.skin.button, GUILayout.Width(170)) != (biomeOpen == name)) next = () => biomeOpen = biomeOpen == name ? null : name;
@@ -269,7 +349,12 @@ namespace KerbinFauna
 					GUILayout.Label(table.GetValue(name) == null ? "nothing noted: no animals" : table.GetValue(name) + (none ? ": no animal lives in such places" : ""), none ? warnValue : value);
 					GUILayout.EndHorizontal();
 					if (biomeOpen != name) continue;
-					for (int i = 0; i < tags.Length; i += 3) { GUILayout.BeginHorizontal(); foreach (string t in tags.Skip(i).Take(3)) Tick(table, name, t, t, true, GUILayout.Width(120)); GUILayout.EndHorizontal(); }
+					string[] kinds = Kinds(Listed(table, name));
+					for (int i = 0; i < kinds.Length; i += 3) { GUILayout.BeginHorizontal(); foreach (string t in kinds.Skip(i).Take(3)) Tick(table, name, t, t, true, GUILayout.Width(120)); GUILayout.EndHorizontal(); }
+					GUILayout.BeginHorizontal();
+					if (GUILayout.Button("Suggest", GUILayout.Width(90))) next = () => table.SetValue(name, string.Join(", ", Suggest(w, name).ToArray()), true);
+					GUILayout.EndHorizontal();
+					if (OwnWord("Your own kind of place here") is string mine) next = () => { List<string> l = Listed(table, name); if (!l.Contains(mine)) l.Add(mine); table.SetValue(name, string.Join(", ", l.ToArray()), true); };
 				}
 				folder = Creator.Id(Words("Folder", folder, 200f));
 				GUI.enabled = folder.Length > 0; if (GUILayout.Button("Save the places of " + Called(w))) next = SavePlaces; GUI.enabled = true;

@@ -27,6 +27,54 @@ namespace KerbinFauna.Logic
 			return Math.Abs(triangles - other) <= 0.1 * other || triangles > other == ms < otherMs;
 		}
 
+		// words in a biome's name and the kind of place they mean (the first that fits wins each kind)
+		static readonly string[][] placeWords = {
+			new[] { "ocean", "ocean", "sea", "water", "bay", "gulf", "lake" }, new[] { "shore", "shore", "beach", "coast" },
+			new[] { "ice", "ice", "polar", "pole", "glacier", "frozen", "snow" }, new[] { "tundra", "tundra" },
+			new[] { "mountain", "mountain", "peak", "range", "summit", "crater rim" }, new[] { "upland", "highland", "upland", "plateau", "mesa" },
+			new[] { "desert", "desert", "dune", "sand" }, new[] { "badland", "badland", "canyon", "crag", "rock" },
+			new[] { "forest", "forest", "jungle", "wood" }, new[] { "swamp", "swamp", "marsh", "bog", "fen" },
+			new[] { "grassland", "grass", "plain", "meadow", "steppe", "lowland", "prairie", "savanna", "field" } };
+
+		/// <summary>The kinds of place (tags) a biome probably is: from its name, else from its land. meanAlt, maxAlt: m above sea level;
+		/// slope: degrees, its mean; lat: its mean distance from the equator (degrees); wet: the share of it under the sea.</summary>
+		public static List<string> SuggestTags(string name, double meanAlt, double maxAlt, double slope, double lat, double wet)
+		{
+			var r = new List<string>(); string n = (name ?? "").ToLowerInvariant();
+			foreach (string[] w in placeWords)
+				for (int k = 1; k < w.Length; k++) if (n.Contains(w[k])) { if (!r.Contains(w[0])) r.Add(w[0]); break; }
+			if (r.Count > 0) return r;
+			if (wet > 0.5) r.Add("ocean");
+			else if (lat > 70) r.Add("ice");
+			else if (meanAlt > 3000 || slope > 25) r.Add("mountain");
+			else if (meanAlt > 1200 || maxAlt > 2500) r.Add("upland");
+			else if (lat > 55) r.Add("tundra");
+			else r.Add("grassland");
+			if (wet > 0.1 && wet <= 0.5) r.Add("shore");
+			return r;
+		}
+
+		static readonly HashSet<string> packFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".cfg", ".glb", ".png", ".jpg", ".jpeg", ".dds", ".bundle", ".txt", ".md", ".version", ".dll", ".netkan" };
+		static readonly HashSet<string> notPacks = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "KerbinFauna", "Squad", "SquadExpansion" };
+
+		/// <summary>Where a zip entry of an animal pack goes: its path under GameData (e.g. "MyPack/Beast/Beast.glb"), "" for a folder or
+		/// something outside GameData that is left out (credits beside it, a readme), or null when the zip must not be installed at all
+		/// (why: a path climbing out, a file type that isn't a pack's, a folder that isn't a pack's own).</summary>
+		public static string PackEntry(string entry, out string why)
+		{
+			why = null;
+			string e = (entry ?? "").Replace('\\', '/');
+			if (e.StartsWith("/", StringComparison.Ordinal) || e.Contains(":") || Array.IndexOf(e.Split('/'), "..") >= 0) { why = "a path that leads out of GameData: " + entry; return null; }
+			if (!e.StartsWith("GameData/", StringComparison.OrdinalIgnoreCase)) return "";   // beside GameData: not installed
+			string rest = e.Substring("GameData/".Length);
+			if (rest.Length == 0 || e.EndsWith("/", StringComparison.Ordinal)) return "";
+			int slash = rest.IndexOf('/');
+			if (slash <= 0) { why = "a file straight in GameData (a pack keeps everything in its own folder): " + rest; return null; }
+			if (notPacks.Contains(rest.Substring(0, slash))) { why = "files for " + rest.Substring(0, slash) + ", which isn't an animal pack's folder"; return null; }
+			if (!packFiles.Contains(System.IO.Path.GetExtension(rest))) { why = "a file no animal pack needs: " + rest; return null; }
+			return rest;
+		}
+
 		public static readonly string[] Roles = { "idle", "walk", "run", "graze", "eat", "rest", "alert", "stalk", "die", "fly", "glide", "takeoff", "land", "swim" };
 
 		// words artists use, best first

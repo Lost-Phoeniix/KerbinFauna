@@ -37,6 +37,18 @@
   cell order).
 - Fish schools hold together better: a fish turns less at each kick (at most 46 degrees, 92 when it flees) and with less of its own
   mind, so the school keeps a common heading.
+- Air layers by how thick the air is: `minPressure` and `maxPressure` (kPa), or "By how thick the air is" in the editor. The same
+  creature lives at its own height on every world with air that thick.
+- Every animal of a herd is a little bigger or smaller than its kind (up to a tenth); bigger ones take longer strides.
+- Animals act on craft, by one physical rule (the hit's momentum pushes, its energy against what the part survives breaks): bird
+  strikes; and for planet packs' creatures, shoving a craft they walk into (`pushesCraft`) and ramming boats (`ramsBoats`). None of
+  ours push or ram. A switch for each on the settings page. A flock sees a craft faster than 30 m/s no sooner than one at 30 m/s, so a
+  fast plane is in it before it is up.
+- Own behaviour for pack makers: a class in a pack's DLL (`FaunaBehaviour`, named by `behaviour` in the species) moves its animals
+  and acts on craft its own way. A guide in the README and a worked example (the clapclap circling a boat and ramming it).
+- Planet makers: suggested kinds of place for every biome (from its name, else its land), and words of your own for places.
+- Editor: variants of the mod's own animals (colour, size, home, behaviour; the model stays ours), and installing and removing animal
+  packs from their zip, every file checked, code only with your say-so.
 - For creators: `MODEL` takes `glb`, `triangles`, `offset`, `tint`, `hide`, `lods` and `CLIP` nodes; `ANIMATION` takes `measure = false`;
   species take `author`, `licence` and `source`.
 - Hunters only charge from where they can still catch their prey. A spent one slows down, walks on and lies down.

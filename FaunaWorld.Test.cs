@@ -83,6 +83,7 @@ namespace KerbinFauna
 			if (scenes.Contains("habitats")) yield return HabitatScene();
 			if (scenes.Contains("layers")) yield return LayerEditor();
 			if (scenes.Contains("soi")) yield return SoiEditor();
+			if (scenes.Contains("kit")) yield return KitEditor();
 			if (scenes.Contains("guide")) yield return GuideScene(f.GetValue("glb").Split(';').Select(g => g.Split('=').Last()).ToArray());
 			if (scenes == "editor" || scenes == "swarms" || scenes == "guide" || scenes == "habitats") { Finish(); yield break; }
 			const string save = "kf_test";
@@ -95,11 +96,12 @@ namespace KerbinFauna
 			yield return new WaitForSecondsRealtime(3f);
 			string craft = Path.Combine(KSPUtil.ApplicationRootPath, "Ships/VAB/Kerbal 1.craft");
 			if (scenes.Contains("photo") || scenes.Contains("moments") || scenes.Contains("variety")) craft = PhotoCraft(craft);
+			else if (new[] { "strike", "push", "ram", "behaviour" }.Any(scenes.Contains)) craft = ContactCraft(craft);
 			FlightDriver.StartWithNewLaunch(craft, "Squad/Flags/default", "LaunchPad", HighLogic.CurrentGame.CrewRoster.DefaultCrewForVessel(ConfigNode.Load(craft)));
 			yield return WaitFor(() => HighLogic.LoadedSceneIsFlight && FlightGlobals.ready && FlightGlobals.ActiveVessel != null && FaunaWorld.Instance != null, 600f, "flight");
 			yield return new WaitForSecondsRealtime(5f);
 			Note(FaunaWorld.Instance.TestCatalogue());
-			foreach (string s in scenes.Split(',')) if (s.Trim() == "finder") yield return FinderScene(); else if (s.Trim() == "layers") yield return LayerFlight(); else if (s.Trim() == "load") yield return LoadScene(); else if (s.Trim() == "soi") yield return SoiFlight(); else if (s.Trim() != "editor" && s.Trim() != "swarms" && s.Trim() != "guide" && s.Trim() != "habitats") yield return Scene(s.Trim());
+			foreach (string s in scenes.Split(',')) if (new[] { "strike", "push", "ram", "behaviour" }.Contains(s.Trim())) yield return ContactScene(s.Trim()); else if (s.Trim() == "kit") yield return KitFlight(); else if (s.Trim() == "finder") yield return FinderScene(); else if (s.Trim() == "layers") yield return LayerFlight(); else if (s.Trim() == "load") yield return LoadScene(); else if (s.Trim() == "soi") yield return SoiFlight(); else if (s.Trim() != "editor" && s.Trim() != "swarms" && s.Trim() != "guide" && s.Trim() != "habitats") yield return Scene(s.Trim());
 			Finish();
 		}
 
@@ -345,6 +347,8 @@ namespace KerbinFauna
 			Check("Kerbin, with ground, does not", !hk.HasValue("minHeight"));
 			FaunaWorld.CreatureEditor.AirLayer(hk, kerbin, true); hk.SetValue("minHeight", "2000", true); hk.SetValue("maxHeight", "3000", true); hk.SetValue("biomes", "Grasslands", true);
 			hk.SetValue("density", "2", true); hj.SetValue("density", "2", true);   // seen at once
+			FaunaWorld.CreatureEditor.Thick(hj, jool, true);   // Jool's by how thick the air is: its heights from the pressures
+			Check("Jool's layer by pressure: " + hj.GetValue("minPressure") + " to " + hj.GetValue("maxPressure") + " kPa", hj.HasValue("minPressure") && !hj.HasValue("minHeight"));
 			e.tab = 4; e.looking = "Kerbin"; yield return Picture("home-kerbin"); e.scroll.y = 600f; yield return Picture("home-kerbin-600"); e.scroll.y = 1000f; yield return Picture("home-kerbin-1000");
 			e.looking = "Jool"; e.scroll.y = 0f; yield return Picture("home-jool"); e.scroll.y = 5000f; yield return Picture("home-jool-graph");
 			e.tab = 5; e.scroll.y = 0f; yield return Picture("summary"); e.scroll.y = 400f; yield return Picture("summary-more");
@@ -356,10 +360,18 @@ namespace KerbinFauna
 		{
 			FaunaWorld w = FaunaWorld.Instance; SpeciesDef sp = w.TestSpecies("Skybird");
 			if (sp == null) { Note("== layers: WRONG: Skybird not loaded (run the layers editor part first)"); yield break; }
+			// a layer where the air is 20 to 50 kPa on every world: at its own heights where the air is that thick, nowhere where it never is
+			var band = new Habitat { MinPressure = 20, MaxPressure = 50 };
+			foreach (string world in new[] { "Kerbin", "Eve", "Laythe", "Duna", "Jool" })
+			{
+				CelestialBody b = FlightGlobals.GetBodyByName(world); bool has = band.Heights(world, out double lo, out double hi);
+				bool ok = b.GetPressure(0) <= 20 ? !has : has && Math.Abs(b.GetPressure(lo) - Math.Min(50, b.GetPressure(0))) < 0.05 && Math.Abs(b.GetPressure(hi) - 20) < 0.05;
+				Note((ok ? "  ok: " : "  WRONG: ") + "20-50 kPa on " + world + " (" + b.GetPressure(0).ToString("F1", ci) + " kPa at sea level): " + (has ? lo.ToString("F0", ci) + " to " + hi.ToString("F0", ci) + " m" : "none"));
+			}
 			foreach (string world in new[] { "Kerbin", "Jool" })
 			{
 				CelestialBody b = FlightGlobals.GetBodyByName(world); Habitat layer = sp.Habitats.First(h => h.Body == world);
-				double lat = 0, lon = b.GetLongitude(Planetarium.fetch.Sun.position) - 40, mid = (layer.MinHeight + layer.MaxHeight) / 2;
+				layer.Heights(world, out double lo, out double hi); double lat = 0, lon = b.GetLongitude(Planetarium.fetch.Sun.position) - 40, mid = (lo + hi) / 2;
 				if (b.hasSolidSurface && !Find(w, b, sp, lon, out lat, out lon)) { Note("== layers " + world + ": WRONG: no grassland found"); continue; }
 				Note("== layers " + world + ": at " + lat.ToString("F2", ci) + ", " + lon.ToString("F2", ci) + ", ground " + b.TerrainAltitude(lat, lon, true).ToString("F0", ci) + " m, the craft at " + mid.ToString("F0", ci) + " m");
 				double above = mid - b.TerrainAltitude(lat, lon, true);
@@ -372,8 +384,8 @@ namespace KerbinFauna
 				yield return Settle(w, 10f);
 				string what = w.TestSwarmOf("Skybird", out Vector3d centre, out _); double alt = b.GetAltitude(centre);
 				Note("  " + what + ", its middle " + alt.ToString("F0", ci) + " m up");
-				bool ok = what != "no swarm" && !what.EndsWith("level ", StringComparison.Ordinal) && alt >= layer.MinHeight && alt <= layer.MaxHeight + sp.Stats.FlyHeight * 2;
-				Note((ok ? "  ok: " : "  WRONG: ") + "Skybirds fly, drawn, in their layer (" + layer.MinHeight + " to " + layer.MaxHeight + " m) over " + world);
+				bool ok = what != "no swarm" && !what.EndsWith("level ", StringComparison.Ordinal) && alt >= lo && alt <= hi + sp.Stats.FlyHeight * 2;
+				Note((ok ? "  ok: " : "  WRONG: ") + "Skybirds fly, drawn, in their layer (" + lo.ToString("F0", ci) + " to " + hi.ToString("F0", ci) + " m) over " + world);
 				if (what == "no swarm") continue;
 				Func<Vector3d> at = Smooth(() => { w.TestSwarmOf("Skybird", out Vector3d c, out _); return c; });
 				Vector3d up = (centre - b.position).normalized, sun = Vector3d.Exclude(up, Planetarium.fetch.Sun.position - centre).normalized;
@@ -381,7 +393,7 @@ namespace KerbinFauna
 				w.TestSwarmOf("Skybird", out _, out _, 1);   // told to land: it must not
 				yield return new WaitForSeconds(20f);
 				what = w.TestSwarmOf("Skybird", out centre, out _); alt = b.GetAltitude(centre);
-				Note((alt >= layer.MinHeight - 50 && !what.Contains("Landed") && !what.EndsWith("level ", StringComparison.Ordinal) ? "  ok: " : "  WRONG: ") + "told to land, it stays up: " + what + ", " + alt.ToString("F0", ci) + " m");
+				Note((alt >= lo - 50 && !what.Contains("Landed") && !what.EndsWith("level ", StringComparison.Ordinal) ? "  ok: " : "  WRONG: ") + "told to land, it stays up: " + what + ", " + alt.ToString("F0", ci) + " m");
 			}
 		}
 
@@ -417,6 +429,198 @@ namespace KerbinFauna
 			foreach (string w in new[] { "Laythe", "Mun" }) e.Settle(PSystemManager.Instance.localBodies.Find(b => b.bodyName == w));
 			e.tab = 4; yield return Picture("home");
 			Note("  saved: " + e.Save("KFEditorTest/" + name + "/" + name + ".glb") + "; " + e.status); e.Close();
+		}
+
+		// ---- animals and craft (FaunaWorld.Craft.cs): the pod with its parachute (ContactCraft), released from the hold to fly, stand or float ----
+
+		// the Kerbal 1 pod and its parachute only: light enough to be shoved, small enough to fly through a flock
+		string ContactCraft(string stock)
+		{
+			ConfigNode src = ConfigNode.Load(stock), ship = new ConfigNode();
+			foreach (ConfigNode.Value val in src.values) ship.AddValue(val.name, val.value);
+			ConfigNode[] parts = src.GetNodes("PART");
+			ConfigNode pod = parts[0].CreateCopy(), chute = parts.First(p => p.GetValue("part").StartsWith("parachuteSingle", StringComparison.Ordinal)).CreateCopy();
+			string chuteId = chute.GetValue("part");
+			foreach (string k in new[] { "link", "attN" }) { string[] keep = pod.GetValues(k).Where(x => x.Contains(chuteId)).ToArray(); pod.RemoveValues(k); foreach (string x in keep) pod.AddValue(k, x); }
+			chute.RemoveValues("link");
+			ship.AddNode(pod); ship.AddNode(chute);
+			string path = Path.Combine(outDir, "contact.craft");
+			ship.Save(path);
+			return path;
+		}
+
+		IEnumerator ContactScene(string id)
+		{
+			FaunaWorld w = FaunaWorld.Instance; CelestialBody b = FlightGlobals.GetHomeBody();
+			void Check(string what, bool ok) => Note((ok ? "  ok: " : "  WRONG: ") + what);
+			bool sea = id == "ram" || id == "behaviour";
+			// the strike's rule checks: the pod on the launch pad, in KSP's physics. Then everything on rails, held (KSP 2026-12-17: a pod on the
+			// pad took no velocity change at all, a free, awake body back to 0 m/s the next step; let go from a hold it came out kilometres off)
+			if (sea || id == "push")
+			{
+				if (!Find(w, b, w.TestSpecies(sea ? "clapclap" : "mossback"), b.GetLongitude(Planetarium.fetch.Sun.position) - 35, out double lat, out double lon)) { Note("== " + id + ": WRONG: no spot"); yield break; }
+				Note("== " + id + ": held " + (sea ? "at sea" : "on land") + " at " + lat.ToString("F2", ci) + ", " + lon.ToString("F2", ci));
+				Hold(b, lat, lon, sea);
+				FaunaWorld.TestCraftVelocity = Vector3d.zero;   // held still
+			}
+			else Note("== " + id + ": on the launch pad, " + FlightGlobals.ActiveVessel.situation);
+			yield return Settle(w, 6f);
+			Vessel v = FlightGlobals.ActiveVessel;
+			// world points go stale (the world is moved under the craft): always made anew, from where the pod is now
+			Vector3d Up(Vector3d p) => (p - b.position).normalized;
+			Vector3d East(Vector3d p) => Vector3d.Exclude(Up(p), b.GetWorldSurfacePosition(b.GetLatitude(p), b.GetLongitude(p) + 0.01, 0) - b.GetWorldSurfacePosition(b.GetLatitude(p), b.GetLongitude(p), 0)).normalized;
+			Vector3d Off(Vector3d p, double e, double nth, double h) => East(p) * e + Vector3d.Cross(Up(p), East(p)) * nth + Up(p) * h;
+			Vector3d Pod() => FlightGlobals.ActiveVessel.GetWorldPos3D();
+			int s0 = FaunaWorld.Strikes, sh0 = FaunaWorld.Shoves, r0 = FaunaWorld.Rams, b0 = FaunaWorld.Broken, t0 = FaunaWorld.Touches;
+			if (id == "strike")
+			{
+				// the rule in KSP: a 25 kg bird at 30 m/s into the parachute, a 1.2 kg one at 100 m/s into the pod
+				Part pod = v.rootPart, chute = v.parts.FirstOrDefault(p => p != pod);
+				bool chuteBroke = false;
+				if (chute != null)
+				{
+					double e = Impact.Energy(25, 30), s = Impact.Survives(chute.mass + chute.GetResourceMass(), chute.crashTolerance);
+					chuteBroke = FaunaApi.Hit(chute, 25, -Up(Pod()) * 30, chute.transform.position);
+					yield return new WaitForSeconds(1f);
+					Check("a 25 kg bird at 30 m/s (" + (e / 1000).ToString("F1", ci) + " kJ) into the parachute (survives " + (s / 1000).ToString("F1", ci) + " kJ): " + (chuteBroke ? "broke" : "held"), chuteBroke == e > s && (chuteBroke ? FlightGlobals.ActiveVessel.parts.Count == 1 : FlightGlobals.ActiveVessel.parts.Count == 2));
+				}
+				double ep = Impact.Energy(1.2, 100), sp = Impact.Survives(pod.mass + pod.GetResourceMass(), pod.crashTolerance);
+				bool podBroke = FaunaApi.Hit(pod, 1.2, Off(Pod(), 0, 1, 0) * 100, pod.transform.position);
+				Check("a 1.2 kg bird at 100 m/s (" + (ep / 1000).ToString("F1", ci) + " kJ) into the pod (survives " + (sp / 1000).ToString("F1", ci) + " kJ): " + (podBroke ? "broke" : "held"), podBroke == ep > sp);
+				yield return new WaitForSeconds(1f);
+				// a flock of 3000 flitters 180 m east of the pad
+				Note("  " + w.TestRoost("flitter", Pod() + Off(Pod(), 180, 0, 45), 3000));
+				yield return new WaitForSeconds(10f);
+				Note("  " + w.TestFlock(Pod(), out Vector3d c, out _));
+				v = FlightGlobals.ActiveVessel;
+				// carried on rails through its middle at 70 m/s, at its height over the ground: 150 m before it to 150 m after
+				Vector3d ahead = East(c), from = c - ahead * 150, to = c + ahead * 150;
+				double height = b.GetAltitude(c) - b.TerrainAltitude(b.GetLatitude(c), b.GetLongitude(c), true), secs = 300 / 70.0;
+				Note("  the pod carried through the flock's middle at 70 m/s, " + height.ToString("F0", ci) + " m over the ground");
+				FaunaWorld.TestCraftVelocity = ahead * 70;
+				StartCoroutine(FlyBy(b, from, to, secs, height));
+				yield return Film("strike", Pod, t => Off(Pod(), -22, 10, 4), (float)secs + 0.5f);
+				FaunaWorld.TestCraftVelocity = Vector3d.zero;   // still held, at the end of the line
+				Note("  after: " + w.TestFlock(Pod(), out _, out _));
+				Check("birds struck: " + (FaunaWorld.Strikes - s0) + ", parts broken by them: " + (FaunaWorld.Broken - b0) + " (a 0.3 kg flitter at 70 m/s: " + (Impact.Energy(0.3, 70) / 1000).ToString("F2", ci) + " kJ, under what the pod survives)", FaunaWorld.Strikes - s0 > 0);
+			}
+			else if (id == "push")
+			{
+				// none of ours push craft: the test makes the mossback a pack's pushing animal (pushesCraft) for the scene
+				Check("no stock species pushes craft or rams boats", !w.TestAnySpecies(s => s.PushesCraft || s.RamsBoats));
+				w.TestSpecies("mossback").PushesCraft = true;
+				Note("  " + (w.TestSpawn("mossback", Pod() + Off(Pod(), 7, 0, 0), 5, true) ? "5 mossbacks 7 m east" : "WRONG: no mossback"));
+				yield return new WaitForSeconds(3f);
+				Note("  the mossbacks " + w.TestMeanDistance("mossback", Pod(), out int nm).ToString("F0", ci) + " m from the pod (" + nm + ")");
+				double la0 = v.latitude, lo0 = v.longitude, worst = 9;
+				Vessel pushed = v; Vector3d spot = Pod();
+				double sla = b.GetLatitude(spot), slo = b.GetLongitude(spot), salt = b.GetAltitude(spot);
+				IEnumerator Watch() { for (int k = 0; k < 120; k++) { worst = Math.Min(worst, w.TestOverlap(pushed)); yield return new WaitForSeconds(0.1f); } }
+				StartCoroutine(Watch());
+				// nothing in a herd aims it at a craft (they walked past it, KSP 2026-12-17): moved here as a pack's behaviour would, at the pod
+				// just over a trot (a charge; 824 kg at 13.7 m/s is 77 kJ, under the 82 kJ the pod survives), then on along their headings
+				w.TestCharge("mossback", Pod(), true);
+				IEnumerator Move() { for (float t = 0; t < 8; t += Time.deltaTime) { w.TestMoveOn("mossback", Time.deltaTime); yield return null; } w.TestCharge("mossback", Pod(), false); }
+				StartCoroutine(Move());
+				yield return Film("push", () => b.GetWorldSurfacePosition(sla, slo, salt), t => Off(b.GetWorldSurfacePosition(sla, slo, salt), 4, 32, 14), 12f);
+				w.TestSpecies("mossback").PushesCraft = false;
+				Note("  then the mossbacks " + w.TestMeanDistance("mossback", Pod(), out _).ToString("F0", ci) + " m from the pod");
+				double moved = (b.GetWorldSurfacePosition(v.latitude, v.longitude, 0) - b.GetWorldSurfacePosition(la0, lo0, 0)).magnitude;
+				Check("a charge and leaning on the pod: " + (FaunaWorld.Shoves - sh0) + " charges, the pod moved " + moved.ToString("F1", ci) + " m, broken " + (FaunaWorld.Broken - b0), moved > 0.3 || FaunaWorld.Shoves - sh0 > 0);
+				Check("none walked through it: deepest in it " + (worst > 8 ? "none touched" : (worst * 100).ToString("F0", ci) + " % of an animal's radius from its middle"), worst >= 0.5 && worst < 8);
+			}
+			else
+			{
+				if (id == "ram") { FaunaWorld.RamChance = 1; FaunaWorld.RamRest = 15; w.TestSpecies("clapclap").RamsBoats = true; }   // made a pack's rammer for the scene
+				Check("clapclaps: " + (id == "behaviour" ? "with the example's behaviour (" + w.TestSpecies("clapclap")?.Behaviour + ")" : "made to ram (ramsBoats)"), (id == "behaviour") == (w.TestSpecies("clapclap")?.Behaviour != null));
+				Note("  " + (w.TestSpawn("clapclap", Pod() + Off(Pod(), 9, 0, -3), 5) ? "5 clapclaps 9 m east" : "WRONG: no clapclap"));
+				if (id == "behaviour") Check("its herd got the behaviour", w.TestBehaving("clapclap"));
+				Vessel boat = v; double ring = double.NaN;
+				IEnumerator Watch() { for (int k = 0; k < 250; k++) { if (k == 80) ring = w.TestMeanDistance("clapclap", boat.GetWorldPos3D(), out _); yield return new WaitForSeconds(0.1f); } }
+				StartCoroutine(Watch());
+				yield return Film(id, () => boat.GetWorldPos3D() - Off(boat.GetWorldPos3D(), 0, 0, 2), t => Off(boat.GetWorldPos3D(), 8 - t, 26, 5), 25f);
+				if (id == "ram") { Check("rams: " + (FaunaWorld.Rams - r0) + " (held on rails: no push), broken " + (FaunaWorld.Broken - b0), FaunaWorld.Rams - r0 > 0); FaunaWorld.RamChance = 1f / 3; FaunaWorld.RamRest = 60; w.TestSpecies("clapclap").RamsBoats = false; }
+				else
+				{
+					Check("they circled under it: mean " + ring.ToString("F1", ci) + " m off after 8 s (the ring is 12 m)", ring > 6 && ring < 20);
+					Check("one rammed it (the example's Touch): " + (FaunaWorld.Touches - t0) + " touches", FaunaWorld.Touches - t0 > 0);
+				}
+			}
+		}
+
+		// the planet maker's kit, a variant of ours, an animal pack built, installed (and one with code, and a bad one), at the main menu
+		IEnumerator KitEditor()
+		{
+			Note("== kit: editor"); FaunaWorld.CreatureEditor e = FaunaWorld.CreatureEditor.Instance; int n = 0;
+			IEnumerator Picture(string what) { yield return new WaitForSecondsRealtime(1.5f); ScreenCapture.CaptureScreenshot(Path.Combine(outDir, "kit-" + n++.ToString("00") + "-" + what + ".png")); yield return new WaitForSecondsRealtime(0.5f); }
+			void Check(string what, bool ok) => Note((ok ? "  ok: " : "  WRONG: ") + what);
+			string gd = Path.Combine(KSPUtil.ApplicationRootPath, "GameData");
+			e.Open();
+			// suggestions for a world's biomes (Kerbin's names say it all; Duna's by its land)
+			CelestialBody kerbin = PSystemManager.Instance.localBodies.Find(x => x.isHomeWorld), duna = PSystemManager.Instance.localBodies.Find(x => x.bodyName == "Duna");
+			e.placing = true; e.Table(kerbin);
+			foreach (string x in e.TestTable().values.Cast<ConfigNode.Value>().Select(x => x.name).Where(x => x != "body").ToList()) e.TestTable().RemoveValue(x);   // as a world nobody noted yet
+			e.SuggestAll(kerbin);
+			ConfigNode tk = e.TestTable();
+			Note("  Kerbin suggested: " + string.Join("; ", tk.values.Cast<ConfigNode.Value>().Where(x => x.name != "body").Select(x => x.name + " = " + x.value).ToArray()));
+			Check("Kerbin's biomes by their names", tk.GetValue("Grasslands") == "grassland" && tk.GetValue("Highlands") == "upland" && tk.GetValue("Mountains") == "mountain" && tk.GetValue("Water") == "ocean" && tk.GetValue("Shores") == "shore" && tk.GetValue("Ice Caps") == "ice");
+			e.Table(duna); e.SuggestAll(duna); ConfigNode td = e.TestTable();
+			Note("  Duna suggested: " + string.Join("; ", td.values.Cast<ConfigNode.Value>().Where(x => x.name != "body").Select(x => x.name + " = " + x.value).ToArray()));
+			Check("every Duna biome got a kind of place", duna.BiomeMap.Attributes.Select(a => a.name).Distinct().All(x => td.GetValue(x) != null));
+			yield return Picture("places-duna"); e.placing = false;
+			// a variant of our strider: redder, a third bigger, saved as a .cfg only
+			ConfigNode stock = GameDatabase.Instance.GetConfigNodes("FAUNA_SPECIES").First(x => x.GetValue("name") == "strider");
+			e.MakeVariant(stock); Check("a variant of the strider: " + e.status, e.Variant && e.node.GetNode("MODEL").GetValue("asset") == "strider");
+			yield return Picture("variant");
+			e.node.SetValue("title", "Red strider", true); e.node.GetNode("MODEL").SetValue("tint", "1.4, 0.55, 0.5", true);
+			double[] size = Catalogue.Vec(e.node.GetValue("size")); e.Size((float)size[2] * 1.3f);
+			foreach (ConfigNode h in e.node.GetNodes("HABITAT")) h.SetValue("density", "2", true);   // seen at once
+			e.Rebuild(); e.Show("walk"); yield return Picture("variant-red");
+			e.folder = "KFEditorTest"; Check("saved: " + e.status, e.Save("KFEditorTest/RedStrider/RedStrider.cfg"));
+			Check("its folder holds its .cfg and no model", File.Exists(Path.Combine(gd, "KFEditorTest/RedStrider/RedStrider.cfg")) && !Directory.GetFiles(Path.Combine(gd, "KFEditorTest/RedStrider")).Any(f => !f.EndsWith(".cfg", StringComparison.Ordinal)));
+			ConfigNode red = e.Made().FirstOrDefault(x => x.GetValue("name") == "RedStrider");
+			Check("in My creatures", red != null);
+			// packed, deleted, and installed again from the zip
+			e.packName = "KF Test Pack"; e.packAuthor = "Tester"; e.packVersion = "1.0.0";
+			string zip = e.Pack(new List<ConfigNode> { red });
+			using (Ionic.Zip.ZipFile z = Ionic.Zip.ZipFile.Read(zip)) Check("the pack: " + string.Join(", ", z.EntryFileNames.ToArray()), z.EntryFileNames.Any(x => x.EndsWith("RedStrider.cfg", StringComparison.Ordinal)) && !z.EntryFileNames.Any(x => x.EndsWith(".glb", StringComparison.Ordinal)));
+			e.Delete(red); Check("deleted from KFEditorTest", !File.Exists(Path.Combine(gd, "KFEditorTest/RedStrider/RedStrider.cfg")));
+			FaunaWorld.CreatureEditor.Offer o = e.Look(zip);
+			Check("looked at: " + (o.refused ?? o.animals.Count + " animal(s) into " + string.Join(", ", o.folders.ToArray()) + ", code " + o.code), o.refused == null && o.animals.Count == 1 && !o.code);
+			yield return Picture("install-offer");
+			Check("installed: " + e.Install(o), File.Exists(Path.Combine(gd, "KFTestPack/RedStrider/RedStrider.cfg")) && FaunaWorld.edited.ContainsKey("RedStrider"));
+			// a pack with code asks first; a zip reaching out of GameData is refused
+			string codeZip = Path.Combine(outDir, "KFCodePack.zip"), badZip = Path.Combine(outDir, "KFBadPack.zip");
+			using (var z = new Ionic.Zip.ZipFile()) { z.AddEntry("GameData/KFCodePack/Plugins/KFCodePack.dll", new byte[] { 77, 90 }); z.AddEntry("GameData/KFCodePack/CodeBeast.cfg", "FAUNA_SPECIES\n{\n\tname = CodeBeast\n\tMODEL\n\t{\n\t\tbundle = KerbinFauna/fauna.bundle\n\t\tasset = strider\n\t}\n\tHABITAT\n\t{\n\t\ttags = grassland\n\t}\n}\n"); z.Save(codeZip); }
+			using (var z = new Ionic.Zip.ZipFile()) { z.AddEntry("GameData/KFBadPack/Bad.cfg", "FAUNA_SPECIES\n{\n\tname = Bad\n}\n"); z.AddEntry("GameData/KFBadPack/../../kf-evil.txt", "x"); z.Save(badZip); }
+			FaunaWorld.CreatureEditor.Offer oc = e.Look(codeZip); e.trusted = false;
+			Check("with code: asks first (" + e.Install(oc) + ")", oc.code && !Directory.Exists(Path.Combine(gd, "KFCodePack")));
+			yield return Picture("install-code");
+			e.trusted = true; Check("with code, trusted: " + e.Install(oc), Directory.Exists(Path.Combine(gd, "KFCodePack")));
+			e.Uninstall("KFCodePack"); Check("removed again: " + e.status, !Directory.Exists(Path.Combine(gd, "KFCodePack")) && !FaunaWorld.edited.ContainsKey("CodeBeast"));
+			FaunaWorld.CreatureEditor.Offer ob = e.Look(badZip);
+			Check("a zip reaching out of GameData is refused: " + ob.refused, ob.refused != null && !File.Exists(Path.Combine(KSPUtil.ApplicationRootPath, "kf-evil.txt")));
+			e.Close();
+		}
+
+		// the installed variant in flight: its herd near the pod, red and a third bigger
+		IEnumerator KitFlight()
+		{
+			FaunaWorld w = FaunaWorld.Instance; CelestialBody b = FlightGlobals.GetHomeBody();
+			void Check(string what, bool ok) => Note((ok ? "  ok: " : "  WRONG: ") + what);
+			Note("== kit: flight");
+			SpeciesDef red = w.TestSpecies("RedStrider");
+			Check("the installed variant is in the game: " + (red == null ? "no" : red.Title + ", model " + red.Model?.Get("asset")), red != null && w.TestHasModel("RedStrider"));
+			if (red == null) yield break;
+			double sunLon = b.GetLongitude(Planetarium.fetch.Sun.position);
+			if (!Find(w, b, w.TestSpecies("strider"), sunLon - 40, out double lat, out double lon)) yield break;
+			Hold(b, lat, lon, false); yield return Settle(w, 6f);
+			Vector3d here = FlightGlobals.ActiveVessel.GetWorldPos3D(), up = (here - b.position).normalized, east = (b.GetWorldSurfacePosition(lat, lon + 0.001, 0) - b.GetWorldSurfacePosition(lat, lon, 0)).normalized;
+			w.TestSpawn("RedStrider", here + east * 25, 8); w.TestSpawn("strider", here + east * 25 + Vector3d.Cross(up, east) * 18, 8);
+			yield return new WaitForSeconds(3f);
+			string looks = w.TestLooks("RedStrider"); Note("  red: " + looks + "; ours: " + w.TestLooks("strider"));
+			Check("red, the strider's own colour beside it", looks.Contains("mean tint") && w.TestLooksRedder("RedStrider", "strider"));
+			yield return Film("kit-variant", () => here + east * 25, t => up * 5 - east * 4 + Vector3d.Cross(up, east) * 24, 8f);
 		}
 
 		IEnumerator Scene(string id)
@@ -1842,6 +2046,7 @@ namespace KerbinFauna
 		{
 			SpeciesDef s = TestSpecies(species);
 			CelestialBody b = FlightGlobals.currentMainBody;
+			Vis(s);   // loaded in the background otherwise: maybe not yet
 			ForgetSwarms();
 			var g = new Migrant { lat = b.GetLatitude(at), lon = b.GetLongitude(at) };
 			g.frame = new LiveHerd { sp = s, body = b, lat0 = g.lat, lon0 = g.lon, key = s.Name + " roost" };
@@ -2001,16 +2206,82 @@ namespace KerbinFauna
 		}
 
 		// a herd of `species` placed at a world spot (tests: a predator pack next to a school)
-		internal bool TestSpawn(string species, Vector3d at, int count)
+		internal bool TestSpawn(string species, Vector3d at, int count, bool anywhere = false)
 		{
 			SpeciesDef sp = TestSpecies(species);
 			CelestialBody b = FlightGlobals.currentMainBody;
 			if (sp == null || b == null) return false;
-			SpawnAt(b, sp, "/test/", at, count);
+			SpawnAt(b, sp, anywhere ? "/put/" : "/test/", at, count);   // put: free to move off its own habitat (as "Put animals here")
 			return true;
 		}
 
 		internal SpeciesDef TestSpecies(string name) => catalogue.Species.Find(s => s.Name == name);
+		internal bool TestAnySpecies(Predicate<SpeciesDef> p) => catalogue.Species.Exists(p);
+
+		// tests: the placed herds of a species moved by the test (as a pack's behaviour does, OwnsMotion), each headed at `at` just over a trot
+		internal void TestCharge(string species, Vector3d at, bool on)
+		{
+			foreach (LiveHerd h in herds)
+			{
+				if (h.sp.Name != species || !h.key.Contains("/put/")) continue;
+				h.member.OwnsMotion = on;
+				if (!on) continue;
+				FromWorld(h, at, out double x, out double y);
+				for (int i = 0; i < h.herd.A.Length; i++) { ref Animal a = ref h.herd.A[i]; a.Heading = Math.Atan2(y - a.Y, x - a.X); a.Speed = h.herd.S.TrotSpeed + 1; a.State = AnimalState.Flee; }
+			}
+		}
+		internal void TestMoveOn(string species, double dt)
+		{
+			foreach (LiveHerd h in herds)
+				if (h.sp.Name == species && h.member.OwnsMotion)
+					for (int i = 0; i < h.herd.A.Length; i++) { ref Animal a = ref h.herd.A[i]; a.X += Math.Cos(a.Heading) * a.Speed * dt; a.Y += Math.Sin(a.Heading) * a.Speed * dt; }
+		}
+
+		// tests, animals and craft: how deep any simulated animal near v is in it, as a share of its radius (1: only touching, 0: its
+		// centre inside); 9 if none touches
+		internal double TestOverlap(Vessel v)
+		{
+			double worst = 9; Vector3d c = v.CoMD, up = (c - v.mainBody.position).normalized;
+			foreach (LiveHerd h in herds)
+			{
+				if (h.body != v.mainBody || h.school != null || h.flock != null) continue;
+				for (int i = 0; i < h.herd.A.Length; i++)
+				{
+					if (!h.herd.A[i].Alive) continue;
+					float k = SizeOf(h, i); double r = 0.5 * Math.Max(h.sp.Length, h.sp.Height) * k;
+					Vector3d p = AnimalWorld(h, i) + up * (h.sp.Height * 0.5 * k);
+					if ((p - c).magnitude > 60) continue;
+					if (Touching(v, p, r, out Vector3d at) != null) worst = Math.Min(worst, (at - p).magnitude / r);
+				}
+			}
+			return worst;
+		}
+
+		// tests: the mean distance across the ground from `to` of a species' living animals (herds, not swarms), and how many
+		internal double TestMeanDistance(string species, Vector3d to, out int n)
+		{
+			double sum = 0; n = 0; Vector3d up = (to - FlightGlobals.currentMainBody.position).normalized;
+			bool placed = herds.Any(h => h.sp.Name == species && (h.key.Contains("/put/") || h.key.Contains("/test/")));   // only the test's own herds when it placed some
+			foreach (LiveHerd h in herds) if (h.sp.Name == species && h.school == null && h.flock == null && (!placed || h.key.Contains("/put/") || h.key.Contains("/test/")))
+				for (int i = 0; i < h.herd.A.Length; i++) if (h.herd.A[i].Alive) { Vector3d d = AnimalWorld(h, i) - to; sum += (d - up * Vector3d.Dot(d, up)).magnitude; n++; }
+			return n > 0 ? sum / n : double.NaN;
+		}
+
+		// tests: a species' herds' colours and sizes (mean red / green, smallest and biggest)
+		internal string TestLooks(string species)
+		{
+			var tints = new List<Vector4>(); var sizes = new List<float>();
+			foreach (LiveHerd h in herds) if (h.sp.Name == species && h.tint != null) for (int i = 0; i < h.tint.Length; i++) { tints.Add(h.tint[i]); sizes.Add(SizeOf(h, i)); }
+			if (tints.Count == 0) return "none";
+			return tints.Count + " animals, mean tint " + tints.Average(t => t.x).ToString("F2", CultureInfo.InvariantCulture) + " / " + tints.Average(t => t.y).ToString("F2", CultureInfo.InvariantCulture) + " / " + tints.Average(t => t.z).ToString("F2", CultureInfo.InvariantCulture)
+				+ ", sizes " + sizes.Min().ToString("F3", CultureInfo.InvariantCulture) + " to " + sizes.Max().ToString("F3", CultureInfo.InvariantCulture);
+		}
+		internal bool TestLooksRedder(string a, string b)
+		{
+			double R(string s) { var l = herds.Where(h => h.sp.Name == s && h.tint != null).SelectMany(h => h.tint).ToList(); return l.Count > 0 ? l.Average(t => t.x / Math.Max(t.y, 1e-3)) : 0; }
+			return R(a) > 1.8 * R(b);
+		}
+		internal bool TestBehaving(string species) => herds.Any(h => h.sp.Name == species && h.behaviour != null);
 
 		internal double TestDensity(SpeciesDef s, CelestialBody b, double lat, double lon) => Density(b, s, lat, lon);
 

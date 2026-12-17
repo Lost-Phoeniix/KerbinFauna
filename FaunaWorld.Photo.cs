@@ -32,10 +32,10 @@ namespace KerbinFauna
 				for (int i = 0; i < hd.A.Length; i++)
 				{
 					if (!hd.A[i].Alive) continue;
-					Vector3d p = AnimalWorld(h, i) + up * (h.sp.Height / 2);
+					Vector3d p = AnimalWorld(h, i) + up * (h.sp.Height / 2 * SizeOf(h, i));
 					if ((p - eye).sqrMagnitude > r2) continue;
 					AnimalState s = hd.A[i].State;
-					into.Add(new Subject { sp = h.sp, at = p, size = size, alert = hd.ThreatTimer > 0 || s == AnimalState.Alert || s == AnimalState.Flee, moment = i == h.rare ? Moment.Rare : Photo.MomentOf(s, fleeing) });   // the rare one: its own moment
+					into.Add(new Subject { sp = h.sp, at = p, size = size * SizeOf(h, i), alert = hd.ThreatTimer > 0 || s == AnimalState.Alert || s == AnimalState.Flee, moment = i == h.rare ? Moment.Rare : Photo.MomentOf(s, fleeing) });   // the rare one: its own moment
 				}
 			}
 			foreach (LiveHerd h in Flocks())

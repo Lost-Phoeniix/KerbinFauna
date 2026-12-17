@@ -53,11 +53,40 @@ namespace KerbinFauna
 			return m;
 		}
 
+		/// <summary>One of the mod's own models (a bundle's) for the editor's variants: a copy with its own materials (a tint changes only
+		/// these), its meshes and clips borrowed from the bundle and never destroyed here.</summary>
+		public static GlbModel FromPrefab(GameObject asset, string title)
+		{
+			var m = new GlbModel { Title = title, borrowed = true };
+			m.Prefab = UnityEngine.Object.Instantiate(asset, Shelf(), false); m.Prefab.name = asset.name;
+			foreach (Renderer r in m.Prefab.GetComponentsInChildren<Renderer>(true))
+				r.sharedMaterials = Array.ConvertAll(r.sharedMaterials, x => { if (x == null) return null; var c = new Material(x); m.materials[m.materials.Count] = c; return c; });
+			Animation a = m.Prefab.GetComponent<Animation>();
+			if (a != null) foreach (AnimationState s in a) m.Clips.Add(s.name);
+			foreach (SkinnedMeshRenderer r in m.Prefab.GetComponentsInChildren<SkinnedMeshRenderer>(true)) if (r.sharedMesh != null) m.Triangles += r.sharedMesh.triangles.Length / 3;
+			foreach (MeshFilter f in m.Prefab.GetComponentsInChildren<MeshFilter>(true)) if (f.sharedMesh != null) m.Triangles += f.sharedMesh.triangles.Length / 3;
+			m.Shown = m.Triangles;
+			return m;
+		}
+		bool borrowed;
+
+		static Transform Shelf()
+		{
+			if (shelf == null)
+			{
+				var s = new GameObject("KerbinFauna glb models");
+				s.SetActive(false);
+				if (Application.isPlaying) UnityEngine.Object.DontDestroyOnLoad(s);
+				shelf = s.transform;
+			}
+			return shelf;
+		}
+
 		/// <summary>Draws the model with at most this many triangles (int.MaxValue: all of them); again from the whole model each time.</summary>
 		public void Reduce(int triangles)
 		{
 			Drop(); Asked = triangles; Shown = Triangles;
-			if (triangles >= Triangles) return;
+			if (triangles >= Triangles || borrowed) return;   // ours are drawn as made
 			Mesh[][] m = Lods.Build(Prefab, new[] { Math.Max(triangles, 1) / (double)Triangles });
 			if (m == null) return;
 			whole = m[0]; fewer = m[1]; Lods.Apply(Prefab, fewer); Shown = Lods.Triangles(fewer);
@@ -71,7 +100,8 @@ namespace KerbinFauna
 
 		public void Dispose()
 		{
-			if (Prefab != null)
+			if (Prefab != null && borrowed) UnityEngine.Object.DestroyImmediate(Prefab);   // the copy; its meshes and clips are the bundle's
+			else if (Prefab != null)
 			{
 				Drop();
 				foreach (SkinnedMeshRenderer r in Prefab.GetComponentsInChildren<SkinnedMeshRenderer>(true)) UnityEngine.Object.DestroyImmediate(r.sharedMesh);
@@ -103,15 +133,8 @@ namespace KerbinFauna
 			var about = Obj(Obj(doc, "asset"), "extras");
 			Title = Str(about, "title"); Author = Str(about, "author"); Licence = Str(about, "license"); Source = Str(about, "source");
 
-			if (shelf == null)
-			{
-				var s = new GameObject("KerbinFauna glb models");
-				s.SetActive(false);
-				if (Application.isPlaying) UnityEngine.Object.DontDestroyOnLoad(s);
-				shelf = s.transform;
-			}
 			Prefab = new GameObject(name);
-			Prefab.transform.SetParent(shelf, false);
+			Prefab.transform.SetParent(Shelf(), false);
 
 			// the node tree; names unique and free of slashes: clips find their bones by path
 			ArrayList list = List(doc, "nodes");
