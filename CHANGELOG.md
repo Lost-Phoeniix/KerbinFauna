@@ -27,7 +27,7 @@
   of a world you left are let go after five minutes. "Read my creatures' files again" no longer freezes the game.
 - Every animal's colouring differs a little from its herd's. Now and then a herd has one in its species' rare colouring (pale, dark,
   warm or cool): photograph it for the moment "a rare colouring", worth its own science, and its card in the Bestiary notes it. The
-  chance (one herd in ten) and an off switch are on the settings page; fish schools and bird flocks have neither.
+  chance (one herd in ten) and an off switch are on the settings page; fish schools and bird flocks have no rare one.
 - The Bestiary shows your own best photo of each species once you have photographed it.
 - Wildlife cameras: an animal counts when half of it is in the central frame. Zoomed in close, one taller than the picture said
   "nothing in the frame" while its head and neck filled it.
