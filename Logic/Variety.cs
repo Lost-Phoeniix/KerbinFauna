@@ -27,6 +27,17 @@ namespace KerbinFauna.Logic
 			return (float)(1 + Sizes * (r.NextDouble() + r.NextDouble() - 1));
 		}
 
+		/// <summary>A swarm animal's size against its kind's, as the GPU works it out from its number (Shaders/Variety.cginc, KFSize).</summary>
+		public static float SwarmSize(uint i) => (float)(1 + Sizes * (SwarmHash(i, 1) + SwarmHash(i, 2) - 1));
+
+		static double SwarmHash(uint i, uint salt)
+		{
+			uint h = unchecked(i * 747796405u + salt * 2891336453u + 1u);
+			h = unchecked(((h >> (int)((h >> 28) + 4u)) ^ h) * 277803737u);
+			h = (h >> 22) ^ h;
+			return h * (1.0 / 4294967296.0);
+		}
+
 		/// <summary>Which animal of a herd of `count` is the rare one, or -1: a herd has one with this chance.</summary>
 		public static int Rare(int herdSeed, int count, double chance)
 		{

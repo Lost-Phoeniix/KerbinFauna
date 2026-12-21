@@ -971,10 +971,9 @@ namespace KerbinFauna
 			if (h.school == null && h.flock == null && (FaunaParams.Rares() || TestRareChance >= 0) && (h.rare = Variety.Rare(seed, count, TestRareChance >= 0 ? TestRareChance : s.RareChance >= 0 ? s.RareChance : FaunaParams.RareChance())) >= 0)
 			{ float[] t = Variety.RareTint(s.Name); h.tint[h.rare] = new Vector4(t[0], t[1], t[2], t[3]); }
 			// MODEL tint of a model not read by us (a bundle's or a .mu, shared with other species: a variant of ours): on each animal
-			// instead of the shared materials; a .glb's is in its own materials already
-			// shortcut: GPU swarms draw as made, so a variant's tint doesn't show on a flock or school; give the swarm shaders a colour when one is wanted
-			double[] mt = s.Model?.Get("glb") == null ? Catalogue.Vec(s.Model?.Get("tint")) : null;
-			if (mt != null && mt.Length == 3 && h.school == null && h.flock == null) for (int i = 0; i < count; i++) h.tint[i] = Vector4.Scale(h.tint[i], new Vector4((float)mt[0], (float)mt[1], (float)mt[2], 1f));
+			// instead of the shared materials; a .glb's is in its own materials already. A swarm's is on its material (SwarmLook)
+			double[] mt = SharedTint(s);
+			if (mt != null && h.school == null && h.flock == null) for (int i = 0; i < count; i++) h.tint[i] = Vector4.Scale(h.tint[i], new Vector4((float)mt[0], (float)mt[1], (float)mt[2], 1f));
 			herds.Add(h); live[key] = h;
 			StartBehaviour(h);
 		}
@@ -1427,7 +1426,7 @@ namespace KerbinFauna
 		static FishSchool MakeSchool(SpeciesDef s, Visual v, int count, int seed, float depth, float range)
 		{
 			var fs = new FishSchool(schoolCompute, schoolShader, count, (float)s.Length, seed) { Depth = depth, DepthRange = range };
-			fs.Material.SetFloat("_Vary", (float)s.ColourVariation);
+			SwarmLook(fs.Material, s);
 			if (v.swarm == null) return fs;
 			fs.Cruise = (float)s.Stats.WalkSpeed; fs.Burst = Mathf.Max((float)s.Stats.RunSpeed, fs.Cruise); fs.HomeRadius = Mathf.Max(fs.HomeRadius, 1.5f * fs.Radius);
 			fs.UseModel(v.swarm.Levels, v.swarm.Pixels, v.swarm.Colour, null); SeeThrough(fs.Material, v.swarm);
@@ -1552,6 +1551,17 @@ namespace KerbinFauna
 			return flockCompute != null && flockShader != null;
 		}
 
+		// a variant's colour on a model shared with other species (a bundle's or a .mu): r, g, b, or null
+		static double[] SharedTint(SpeciesDef s) { double[] t = s.Model?.Get("glb") == null ? Catalogue.Vec(s.Model?.Get("tint")) : null; return t != null && t.Length == 3 ? t : null; }
+
+		// a swarm's colour variation and a variant's colour (Shaders/Variety.cginc)
+		static void SwarmLook(Material m, SpeciesDef s)
+		{
+			m.SetFloat("_Vary", (float)s.ColourVariation);
+			double[] t = SharedTint(s);
+			if (t != null) m.SetColor("_Tint", new Color((float)t[0], (float)t[1], (float)t[2], 1f));
+		}
+
 		static BirdFlock MakeFlock(SpeciesDef s, Visual v, int count, int seed, BirdFlock.GroundFn ground, BirdFlock.PerchFn perches, bool airborne, float startHeight = float.NaN)
 		{
 			SpeciesStats st = s.Stats; bool lands = v.swarm == null || v.swarm.Lands && st.Flight != Flight.Always;
@@ -1560,7 +1570,7 @@ namespace KerbinFauna
 				Cruise = (float)st.FlySpeed, MinSpeed = (float)st.MinFlySpeed, MaxSpeed = (float)Math.Max(st.RunSpeed, 1.3 * st.FlySpeed), Accel = (float)st.Accel, Climb = (float)st.ClimbRate,
 				FlyHeight = (float)st.FlyHeight, HomeRadius = (float)Math.Min(st.Range * 0.4, 200), WalkSpeed = (float)st.WalkSpeed, Wingbeat = v.swarm != null ? (float)Herd.Wingbeat(s.Mass, v.swarm.Span) / v.swarm.Beats : (float)Herd.Wingbeat(s.Mass, s.Width)
 			};
-			f.Material.SetFloat("_Vary", (float)s.ColourVariation);
+			SwarmLook(f.Material, s);
 			if (v.swarm == null) return f;
 			f.Lands = lands; f.UseModel(v.swarm.Levels[0], v.swarm.Vat, v.swarm.Colour); f.ModelPixels = v.swarm.Pixels; f.ClipSeconds = v.swarm.Seconds; f.WalkSpeed = v.swarm.Walk;
 			f.Material.SetColor("_Color", v.swarm.Mean); SeeThrough(f.Material, v.swarm);

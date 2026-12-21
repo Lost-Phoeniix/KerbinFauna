@@ -11,7 +11,8 @@ namespace KerbinFauna
 	{
 		internal struct Subject { public SpeciesDef sp; public Vector3d at; public double size; public bool alert; public Moment moment; }
 
-		IEnumerable<LiveHerd> Flocks() => herds.Concat(swarms.SelectMany(w => w.flocks).Select(g => g.frame)).Where(h => h != null && h.flock != null && !Put(h));
+		IEnumerable<LiveHerd> AllFlocks() => herds.Concat(swarms.SelectMany(w => w.flocks).Select(g => g.frame)).Where(h => h != null && h.flock != null);
+		IEnumerable<LiveHerd> Flocks() => AllFlocks().Where(h => !Put(h));   // photos and tests: a flock put here by hand counts for nothing
 
 		/// <summary>Everything within range of eye: each animal at its middle, sized by its biggest dimension; each GPU flock as its centre.</summary>
 		internal void Subjects(Vector3d eye, double range, List<Subject> into)

@@ -139,13 +139,13 @@ namespace KerbinFauna
 		{
 			if (partColliders.Count > 4000) partColliders.Clear();   // parts of craft long gone
 			bool strikes = FaunaParams.Strikes(), pushes = FaunaParams.Pushes(), rams = FaunaParams.Rams();
-			foreach (LiveHerd h in Flocks()) h.flock.TrackAll = false;
+			foreach (LiveHerd h in AllFlocks()) h.flock.TrackAll = false;
 			foreach (Vessel v in FlightGlobals.VesselsLoaded)
 			{
 				if (v == null || v.mainBody != frameBody || v.parts.Count == 0) continue;   // a craft on rails too: it is touched, but a push does nothing to it
 				Vector3d c = v.CoMD, sv = VelocityOf(v);
 				double vr = Math.Max(v.vesselSize.magnitude * 0.5, 2) + 1;
-				if (strikes && sv.magnitude > Impact.StrikeSpeed) foreach (LiveHerd h in Flocks()) FlockStrikes(h, v, c, vr, sv, dt);
+				if (strikes && sv.magnitude > Impact.StrikeSpeed) foreach (LiveHerd h in AllFlocks()) FlockStrikes(h, v, c, vr, sv, dt);   // a flock put here by hand strikes too
 				foreach (LiveHerd h in herds)
 				{
 					if (h.body != v.mainBody || h.school != null || h.flock != null) continue;
@@ -212,17 +212,18 @@ namespace KerbinFauna
 			Vector4[] ps = f.Last, vs = f.LastVel;
 			if (ps == null || vs == null || ps.Length != vs.Length) return;
 			float age = Time.time - f.LastTime;
-			double r = Math.Max(0.5 * f.Body, 0.15);
+			double r0 = Math.Max(0.5 * f.Body, 0.15);
 			for (int k = 0; k < ps.Length; k++)
 			{
 				if (ps[k].w != 1f) continue;   // dead or on the ground
+				float size = Variety.SwarmSize((uint)k); double r = r0 * size;   // its own size, as the GPU draws it
 				Vector3 lp = (Vector3)ps[k] + (Vector3)vs[k] * age;
 				Vector3d p = to.MultiplyPoint3x4(lp), meet = (Vector3d)to.MultiplyVector(vs[k]) - sv;
 				double reach = vr + r + meet.magnitude * dt;
 				if ((p - c).sqrMagnitude > reach * reach || meet.magnitude < Impact.StrikeSpeed) continue;
 				Part part = Swept(v, p, r, meet, dt, out Vector3d at);
 				if (part == null) continue;
-				Strikes++; if (FaunaApi.Hit(part, h.sp.Mass, meet, at)) Broken++;
+				Strikes++; if (FaunaApi.Hit(part, h.sp.Mass * size * size * size, meet, at)) Broken++;
 				f.Kill(k); ps[k].w = 0f;
 			}
 		}

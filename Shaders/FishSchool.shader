@@ -14,6 +14,7 @@ Shader "KerbinFauna/FishSchool"
 		_EmissionMap ("Model glow", 2D) = "black" {}
 		_Cutoff ("See-through below", Range(0, 1)) = 0.5
 		_Vary ("Colour variation", Float) = 1
+		_Tint ("Variant colour", Color) = (1, 1, 1, 1)
 	}
 	SubShader
 	{

@@ -12,6 +12,7 @@ Shader "KerbinFauna/BirdFlock"
 		_Gloss ("Smoothness", Range(0, 1)) = 0.2
 		_Cutoff ("See-through below", Range(0, 1)) = 0.5
 		_Vary ("Colour variation", Float) = 1
+		_Tint ("Variant colour", Color) = (1, 1, 1, 1)
 	}
 	SubShader
 	{

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0 "Living herds" (in work)
+
+- A variant's colour shows on fish schools and bird flocks too.
+- Bird strikes go by each bird's own size and weight.
+- A flock put down with "Put animals here" strikes craft like any other.
+
 ## 1.1.0
 
 - Creature editor: a paw button in KSP's own bar in the main menu. Open a `.glb` model (Sketchfab, Blender), pick its animations, size and
@@ -67,7 +73,8 @@
 - Photos give 30 % more science (`photoScience = 1.3`). The five big birds (gyrewing, plumebeak, sailcrest, emberkite, duskvane)
   are twice as common.
 - In Science and Career, the paw window calls an animal you haven't met yet "Unknown animal", "Unknown flier" or "Unknown swimmer".
-- Settings page: Detail Low, Medium or High (half as many animals and fewer in full detail, or half as many again).
+- Settings page: Detail Low, Medium (the default) or High. Low has half as many animals and fewer in full detail, for slower
+  computers; High has one and a half times as many.
 - Fish schools: crowded spots of a big school no longer fill up the search grid's cells into squares; schools of 8,000 fish
   and more step about 40 % faster on the GPU.
 - Bird swarms of 4,000 and more step about 15 % faster on the GPU (each bird reads its neighbours in a row from memory).
