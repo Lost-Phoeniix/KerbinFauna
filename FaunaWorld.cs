@@ -1180,16 +1180,17 @@ namespace KerbinFauna
 			{
 				if (v == null || v.mainBody != frameBody) continue;
 				Project(v.mainBody, v.latitude, v.longitude, out double x, out double y);
+				double level = VesselNoise(v), used = FaunaScenario.Tame.Scale(v.id);   // a base they are used to scares them from nearer only
 				// heard: engines, rotors and wheels, in air (not in vacuum) or, from a splashed craft, under water
 				if (hearing && (player == null || player.hearing))
 				{
-					double level = VesselNoise(v);
-					if (level > 0 && v.staticPressurekPa / 101.325 > Noise.VacuumAtm) eco.Hear(x, y, level, false);
-					if (level > 0 && (v.Splashed || v.altitude < 0)) eco.Hear(x, y, level, true);
+					if (level > 0 && v.staticPressurekPa / 101.325 > Noise.VacuumAtm) eco.Hear(x, y, level + FaunaScenario.Tame.Quieter(v.id), false);
+					if (level > 0 && (v.Splashed || v.altitude < 0)) eco.Hear(x, y, level + FaunaScenario.Tame.Quieter(v.id), true);
 				}
 				// seen: a moving craft (a still one, or a sneaking kerbal, does not scare them)
 				bool moving = VelocityOf(v).magnitude > vesselFleeSpeed || !(v.Landed || v.Splashed);
-				if (moving && v.altitude > -2) eco.Threaten(x, y, 8);
+				if (moving && v.altitude > -2) eco.Threaten(x, y, 8, 0, used);
+				FaunaScenario.Tame.See(v.id, !moving && level <= 0, Planetarium.GetUniversalTime(), v.mainBody.bodyName, v.latitude, v.longitude, v.mainBody.Radius);
 			}
 		}
 
@@ -1497,7 +1498,7 @@ namespace KerbinFauna
 				if (local.magnitude > reach) continue;
 				float size = v.isEVA ? 1f : Mathf.Max(2f, v.vesselSize.magnitude * 0.5f);
 				schoolThreatVel[n] = toWorld.inverse.MultiplyVector((Vector3)VelocityOf(v));
-				schoolThreats[n++] = new Vector4(local.x, local.y, local.z, 8f + 2f * size);   // scared from 10 m (a Kerbal) to more for big craft
+				schoolThreats[n++] = new Vector4(local.x, local.y, local.z, (8f + 2f * size) * (float)FaunaScenario.Tame.Scale(v.id));   // scared from 10 m (a Kerbal) to more for big craft
 			}
 			bool predatorsNear = false;
 			// water predators near it: each a threat, scaring from about four of its lengths (a 1.6 m clapclap: 10 m)
@@ -1730,7 +1731,7 @@ namespace KerbinFauna
 			{
 				if (n >= flockThreats.Length || v.mainBody != body) continue;
 				Vector3 local = toLocal.MultiplyPoint3x4((Vector3)v.GetWorldPos3D());
-				float scare = v.isEVA ? 15f : 20f + 3f * v.vesselSize.magnitude + Math.Min(2f * (float)VelocityOf(v).magnitude, 60f);
+				float scare = (v.isEVA ? 15f : 20f + 3f * v.vesselSize.magnitude + Math.Min(2f * (float)VelocityOf(v).magnitude, 60f)) * (float)FaunaScenario.Tame.Scale(v.id);
 				if (new Vector2(local.x, local.y).magnitude > reach + scare || !inAir && local.z - f.GroundHeight(local.x, local.y) > scare) continue;   // across the ground: the frame's z is height over sea level
 				flockThreats[n++] = new Vector4(local.x, local.y, local.z, scare);
 			}
@@ -2036,10 +2037,12 @@ namespace KerbinFauna
 	public sealed class FaunaScenario : ScenarioModule
 	{
 		internal static readonly Dictionary<string, double> Deaths = new Dictionary<string, double>();
+		internal static readonly Habituation Tame = new Habituation();   // how used the animals are to each craft
 
 		public override void OnLoad(ConfigNode node)
 		{
-			Deaths.Clear();
+			Deaths.Clear(); Tame.Clear();
+			foreach (string t in node.GetValues("tame")) Tame.Load(t);
 			foreach (ConfigNode d in node.GetNodes("DEATH"))
 				if (double.TryParse(d.GetValue("ut"), NumberStyles.Float, CultureInfo.InvariantCulture, out double ut) && d.GetValue("animal") != null) Deaths[d.GetValue("animal")] = ut;
 			Bestiary.Entries.Clear(); Bestiary.Moments.Clear();
@@ -2066,6 +2069,7 @@ namespace KerbinFauna
 				d.AddValue("animal", kv.Key);
 				d.AddValue("ut", kv.Value.ToString("R", CultureInfo.InvariantCulture));
 			}
+			foreach (string t in Tame.Save(id => FlightGlobals.FindVessel(id) != null)) node.AddValue("tame", t);
 			foreach (string m in Bestiary.Moments) node.AddValue("moment", m);
 			foreach (var kv in Bestiary.Entries)
 			{

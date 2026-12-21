@@ -5,6 +5,9 @@
 - A variant's colour shows on fish schools and bird flocks too.
 - Bird strikes go by each bird's own size and weight.
 - A flock put down with "Put animals here" strikes craft like any other.
+- Animals get used to a base. A craft that stays down, still and quiet scares them from less and less far: after 10 Kerbin days
+  from a quarter of the distance, for its noise too, and birds and fish settle nearer. After each scare (it moves or runs an engine)
+  half of that is gone. Moved more than 500 m, it is new to the animals there. Saved with the game.
 
 ## 1.1.0
 

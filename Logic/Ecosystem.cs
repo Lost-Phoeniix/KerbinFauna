@@ -81,10 +81,10 @@ namespace KerbinFauna.Logic
 		public static bool Reachable(SpeciesStats pred, SpeciesStats prey, in Animal a) =>
 			pred.Medium == Medium.Water ? prey.Medium == Medium.Water : prey.Medium != Medium.Water && !Herd.Airborne(a);
 
-		/// <summary>A threat in the shared frame (a craft, another mod's creature).</summary>
-		public void Threaten(double x, double y, double seconds, double radius = 0)
+		/// <summary>A threat in the shared frame (a craft, another mod's creature); `scale` shrinks the distances (a craft they are used to).</summary>
+		public void Threaten(double x, double y, double seconds, double radius = 0, double scale = 1)
 		{
-			foreach (Member m in Members) m.Herd.Threaten(x - m.OffsetX, y - m.OffsetY, seconds, radius);
+			foreach (Member m in Members) m.Herd.Threaten(x - m.OffsetX, y - m.OffsetY, seconds, radius, scale);
 		}
 
 		/// <summary>The lead (m) a land predator starting from a creep can make up on this prey before it is spent: its extra speed over the

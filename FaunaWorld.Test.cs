@@ -101,7 +101,7 @@ namespace KerbinFauna
 			yield return WaitFor(() => HighLogic.LoadedSceneIsFlight && FlightGlobals.ready && FlightGlobals.ActiveVessel != null && FaunaWorld.Instance != null, 600f, "flight");
 			yield return new WaitForSecondsRealtime(5f);
 			Note(FaunaWorld.Instance.TestCatalogue());
-			foreach (string s in scenes.Split(',')) if (new[] { "strike", "push", "ram", "behaviour" }.Contains(s.Trim())) yield return ContactScene(s.Trim()); else if (s.Trim() == "kit") yield return KitFlight(); else if (s.Trim() == "finder") yield return FinderScene(); else if (s.Trim() == "layers") yield return LayerFlight(); else if (s.Trim() == "load") yield return LoadScene(); else if (s.Trim() == "soi") yield return SoiFlight(); else if (s.Trim() != "editor" && s.Trim() != "swarms" && s.Trim() != "guide" && s.Trim() != "habitats") yield return Scene(s.Trim());
+			foreach (string s in scenes.Split(',')) if (new[] { "strike", "push", "ram", "behaviour" }.Contains(s.Trim())) yield return ContactScene(s.Trim()); else if (s.Trim() == "kit") yield return KitFlight(); else if (s.Trim() == "habit") yield return HabitScene(); else if (s.Trim() == "finder") yield return FinderScene(); else if (s.Trim() == "layers") yield return LayerFlight(); else if (s.Trim() == "load") yield return LoadScene(); else if (s.Trim() == "soi") yield return SoiFlight(); else if (s.Trim() != "editor" && s.Trim() != "swarms" && s.Trim() != "guide" && s.Trim() != "habitats") yield return Scene(s.Trim());
 			Finish();
 		}
 
@@ -546,6 +546,60 @@ namespace KerbinFauna
 					Check("one rammed it (the example's Touch): " + (FaunaWorld.Touches - t0) + " touches", FaunaWorld.Touches - t0 > 0);
 				}
 			}
+		}
+
+		// animals get used to a base (Logic/Habituation.cs): the pod held still on land, 5 mossbacks at half their flee distance (57 m) each round;
+		// the pod "moves" for 3 s (its speed reading only, it stays held). New: they bolt. After 10 Kerbin days of time warp: they stay.
+		// Calm again after that scare, half of it is gone: at 62.5 % of the distances (72 m) they bolt again
+		IEnumerator HabitScene()
+		{
+			FaunaWorld w = FaunaWorld.Instance; CelestialBody b = FlightGlobals.GetHomeBody();
+			void Check(string what, bool ok) => Note((ok ? "  ok: " : "  WRONG: ") + what);
+			if (!Find(w, b, w.TestSpecies("mossback"), b.GetLongitude(Planetarium.fetch.Sun.position) - 35, out double lat, out double lon)) { Note("== habit: WRONG: no spot"); yield break; }
+			Note("== habit: held on land at " + lat.ToString("F2", ci) + ", " + lon.ToString("F2", ci));
+			Hold(b, lat, lon, false); holdUpright = true;
+			FaunaWorld.TestCraftVelocity = Vector3d.zero;
+			yield return Settle(w, 6f);
+			Guid id = FlightGlobals.ActiveVessel.id;
+			Vector3d Pod() => FlightGlobals.ActiveVessel.GetWorldPos3D();
+			Vector3d Up(Vector3d p) => (p - b.position).normalized;
+			Vector3d East(Vector3d p) => Vector3d.Exclude(Up(p), b.GetWorldSurfacePosition(b.GetLatitude(p), b.GetLongitude(p) + 0.01, 0) - b.GetWorldSurfacePosition(b.GetLatitude(p), b.GetLongitude(p), 0)).normalized;
+			Vector3d Off(Vector3d p, double e, double nth, double h) => East(p) * e + Vector3d.Cross(Up(p), East(p)) * nth + Up(p) * h;
+			int fled = 0;
+			IEnumerator Round(string film)
+			{
+				w.TestClearPut("mossback");
+				Vector3d herd = Pod() + Off(Pod(), 57, 0, 0);
+				w.TestSpawn("mossback", herd, 5, true);
+				yield return new WaitForSeconds(3f);
+				Note("  scale " + FaunaScenario.Tame.Scale(id).ToString("F3", ci) + "; the mossbacks " + w.TestMeanDistance("mossback", Pod(), out _).ToString("F0", ci) + " m off, nearest " + (w.TestNearestAnimal("mossback", Pod()) - Pod()).magnitude.ToString("F0", ci) + " m");
+				fled = 0;
+				IEnumerator Move() { yield return new WaitForSeconds(2f); FaunaWorld.TestCraftVelocity = East(Pod()) * 6; for (int k = 0; k < 30; k++) { fled = Math.Max(fled, w.TestFled("mossback")); yield return new WaitForSeconds(0.1f); } FaunaWorld.TestCraftVelocity = Vector3d.zero; for (int k = 0; k < 20; k++) { fled = Math.Max(fled, w.TestFled("mossback")); yield return new WaitForSeconds(0.1f); } }
+				StartCoroutine(Move());
+				Vector3d mid = Pod() + Off(Pod(), 28, 0, 0);
+				double mla = b.GetLatitude(mid), mlo = b.GetLongitude(mid), malt = b.TerrainAltitude(mla, mlo, true) + 2;
+				if (film != null) yield return Film(film, () => b.GetWorldSurfacePosition(mla, mlo, malt), t => Off(b.GetWorldSurfacePosition(mla, mlo, malt), 0, -75, 18), 9f);
+				else yield return new WaitForSeconds(9f);
+				Note("  " + w.TestStates("mossback", herd));
+			}
+			yield return Round("habit-new");
+			Check("a craft new to them: " + fled + " of 5 bolted when it moved", fled >= 4);
+			double ut0 = Planetarium.GetUniversalTime(), days = Habituation.Days * Habituation.Day;
+			Note("  time warp for 10 Kerbin days");
+			TimeWarp.SetRate(TimeWarp.fetch.warpRates.Length - 1, true);
+			yield return WaitFor(() => Planetarium.GetUniversalTime() > ut0 + days + 600 || TimeWarp.CurrentRateIndex == 0, 300f, "10 days of warp");
+			TimeWarp.SetRate(0, true);
+			Note("  warped " + ((Planetarium.GetUniversalTime() - ut0) / Habituation.Day).ToString("F1", ci) + " Kerbin days");
+			yield return Settle(w, 6f);
+			Check("used to the pod after 10 days still: scale " + FaunaScenario.Tame.Scale(id).ToString("F3", ci), FaunaScenario.Tame.Scale(id) < 0.26);
+			yield return Round("habit-used");
+			Check("a base they know: " + fled + " of 5 bolted when it moved", fled <= 1);
+			yield return new WaitForSeconds(1f);
+			Check("calm again after that scare, half of it gone: scale " + FaunaScenario.Tame.Scale(id).ToString("F3", ci), Math.Abs(FaunaScenario.Tame.Scale(id) - 0.625) < 0.01);
+			yield return Round(null);
+			Check("so the next move scares them again from 72 m: " + fled + " of 5 bolted", fled >= 4);
+			w.TestClearPut("mossback");
+			holding = false; holdUpright = false;
 		}
 
 		// the planet maker's kit, a variant of ours, an animal pack built, installed (and one with code, and a bad one), at the main menu
@@ -2216,6 +2270,8 @@ namespace KerbinFauna
 		}
 
 		internal SpeciesDef TestSpecies(string name) => catalogue.Species.Find(s => s.Name == name);
+		internal int TestFled(string species) => herds.Where(h => h.sp.Name == species && h.key.Contains("/put/")).Sum(h => h.herd.A.Count(a => a.Alive && a.State == AnimalState.Flee));
+		internal void TestClearPut(string species) { for (int i = herds.Count - 1; i >= 0; i--) if (herds[i].sp.Name == species && herds[i].key.Contains("/put/")) Despawn(i); }
 		internal bool TestAnySpecies(Predicate<SpeciesDef> p) => catalogue.Species.Exists(p);
 
 		// tests: the placed herds of a species moved by the test (as a pack's behaviour does, OwnsMotion), each headed at `at` just over a trot
