@@ -84,8 +84,9 @@ namespace KerbinFauna
 			if (scenes.Contains("layers")) yield return LayerEditor();
 			if (scenes.Contains("soi")) yield return SoiEditor();
 			if (scenes.Contains("kit")) yield return KitEditor();
+			if (scenes.Contains("text")) yield return TextEditor();
 			if (scenes.Contains("guide")) yield return GuideScene(f.GetValue("glb").Split(';').Select(g => g.Split('=').Last()).ToArray());
-			if (scenes == "editor" || scenes == "swarms" || scenes == "guide" || scenes == "habitats") { Finish(); yield break; }
+			if (scenes == "editor" || scenes == "swarms" || scenes == "guide" || scenes == "habitats" || scenes == "text") { Finish(); yield break; }
 			const string save = "kf_test";
 			Game game = GamePersistence.CreateNewGame(save, scenes.Contains("photo") || scenes.Contains("bestiary") || scenes.Contains("moments") ? Game.Modes.SCIENCE_SANDBOX : Game.Modes.SANDBOX, new GameParameters(), "Squad/Flags/default", GameScenes.SPACECENTER, EditorFacility.VAB);   // photo: R&D for the science
 			HighLogic.CurrentGame = game;
@@ -101,7 +102,7 @@ namespace KerbinFauna
 			yield return WaitFor(() => HighLogic.LoadedSceneIsFlight && FlightGlobals.ready && FlightGlobals.ActiveVessel != null && FaunaWorld.Instance != null, 600f, "flight");
 			yield return new WaitForSecondsRealtime(5f);
 			Note(FaunaWorld.Instance.TestCatalogue());
-			foreach (string s in scenes.Split(',')) if (new[] { "strike", "push", "ram", "behaviour" }.Contains(s.Trim())) yield return ContactScene(s.Trim()); else if (s.Trim() == "kit") yield return KitFlight(); else if (s.Trim() == "habit") yield return HabitScene(); else if (s.Trim() == "finder") yield return FinderScene(); else if (s.Trim() == "layers") yield return LayerFlight(); else if (s.Trim() == "load") yield return LoadScene(); else if (s.Trim() == "soi") yield return SoiFlight(); else if (s.Trim() != "editor" && s.Trim() != "swarms" && s.Trim() != "guide" && s.Trim() != "habitats") yield return Scene(s.Trim());
+			foreach (string s in scenes.Split(',')) if (new[] { "strike", "push", "ram", "behaviour" }.Contains(s.Trim())) yield return ContactScene(s.Trim()); else if (s.Trim() == "kit") yield return KitFlight(); else if (s.Trim() == "habit") yield return HabitScene(); else if (s.Trim() == "placement") yield return PlacementScene(); else if (s.Trim() == "finder") yield return FinderScene(); else if (s.Trim() == "layers") yield return LayerFlight(); else if (s.Trim() == "load") yield return LoadScene(); else if (s.Trim() == "soi") yield return SoiFlight(); else if (s.Trim() != "editor" && s.Trim() != "swarms" && s.Trim() != "guide" && s.Trim() != "habitats" && s.Trim() != "text") yield return Scene(s.Trim());
 			Finish();
 		}
 
@@ -599,6 +600,69 @@ namespace KerbinFauna
 			yield return Round(null);
 			Check("so the next move scares them again from 72 m: " + fled + " of 5 bolted", fled >= 4);
 			w.TestClearPut("mossback");
+			holding = false; holdUpright = false;
+		}
+
+		// the editor's "As text" tab: a typed change kept; broken braces, a value the game refuses and another model file refused, nothing changed
+		IEnumerator TextEditor()
+		{
+			Note("== text: editor"); FaunaWorld.CreatureEditor e = FaunaWorld.CreatureEditor.Instance; int n = 0;
+			void Check(string what, bool ok) => Note((ok ? "  ok: " : "  WRONG: ") + what);
+			IEnumerator Picture(string what) { yield return new WaitForSecondsRealtime(1.2f); ScreenCapture.CaptureScreenshot(Path.Combine(outDir, "text-" + n++.ToString("00") + "-" + what + ".png")); yield return new WaitForSecondsRealtime(0.4f); }
+			e.Open(); e.TrySample(); if (e.node == null) throw new Exception("no sample: " + e.status);
+			e.tab = 6; yield return Picture("shown");
+			Check("it shows the creature's file", e.text != null && e.text.StartsWith("FAUNA_SPECIES", StringComparison.Ordinal));
+			ConfigNode c = e.node.CreateCopy(); c.SetValue("herdMax", "7", true); c.SetValue("seaFloor", "true", true);
+			e.text = c.ToString(); string said = e.KeepText(e.text);
+			Check("a typed change kept: herdMax " + e.node.GetValue("herdMax") + ", seaFloor " + e.node.GetValue("seaFloor") + (said != null ? " (" + said + ")" : ""), said == null && e.node.GetValue("herdMax") == "7" && e.node.GetValue("seaFloor") == "true");
+			string before = e.node.ToString();
+			said = e.KeepText("FAUNA_SPECIES\n{\n\tname = broken\n"); Note("  broken braces: " + said);
+			Check("broken braces refused, nothing changed", said != null && said.Contains("braces") && e.node.ToString() == before);
+			c = e.node.CreateCopy(); c.SetValue("medium", "lava", true); e.text = c.ToString(); said = e.KeepText(e.text); e.textSaid = said; Note("  medium = lava: " + said);
+			yield return Picture("refused");
+			Check("a value the game refuses: refused, nothing changed", said != null && said.Contains("lava") && e.node.ToString() == before);
+			c = e.node.CreateCopy(); c.GetNode("MODEL").SetValue("glb", "Somewhere/else.glb", true); said = e.KeepText(c.ToString()); Note("  another model: " + said);
+			Check("another model file refused", said != null && said.Contains("MODEL") && e.node.ToString() == before);
+			e.text = null; e.textSaid = null; e.node.RemoveValue("seaFloor"); e.Rebuild(); e.Close();
+		}
+
+		// placement for creators (test pack Placement): near the coast, a walker on the sea bed, one of a kind at its spot
+		IEnumerator PlacementScene()
+		{
+			FaunaWorld w = FaunaWorld.Instance; CelestialBody b = FlightGlobals.GetHomeBody();
+			void Check(string what, bool ok) => Note((ok ? "  ok: " : "  WRONG: ") + what);
+			Vector3d Pod() => FlightGlobals.ActiveVessel.GetWorldPos3D();
+			Vector3d Up(Vector3d p) => (p - b.position).normalized;
+			Vector3d East(Vector3d p) => Vector3d.Exclude(Up(p), b.GetWorldSurfacePosition(b.GetLatitude(p), b.GetLongitude(p) + 0.01, 0) - b.GetWorldSurfacePosition(b.GetLatitude(p), b.GetLongitude(p), 0)).normalized;
+			Vector3d Off(Vector3d p, double e, double nth, double h) => East(p) * e + Vector3d.Cross(Up(p), East(p)) * nth + Up(p) * h;
+			double noon = b.GetLongitude(Planetarium.fetch.Sun.position);
+			Note("== placement: near the coast");
+			SpeciesDef cc = w.TestSpecies("coastcrawler"), bed = w.TestSpecies("bedcrawler"), el = w.TestSpecies("elder");
+			if (cc == null || bed == null || el == null) { Note("  WRONG: the test pack is not installed"); yield break; }
+			bool near = Find(w, b, cc, noon, out double la, out double lo);
+			Check("a coast crawler's place " + la.ToString("F2", ci) + ", " + lo.ToString("F2", ci) + ": sea within 600 m", near && FaunaWorld.SeaWithin(b, la, lo, 600));
+			bool inland = Find(w, b, w.TestSpecies("strider"), noon, out double ila, out double ilo, 0, (x, y) => !FaunaWorld.SeaWithin(b, x, y, 3000));
+			Check("grassland 3 km and more from the sea (" + ila.ToString("F2", ci) + ", " + ilo.ToString("F2", ci) + "): no coast crawlers", inland && w.TestDensity(cc, b, ila, ilo) == 0);
+			Note("== placement: the sea bed");
+			if (!Find(w, b, bed, noon, out la, out lo, 0, (x, y) => b.TerrainAltitude(x, y, true) < -20)) { Note("  WRONG: no sea bed"); yield break; }
+			Note("  held at sea over " + (-b.TerrainAltitude(la, lo, true)).ToString("F0", ci) + " m of water at " + la.ToString("F2", ci) + ", " + lo.ToString("F2", ci));
+			Hold(b, la, lo, true); FaunaWorld.TestCraftVelocity = Vector3d.zero;
+			yield return Settle(w, 8f);
+			foreach (string l in w.TestHerds(Pod()).Where(l => l.Contains("bedcrawler")).Take(3)) Note("  " + l);
+			Vector3d crab = w.TestNearestAnimal("bedcrawler", Pod());
+			double depth = b.GetAltitude(crab), ground = b.TerrainAltitude(b.GetLatitude(crab), b.GetLongitude(crab), true);
+			Check("a sea-bed crawler " + (crab - Pod()).magnitude.ToString("F0", ci) + " m off, " + (-depth).ToString("F1", ci) + " m down on a sea floor at " + (-ground).ToString("F1", ci) + " m", crab != Pod() && depth < -2 && Math.Abs(depth - ground) < 1.5);
+			if (crab != Pod()) { Func<Vector3d> at = Smooth(() => w.TestNearestAnimal("bedcrawler", Pod())); Note("  the film's camera " + b.GetAltitude(at() + Off(at(), 9, -9, 3)).ToString("F1", ci) + " m (under water below 0)"); yield return Film("seafloor", at, t => Off(at(), 9 - 0.3 * t, -9, 3), 10f); }
+			Note("== placement: one of a kind");
+			Hold(b, -0.1, -74.7 + 90 / b.Radius * (180 / Math.PI), false); holdUpright = true;
+			yield return WaitFor(() => FlightGlobals.ActiveVessel.Landed, 60f, "landed at the spot");
+			yield return Settle(w, 8f);
+			Vector3d spot = b.GetWorldSurfacePosition(-0.1, -74.7, b.TerrainAltitude(-0.1, -74.7, true));
+			double mean = w.TestMeanDistance("elder", spot, out int count);
+			Check("the Elder: " + count + " animal, " + mean.ToString("F0", ci) + " m from its spot", count == 1 && mean < 250);
+			var subs = new List<FaunaWorld.Subject>(); w.Subjects(Pod(), 600, subs);
+			Check("a photo of it is the moment \"the only one\"", subs.Any(s => s.sp == el && s.moment == Moment.OnlyOne));
+			if (count == 1) { Func<Vector3d> at = Smooth(() => w.TestNearestAnimal("elder", Pod())); yield return Film("unique", at, t => Off(at(), 10, -12 + 0.4 * t, 4), 10f); }
 			holding = false; holdUpright = false;
 		}
 

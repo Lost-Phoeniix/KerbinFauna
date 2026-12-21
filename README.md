@@ -87,6 +87,8 @@ explains it, and a click on any number lets you type it. Unsaved work is asked a
    sea); "Your own kind of place" adds a word of your own, which creatures can then live in.
 8. **Save & share:** saves `GameData/<folder>/<creature>/` with the model and its `.cfg`. It lives in the next flight.
    "My creatures" opens, renames and deletes them.
+9. **As text:** the creature's `.cfg` as text, for every key the tabs don't set. "Keep my changes" checks it first (it must read,
+   pass the game's own checks and keep the model file); refused, nothing changes.
 
 **"Why don't I see it?"** In flight, the paw button in the toolbar says where the nearest animals of a kind are, or why there are none,
 and shows the way. With "Debug: put animals here" ticked on the settings page it can put some in front of you to look at (no science from those), give your own creature a home where you stand,
@@ -167,6 +169,8 @@ FAUNA_SPECIES
     rareChance = 0.1             // optional: share of its herds with one in the rare colouring; left out: the game setting's
     pushesCraft = false          // true: a land animal shoves a craft it walks into, a charging one can break a part (none of ours do)
     ramsBoats = false            // true: a swimmer may ram a boat in its flee radius (none of ours do)
+    seaFloor = false             // true: a walker (medium = land) on the sea bed, at least 2 m under water; hears under water, hunted only by sea-bed hunters
+    unique = false               // true: one of a kind, a single animal at its spot (one spot per world, other homes ignored), never hunted; its photo is the moment "the only one" (onlyOneScience)
     science = 12                 // optional: photo science of both halves (camera, in person); left out: from rarity and size, 1-15 a half
     colour = 0.3, 0.3, 0.3, 1    // placeholder colour while there is no model
 
@@ -181,6 +185,7 @@ FAUNA_SPECIES
         minSlope = 0             // degrees, over 30 m
         maxSlope = 30
         launchSites = true       // also at the space centre and launch sites, which are kept clear otherwise
+        maxCoast = 2000          // only this near the sea (m; leave it out for anywhere)
     }
     HABITAT                      // one herd, always there, whatever the place is like
     {

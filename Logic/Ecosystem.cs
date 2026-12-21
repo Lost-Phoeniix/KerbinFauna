@@ -68,14 +68,14 @@ namespace KerbinFauna.Logic
 		public void Hear(double x, double y, double level, bool underwater)
 		{
 			foreach (Member m in Members)
-				if ((m.Species.Stats.Medium == Medium.Water) == underwater) m.Herd.Hear(x - m.OffsetX, y - m.OffsetY, level, underwater ? Noise.WaterAbsorb : Noise.AirAbsorb);
+				if ((m.Species.Stats.Medium == Medium.Water || m.Species.SeaFloor) == underwater) m.Herd.Hear(x - m.OffsetX, y - m.OffsetY, level, underwater ? Noise.WaterAbsorb : Noise.AirAbsorb);
 		}
 
 		/// <summary>Prey on its list that a land predator can run down: its top speed (measured from the clips in game) at least 1.1 times
 		/// the prey's. Slower, it never caught one in KSP (2026-12-10); offline with the game's speeds a lurcher on h04 (0.92 of its speed)
 		/// and a zerx on h02 (0.98) killed in none of 10 hunts, a gloamer on prey at 0.9 in 72 %. Swimmers lunge, so they keep their list.</summary>
 		public static bool Hunts(SpeciesDef predator, SpeciesDef prey) =>
-			Catalogue.Eats(predator, prey) && (predator.Stats.Medium == Medium.Water || prey.Stats.RunSpeed <= 0.9 * predator.Stats.RunSpeed);
+			!prey.Unique && Catalogue.Eats(predator, prey) && (predator.Stats.Medium == Medium.Water || prey.SeaFloor == predator.SeaFloor && prey.Stats.RunSpeed <= 0.9 * predator.Stats.RunSpeed);   // a walker on the sea bed and one on land never meet
 
 		/// <summary>A land predator takes only prey on the ground; a water predator only swimmers.</summary>
 		public static bool Reachable(SpeciesStats pred, SpeciesStats prey, in Animal a) =>

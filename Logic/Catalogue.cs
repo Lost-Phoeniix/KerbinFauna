@@ -29,6 +29,7 @@ namespace KerbinFauna.Logic
 		public HashSet<string> Tags = Names(null), Biomes = Names(null);
 		public string Body;   // null = any body that maps its biomes to the tags
 		public double Density = 0.1, MinAltitude = -1e9, MaxAltitude = 1e9, MinLatitude = 0, MaxLatitude = 90, MinSlope = 0, MaxSlope = 90;
+		public double MaxCoast = double.PositiveInfinity;   // m: only this near the sea
 		public bool LaunchSites;   // also at the space centre and the launch sites, which are kept clear otherwise
 		public double[] Spot;      // latitude, longitude, radius (m): one herd, always there; null: herds by density wherever the rest fits
 		public double MinHeight = double.NaN, MaxHeight = double.NaN;   // a layer of air (m above sea level): it lives up there, over the habitat's places, and never lands
@@ -79,7 +80,9 @@ namespace KerbinFauna.Logic
 		public string Colour = "0.5,0.5,0.5,1";
 		public string Behaviour;   // its own behaviour's class (a pack's code), or null
 		public double ColourVariation = 1, RareChance = -1;   // its shade differences (times the usual); its herds' chance of a rare one (-1: the game's)
-		public bool PushesCraft, RamsBoats;   // a pack's creature may shove craft it walks into / ram boats; none of ours do
+		public bool PushesCraft, RamsBoats;
+		public bool Unique;     // one of a kind: one animal at each spot (one per world), never hunted
+		public bool SeaFloor;   // a walker (medium land) whose ground is the sea bed: lives under water, hears under water   // a pack's creature may shove craft it walks into / ram boats; none of ours do
 	}
 
 	public sealed class Catalogue
@@ -100,11 +103,11 @@ namespace KerbinFauna.Logic
 			"medium", "flight", "flySpeed", "minFlySpeed", "climbRate", "flyHeight", "flightInterval", "swimDepth", "depthRange",
 			"behaviour",   // a class in a pack's DLL (FaunaBehaviour) that moves it in its own way
 			"colourVariation", "rareChance",   // how much its animals differ in shade (1 the usual); its own chance of a rare colouring (0 to 1)
-			"pushesCraft", "ramsBoats",   // true: a land animal leans on and charges craft in its way / a swimmer may ram a boat
+			"pushesCraft", "ramsBoats", "seaFloor", "unique",   // true: a land animal leans on and charges craft in its way / a swimmer may ram a boat
 			"author", "licence", "source"   // about the model: for people, not read by the game
 		};
 		static readonly HashSet<string> HabitatKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-		{ "tags", "body", "biomes", "density", "minAltitude", "maxAltitude", "minLatitude", "maxLatitude", "minSlope", "maxSlope", "launchSites", "spot", "minHeight", "maxHeight", "minPressure", "maxPressure" };
+		{ "tags", "body", "biomes", "density", "minAltitude", "maxAltitude", "minLatitude", "maxLatitude", "minSlope", "maxSlope", "maxCoast", "launchSites", "spot", "minHeight", "maxHeight", "minPressure", "maxPressure" };
 		static readonly HashSet<string> ModelKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "mu", "glb", "home", "bundle", "asset", "scale", "rotation", "offset", "tint", "lods", "triangles", "hide", "feet", "ik", "school", "schoolPixels", "flock", "flockPixels", "migrationFlock", "migrationSeason", "migrationHeight", "migrationEvery", "migrationSpacing" };   // school: a swimmer drawn as a GPU school of that many fish (FishSchool); schoolPixels: its levels of detail; flock: a flier drawn as a GPU flock of that many birds (BirdFlock); flockPixels: its levels of detail; migration*: swarms of it flying to the equator in its season (Logic/Migration.cs, FaunaWorld.Migration.cs)
 		static readonly HashSet<string> AnimationKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
 		{ "idle", "walk", "run", "graze", "rest", "alert", "eat", "fly", "glide", "takeoff", "land", "swim", "stalk", "die", "walkSpeed", "runSpeed", "runPlay", "measure" };
@@ -159,6 +162,8 @@ namespace KerbinFauna.Logic
 			if (s.ColourVariation < 0) { Warn(n, s.Name + ": colourVariation below 0, 0 used"); s.ColourVariation = 0; }
 			if (n.Get("rareChance") != null && (s.RareChance < 0 || s.RareChance > 1)) { Warn(n, s.Name + ": rareChance is a share from 0 to 1, the game's used"); s.RareChance = -1; }
 			bool.TryParse(n.Get("pushesCraft") ?? "", out s.PushesCraft); bool.TryParse(n.Get("ramsBoats") ?? "", out s.RamsBoats);
+			bool.TryParse(n.Get("seaFloor") ?? "", out s.SeaFloor); bool.TryParse(n.Get("unique") ?? "", out s.Unique);
+			if (s.SeaFloor && t.Medium != Medium.Land) { Warn(n, s.Name + ": seaFloor is for walkers (medium = land); ignored"); s.SeaFloor = false; }
 			D(n, "walkSpeed", ref t.WalkSpeed); D(n, "runSpeed", ref t.RunSpeed); D(n, "accel", ref t.Accel);
 			D(n, "lateralAccel", ref t.LateralAccel); D(n, "pivotRate", ref t.PivotRate); D(n, "fleeRadius", ref t.FleeRadius);
 			t.AlertRadius = t.FleeRadius * 2; D(n, "alertRadius", ref t.AlertRadius);
@@ -203,7 +208,9 @@ namespace KerbinFauna.Logic
 				var h = new Habitat { Tags = Habitat.Names(c.Get("tags")), Biomes = Habitat.Names(c.Get("biomes")), Body = c.Get("body") };
 				D(c, "density", ref h.Density); D(c, "minAltitude", ref h.MinAltitude); D(c, "maxAltitude", ref h.MaxAltitude);
 				D(c, "minLatitude", ref h.MinLatitude); D(c, "maxLatitude", ref h.MaxLatitude);
-				D(c, "minSlope", ref h.MinSlope); D(c, "maxSlope", ref h.MaxSlope); bool.TryParse(c.Get("launchSites") ?? "", out h.LaunchSites);
+				D(c, "minSlope", ref h.MinSlope); D(c, "maxSlope", ref h.MaxSlope); D(c, "maxCoast", ref h.MaxCoast);
+				if (!(h.MaxCoast > 0)) { Warn(n, s.Name + " HABITAT: maxCoast is a distance over 0 m; ignored"); h.MaxCoast = double.PositiveInfinity; }
+				bool.TryParse(c.Get("launchSites") ?? "", out h.LaunchSites);
 				D(c, "minHeight", ref h.MinHeight); D(c, "maxHeight", ref h.MaxHeight);
 				if (double.IsNaN(h.MinHeight) != double.IsNaN(h.MaxHeight) || h.MinHeight > h.MaxHeight) { Warn(n, s.Name + " HABITAT: a layer of air needs minHeight below maxHeight; it lives on the ground there"); h.MinHeight = h.MaxHeight = double.NaN; }
 				D(c, "minPressure", ref h.MinPressure); D(c, "maxPressure", ref h.MaxPressure);
@@ -212,6 +219,14 @@ namespace KerbinFauna.Logic
 				if (c.Get("spot") != null && ((h.Spot = Vec(c.Get("spot"))) == null || h.Spot.Length != 3 || h.Body == null)) { Warn(n, s.Name + " HABITAT: spot needs a body and latitude, longitude, radius (m); skipped"); continue; }
 				if (h.Tags.Count == 0 && h.Body == null) Warn(n, s.Name + " HABITAT: needs tags or body (never matches)");
 				s.Habitats.Add(h);
+			}
+			if (s.Unique)
+			{
+				s.HerdMin = s.HerdMax = 1;
+				if (s.Habitats.RemoveAll(h => h.Spot == null) > 0) Warn(n, s.Name + ": one of a kind (unique) lives only at its spot; its other homes are ignored");
+				var worlds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+				if (s.Habitats.RemoveAll(h => !worlds.Add(h.Body)) > 0) Warn(n, s.Name + ": one of a kind (unique) has one spot per world; the first is kept");
+				if (s.Habitats.Count == 0) Warn(n, s.Name + ": one of a kind (unique) needs a HABITAT with a body and a spot; it never spawns");
 			}
 			if (s.Habitats.Count == 0) Warn(n, s.Name + ": no HABITAT, it never spawns");
 			return s;
@@ -230,9 +245,9 @@ namespace KerbinFauna.Logic
 		}
 
 		// what keeps a habitat from being this place, the nearest miss last
-		enum Miss { World, Place, Latitude, Low, High, Flat, Steep, LaunchSite, None }
+		enum Miss { World, Place, Latitude, Low, High, Flat, Steep, Inland, LaunchSite, None }
 
-		static Miss Fits(Habitat h, string body, string b, HashSet<string> tags, double altitude, double lat, bool launchSite, Func<double> slope)
+		static Miss Fits(Habitat h, string body, string b, HashSet<string> tags, double altitude, double lat, bool launchSite, Func<double> slope, Func<double, bool> seaWithin = null)
 		{
 			if (h.Body != null && !string.Equals(h.Body, body, StringComparison.OrdinalIgnoreCase)) return Miss.World;
 			if (h.Body != null ? h.Biomes.Count > 0 && !h.Biomes.Contains(b) : tags == null || !tags.Overlaps(h.Tags)) return Miss.Place;
@@ -242,11 +257,12 @@ namespace KerbinFauna.Logic
 			if (altitude < h.MinAltitude) return Miss.Low;
 			if (altitude > h.MaxAltitude || h.Layer && altitude > hi) return Miss.High;
 			if (slope != null && (h.MinSlope > 0 || h.MaxSlope < 90)) { double d = slope(); if (d < h.MinSlope) return Miss.Flat; if (d > h.MaxSlope) return Miss.Steep; }
+			if (seaWithin != null && !double.IsInfinity(h.MaxCoast) && !seaWithin(h.MaxCoast)) return Miss.Inland;
 			return launchSite && !h.LaunchSites && !h.Layer ? Miss.LaunchSite : Miss.None;   // the air over the space centre is open
 		}
 
 		/// <summary>Why this species has no herds at a place (spots aside), in words for a player; null: it can live there.</summary>
-		public string Why(SpeciesDef s, string body, string biome, double altitude, double latitude, bool launchSite, Func<double> slope)
+		public string Why(SpeciesDef s, string body, string biome, double altitude, double latitude, bool launchSite, Func<double> slope, Func<double, bool> seaWithin = null)
 		{
 			string b = Norm(biome); HashSet<string> tags = null;
 			if (biomeTags.TryGetValue(body, out var map)) map.TryGetValue(b, out tags);
@@ -254,7 +270,7 @@ namespace KerbinFauna.Logic
 			foreach (Habitat h in s.Habitats)
 			{
 				if (h.Spot != null) continue;
-				Miss m = Fits(h, body, b, tags, altitude, Math.Abs(latitude), launchSite, slope);
+				Miss m = Fits(h, body, b, tags, altitude, Math.Abs(latitude), launchSite, slope, seaWithin);
 				if (m >= best) { best = m; near = h; }
 			}
 			if (near == null) return "It only lives at the spots chosen for it.";
@@ -272,6 +288,7 @@ namespace KerbinFauna.Logic
 					return "The land is too high here (" + N(altitude) + " m). It lives below " + N(near.MaxAltitude) + " m.";
 				case Miss.Flat: return "It is too flat here. It lives on slopes over " + N(near.MinSlope) + "°.";
 				case Miss.Steep: return "It is too steep here. It lives on slopes under " + N(near.MaxSlope) + "°.";
+				case Miss.Inland: return "The sea is too far from here. It lives within " + N(near.MaxCoast) + " m of the sea.";
 				default: return "The space centre and the launch sites are kept clear of animals.";
 			}
 		}
@@ -279,7 +296,7 @@ namespace KerbinFauna.Logic
 		/// <summary>Herds per km² of this species at a place (0 = it doesn't live here; its spots don't count). The best matching habitat wins.</summary>
 		public double Density(SpeciesDef s, string body, string biome, double altitude, double latitude, bool launchSite = false, Func<double> slope = null) => Density(s, body, biome, altitude, latitude, launchSite, slope, out _);
 		/// <summary>The same, and the habitat that won (null: none).</summary>
-		public double Density(SpeciesDef s, string body, string biome, double altitude, double latitude, bool launchSite, Func<double> slope, out Habitat won)
+		public double Density(SpeciesDef s, string body, string biome, double altitude, double latitude, bool launchSite, Func<double> slope, out Habitat won, Func<double, bool> seaWithin = null)
 		{
 			won = null;
 			string b = Norm(biome);
@@ -288,7 +305,7 @@ namespace KerbinFauna.Logic
 			double best = 0, lat = Math.Abs(latitude);
 			foreach (Habitat h in s.Habitats)
 			{
-				if (h.Spot == null && h.Density > best && Fits(h, body, b, tags, altitude, lat, launchSite, slope) == Miss.None) { best = h.Density; won = h; }
+				if (h.Spot == null && h.Density > best && Fits(h, body, b, tags, altitude, lat, launchSite, slope, seaWithin) == Miss.None) { best = h.Density; won = h; }
 			}
 			return best;
 		}

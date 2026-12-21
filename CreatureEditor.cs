@@ -23,7 +23,7 @@ namespace KerbinFauna
 			const int Layer = 8;   // as the Bestiary's card pictures: the stage has its own camera and lights on it
 			const string Lock = "KerbinFaunaCreatureEditor";
 			const float Panel = 420f;
-			static readonly string[] tabs = { "Model", "Animations", "Detail", "Behaviour", "Home", "Save & share" };
+			static readonly string[] tabs = { "Model", "Animations", "Detail", "Behaviour", "Home", "Save & share", "As text" };
 			static readonly string[] tags = { "grassland", "upland", "mountain", "desert", "badland", "tundra", "shore", "ice", "forest", "swamp", "ocean" };
 			static string GameData => Path.Combine(KSPUtil.ApplicationRootPath, "GameData");
 
@@ -403,7 +403,7 @@ namespace KerbinFauna
 					ConfigNode m = node.GetNode("MODEL");
 					foreach (ConfigNode h in node.GetNodes("HABITAT"))
 						if (node.GetValue("medium") == "water") h.SetValue("maxAltitude", N(-F(node, "swimDepth", 6f) - 6f), true);   // water deep enough for it
-						else if (F(h, "maxAltitude", 0f) < 0f) h.RemoveValue("maxAltitude");
+						else if (F(h, "maxAltitude", 0f) < 0f && node.GetValue("seaFloor") != "true") h.RemoveValue("maxAltitude");   // a sea-floor walker keeps its depth
 					Drop();
 					if (node.GetValue("medium") != "air") m.RemoveValue("flock"); if (node.GetValue("medium") != "water") m.RemoveValue("school");
 					string key = modelKey + "|" + m.GetValue("triangles") + "|" + m.GetValue("lods");
@@ -967,7 +967,7 @@ namespace KerbinFauna
 					if (draft.GetNode("FAUNA_SPECIES") is ConfigNode d && GUILayout.Button("Go on with " + Called(d) + " (not saved)", GUILayout.Height(34))) next = () => Edit(d, draft.GetValue("file"));
 					GUILayout.Space(12); PackPart(); GUILayout.Space(12); InstallPart(); GUILayout.Space(12); PlacesPart();
 				}
-				else switch (tab) { case 0: ModelTab(); break; case 1: ClipsTab(); break; case 2: DetailTab(); break; case 3: BehaviourTab(); break; case 4: HomeTab(); break; default: SaveTab(); break; }
+				else switch (tab) { case 0: ModelTab(); break; case 1: ClipsTab(); break; case 2: DetailTab(); break; case 3: BehaviourTab(); break; case 4: HomeTab(); break; case 5: SaveTab(); break; default: TextTab(); break; }
 				GUILayout.EndScrollView();
 				if (node != null) foreach (string w in warnings) GUILayout.Label(w, warn);
 				if (status.Length > 0) GUILayout.Label(status, warn);
@@ -975,7 +975,7 @@ namespace KerbinFauna
 				{
 					GUILayout.BeginHorizontal();
 					GUILayout.Label(missing.Length > 0 ? "Still missing: " + missing : Unsaved ? "Nothing is missing. Not saved yet." : "", missing.Length > 0 ? warn : small);
-					if (tab < 5 && GUILayout.Button("Next: " + tabs[tab + 1], GUILayout.Width(150))) next = () => { tab++; cutting = false; scroll = Vector2.zero; status = ""; };
+					if (tab < tabs.Length - 1 && GUILayout.Button("Next: " + tabs[tab + 1], GUILayout.Width(150))) next = () => { tab++; cutting = false; scroll = Vector2.zero; status = ""; };
 					GUILayout.EndHorizontal();
 				}
 				GUILayout.EndArea();
@@ -1380,6 +1380,10 @@ namespace KerbinFauna
 					GUILayout.EndScrollView();
 				}
 				Choice("Moves", node, "medium", "land", "land", "air", "water");
+				if (!air && !water) { bool floor = node.GetValue("seaFloor") == "true"; if (GUILayout.Toggle(floor, " Walks on the sea floor, under water") != floor) { if (floor) node.RemoveValue("seaFloor"); else node.SetValue("seaFloor", "true", true); } }
+				else node.RemoveValue("seaFloor");
+				bool one = node.GetValue("unique") == "true";
+				if (GUILayout.Toggle(one, " One of a kind: a single animal, only at its spots (one per world; Home tab), never hunted") != one) { if (one) node.RemoveValue("unique"); else node.SetValue("unique", "true", true); }
 				if (air) { Choice("Flies", node, "flight", "sometimes", "sometimes", "always"); Slide("Flying speed", node, "flySpeed", 12f, 2f, 60f, " m/s", true); Slide("Slowest", node, "minFlySpeed", 6f, 1f, 60f, " m/s", true); Slide("Flying height", node, "flyHeight", 40f, 5f, 2000f, " m", true); }
 				if (water) { Slide("Swimming speed", node, "walkSpeed", 1.4f, 0.1f, 10f, " m/s", true); Slide("Fleeing speed", node, "runSpeed", 10f, 0.2f, 25f, " m/s", true); Slide("Depth", node, "swimDepth", 6f, 1f, 200f, " m", true); }
 				if (air || water)
@@ -1424,6 +1428,39 @@ namespace KerbinFauna
 				GUILayout.Space(6); GUILayout.Label("Press \"" + (swarm ? "Swarm" : "Herd") + "\" below the picture to watch them live by these settings.", small);
 			}
 
+			// the creature's .cfg as text: typed changes are kept only when they read and pass the game's own checks, and keep the model file
+			internal string text, textSaid; string textShown;
+			void TextTab()
+			{
+				GUILayout.Label("The creature as it will be saved. Change anything, then \"Keep my changes\": they are checked first. Everything the other tabs can't set goes here (README, \"Add a creature\").", small);
+				if (text == null || text == textShown && textShown != node.ToString()) text = textShown = node.ToString();   // untouched: follows the other tabs
+				text = GUILayout.TextArea(text, GUILayout.MinHeight(380));
+				GUILayout.BeginHorizontal();
+				if (GUILayout.Button("Keep my changes")) next = () => { textSaid = KeepText(text); if (textSaid == null) { text = null; textSaid = "Kept."; } };
+				if (GUILayout.Button("Throw them away")) next = () => { text = null; textSaid = null; };
+				GUILayout.EndHorizontal();
+				if (textSaid != null) GUILayout.Label(textSaid, textSaid == "Kept." ? small : warn);
+			}
+
+			/// <summary>Takes typed text as the creature: null when kept, else why not (nothing changed then).</summary>
+			internal string KeepText(string typed)
+			{
+				string bare = string.Join("\n", typed.Split('\n').Select(l => l.IndexOf("//", StringComparison.Ordinal) is int c && c >= 0 ? l.Substring(0, c) : l).ToArray());
+				if (bare.Count(ch => ch == '{') != bare.Count(ch => ch == '}')) return "The braces { } don't pair up: " + bare.Count(ch => ch == '{') + " open, " + bare.Count(ch => ch == '}') + " close.";   // KSP's reader takes an unclosed node
+				ConfigNode read;
+				try { read = ConfigNode.Parse(typed); } catch (Exception e) { return "It doesn't read as a config file: " + e.Message; }
+				ConfigNode s = read?.GetNode("FAUNA_SPECIES");
+				if (s == null || read.nodes.Count != 1 || read.values.Count != 0) return "It needs to be one FAUNA_SPECIES { ... } and nothing else (check the braces).";
+				foreach (string k in new[] { "glb", "mu", "bundle", "asset" })
+					if (s.GetNode("MODEL")?.GetValue(k) != node.GetNode("MODEL")?.GetValue(k)) return "The model file (MODEL " + k + ") is the editor's: open another model on the Model tab instead.";
+				var c = new Catalogue();
+				c.Load(new[] { Copy(s, "") }, Nodes("FAUNA_BIOMES"), null);
+				List<string> bad = c.Warnings.Where(w => !w.Contains("is not installed")).ToList();
+				if (c.Species.Count != 1 || bad.Count > 0) return "Not kept: " + (bad.Count > 0 ? string.Join(" | ", bad.ToArray()) : "the game can't read it as a creature.");
+				node.ClearData(); s.CopyTo(node); Rebuild();
+				return null;
+			}
+
 			void SaveTab()
 			{
 				Field("Name", "title"); Field("Model by", "author"); Field("Licence", "licence"); Field("From", "source");
@@ -1450,10 +1487,10 @@ namespace KerbinFauna
 
 			// what will be saved, in words, to check before saving: every value set, each home, and the heights of each layer of air
 			static readonly Dictionary<string, string> homeWords = new Dictionary<string, string> { { "body", "on" }, { "biomes", "in" }, { "tags", "where there is" }, { "density", "herds per km²:" }, { "minHeight", "air from" }, { "maxHeight", "to" }, { "minPressure", "where the air is from (kPa)" }, { "maxPressure", "to (kPa)" },
-				{ "minAltitude", "land not below" }, { "maxAltitude", "not above" }, { "minSlope", "slopes from" }, { "maxSlope", "to" }, { "minLatitude", "from the equator" }, { "maxLatitude", "to" }, { "launchSites", "at the space centre:" }, { "spot", "a spot (lat, lon, m):" } };
+				{ "minAltitude", "land not below" }, { "maxAltitude", "not above" }, { "minSlope", "slopes from" }, { "maxSlope", "to" }, { "maxCoast", "not farther from the sea than (m)" }, { "minLatitude", "from the equator" }, { "maxLatitude", "to" }, { "launchSites", "at the space centre:" }, { "spot", "a spot (lat, lon, m):" } };
 			static readonly Dictionary<string, string> words = new Dictionary<string, string> { { "name", "File name" }, { "title", "Name" }, { "medium", "Lives in" }, { "diet", "Eats" }, { "activity", "Awake" },
 				{ "size", "Size (m)" }, { "mass", "Weight (kg)" }, { "herdMin", "Herds from" }, { "herdMax", "to" }, { "fleeRadius", "Runs from you at (m)" }, { "flight", "Flies" }, { "author", "Model by" },
-				{ "licence", "Licence" }, { "source", "From" }, { "walkSpeed", "Walks (m/s)" }, { "runSpeed", "Runs (m/s)" }, { "flySpeed", "Flies at (m/s)" }, { "flyHeight", "Flies up to (m)" }, { "prey", "Hunts" } };
+				{ "licence", "Licence" }, { "seaFloor", "On the sea floor" }, { "unique", "One of a kind" }, { "source", "From" }, { "walkSpeed", "Walks (m/s)" }, { "runSpeed", "Runs (m/s)" }, { "flySpeed", "Flies at (m/s)" }, { "flyHeight", "Flies up to (m)" }, { "prey", "Hunts" } };
 			void Summary()
 			{
 				GUILayout.Space(10); GUILayout.Label("Check it before you save", head);

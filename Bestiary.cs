@@ -118,7 +118,7 @@ namespace KerbinFauna
 				rows.Add(new DialogGUIGridLayout(new RectOffset(0, 0, 4, 12), new Vector2(160f, 250f), new Vector2(8f, 8f), GridLayoutGroup.Corner.UpperLeft,
 					GridLayoutGroup.Axis.Horizontal, TextAnchor.UpperLeft, GridLayoutGroup.Constraint.FixedColumnCount, 5, here.Select(s => Card(s, b)).ToArray()));
 				// the moments of this world as badges: lit once photographed (a creator's 0 science switches one off)
-				string badges = string.Join("   ", Enumerable.Range(1, Photo.MomentTitle.Length - 1).Where(m => Photo.MomentScience[m] > 0 && (m != (int)Moment.Rare || FaunaParams.Rares()))
+				string badges = string.Join("   ", Enumerable.Range(1, Photo.MomentTitle.Length - 1).Where(m => Photo.MomentScience[m] > 0 && (m != (int)Moment.Rare || FaunaParams.Rares()) && (m != (int)Moment.OnlyOne || here.Any(s => s.Unique)))
 					.Select(m => Moments.Contains(b.bodyName + ":" + (Moment)m) ? "<color=#8fe08f>[ " + Photo.MomentTitle[m] + " ]</color>" : "<color=#666666>[ " + Photo.MomentTitle[m] + " ]</color>").ToArray());
 				rows.Add(new DialogGUILabel("Moments: " + badges, true));
 			}

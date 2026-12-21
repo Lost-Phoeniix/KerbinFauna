@@ -165,7 +165,7 @@ namespace KerbinFauna
 				D(n, "cellSize", ref cellSize); D(n, "spawnRadius", ref spawnRadius); D(n, "despawnRadius", ref despawnRadius);
 				D(n, "nearRange", ref nearRange); D(n, "vesselFleeSpeed", ref vesselFleeSpeed); D(n, "densityScale", ref densityScale); D(n, "photoScience", ref PhotoScience);
 				D(n, "huntScience", ref Photo.MomentScience[1]); D(n, "killScience", ref Photo.MomentScience[2]); D(n, "roostScience", ref Photo.MomentScience[3]);
-				D(n, "stampedeScience", ref Photo.MomentScience[4]); D(n, "migrationScience", ref Photo.MomentScience[5]); D(n, "rareScience", ref Photo.MomentScience[6]);
+				D(n, "stampedeScience", ref Photo.MomentScience[4]); D(n, "migrationScience", ref Photo.MomentScience[5]); D(n, "rareScience", ref Photo.MomentScience[6]); D(n, "onlyOneScience", ref Photo.MomentScience[7]);
 				I(n, "maxAnimals", ref maxAnimals); I(n, "groundSamplesPerFrame", ref groundSamplesPerFrame); I(n, "drawLayer", ref drawLayer); I(n, "nearMax", ref nearMax);
 				foreach (string s in (n.GetValue("disabledSpecies") ?? "").Split(',')) if (s.Trim().Length > 0) disabledSpecies.Add(s.Trim());
 				foreach (string s in (n.GetValue("disabledBodies") ?? "").Split(',')) if (s.Trim().Length > 0) disabledBodies.Add(s.Trim());
@@ -995,12 +995,12 @@ namespace KerbinFauna
 		double Density(CelestialBody b, SpeciesDef s, double lat, double lon, out Habitat layer)
 		{
 			double alt = b.TerrainAltitude(lat, lon, true);
-			double d = catalogue.Density(s, b.bodyName, ScienceUtil.GetExperimentBiome(b, lat, lon), alt, lat, s.Stats.Medium != Medium.Water && InClearing(b, lat, lon), () => Slope(b, lat, lon), out Habitat won);
+			double d = catalogue.Density(s, b.bodyName, ScienceUtil.GetExperimentBiome(b, lat, lon), alt, lat, s.Stats.Medium != Medium.Water && InClearing(b, lat, lon), () => Slope(b, lat, lon), out Habitat won, d => SeaWithin(b, lat, lon, d));
 			layer = won != null && won.Layer && s.Stats.Medium == Medium.Air ? won : null;
 			return layer != null || Stands(b, s, alt) ? d : 0;
 		}
 
-		static bool Stands(CelestialBody b, SpeciesDef s, double alt) => s.Stats.Medium == Medium.Water ? b.ocean && alt <= -(s.Stats.SwimDepth + s.Stats.DepthRange + 2) : !b.ocean || alt >= 0;
+		static bool Stands(CelestialBody b, SpeciesDef s, double alt) => s.Stats.Medium == Medium.Water ? b.ocean && alt <= -(s.Stats.SwimDepth + s.Stats.DepthRange + 2) : s.SeaFloor ? b.ocean && alt <= -2 : !b.ocean || alt >= 0;
 
 		// degrees, over 30 m
 		internal static double Slope(CelestialBody b, double lat, double lon)
@@ -1008,6 +1008,27 @@ namespace KerbinFauna
 			double d = 15 / b.Radius * (180 / Math.PI), o = d / Math.Max(Math.Cos(lat * Math.PI / 180), 1e-3);
 			double n = b.TerrainAltitude(lat + d, lon, true) - b.TerrainAltitude(lat - d, lon, true), e = b.TerrainAltitude(lat, lon + o, true) - b.TerrainAltitude(lat, lon - o, true);
 			return Math.Atan(Math.Sqrt(n * n + e * e) / 30) * (180 / Math.PI);
+		}
+
+		// is there sea within d m of here? Rings at a quarter, half, three quarters and all of d, 16 points each, cached on a 250 m grid.
+		// shortcut: an inlet narrower than about 0.4 d between two points of the outer ring is missed, sample finer if creators need it
+		static readonly Dictionary<string, bool> seaNear = new Dictionary<string, bool>();
+		internal static bool SeaWithin(CelestialBody b, double lat, double lon, double d)
+		{
+			if (!b.ocean) return false;
+			double g = 250 / b.Radius * (180 / Math.PI);
+			string key = b.bodyName + " " + Math.Round(lat / g) + " " + Math.Round(lon / g) + " " + d;
+			if (seaNear.TryGetValue(key, out bool near)) return near;
+			if (seaNear.Count > 100000) seaNear.Clear();
+			near = b.TerrainAltitude(lat, lon, true) < 0;
+			double cos = Math.Max(Math.Cos(lat * Math.PI / 180), 1e-3);
+			for (int r = 1; r <= 4 && !near; r++)
+				for (int k = 0; k < 16 && !near; k++)
+				{
+					double a = k * Math.PI / 8, m = d * r / 4 / b.Radius * (180 / Math.PI);
+					near = b.TerrainAltitude(lat + m * Math.Cos(a), lon + m * Math.Sin(a) / cos, true) < 0;
+				}
+			return seaNear[key] = near;
 		}
 
 		// by density, or within a spot chosen for it
@@ -1134,7 +1155,7 @@ namespace KerbinFauna
 				if (nu > 0.2) { h.slopeX[i] = -Vector3d.Dot(n, (HerdWorld(h, 1, 0) - o).normalized) / nu; h.slopeY[i] = -Vector3d.Dot(n, (HerdWorld(h, 0, 1) - o).normalized) / nu; }
 			}
 			else g = b.TerrainAltitude(lat, lon, true);   // no drawn quad there (yet)
-			if (b.ocean && h.sp.Stats.Medium != Medium.Water && g < 0) { g = 0; h.slopeX[i] = h.slopeY[i] = 0; }   // land animals stand on the water surface at most; swimmers keep the sea floor
+			if (b.ocean && h.sp.Stats.Medium != Medium.Water && !h.sp.SeaFloor && g < 0) { g = 0; h.slopeX[i] = h.slopeY[i] = 0; }   // land animals stand on the water surface at most; swimmers keep the sea floor
 			if (g < h.floor) { g = h.floor; h.slopeX[i] = h.slopeY[i] = 0; }   // in a layer of air: its floor (NaN: never)
 			h.ground[i] = g;
 		}

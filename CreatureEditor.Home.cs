@@ -95,7 +95,8 @@ namespace KerbinFauna
 				if (any == null && t.HasValue("tags")) next = () => { t.SetValue("density", node.GetNode("HABITAT")?.GetValue("density") ?? "0.1", true); node.AddNode(t); };
 				else if (any != null && !t.HasValue("tags")) next = () => node.RemoveNode(t);
 				List<string> on = Listed(t, "tags");
-				if (on.Count > 0 && water != on.Contains("ocean") && (water || on.Count == 1)) GUILayout.Label(water ? "A swimmer needs ocean." : "Only swimmers live in the ocean.", warn);
+				bool wet = water || node.GetValue("seaFloor") == "true";
+				if (on.Count > 0 && wet != on.Contains("ocean") && (wet || on.Count == 1)) GUILayout.Label(wet ? (water ? "A swimmer" : "A sea-floor walker") + " needs ocean." : "Only swimmers and sea-floor walkers live in the ocean.", warn);
 				GUILayout.Label("Worlds whose maker noted such places: for now " + string.Join(", ", Nodes("FAUNA_BIOMES").Select(n => n.Get("body")).Distinct().ToArray()) + ". No world has the grey ones.", small);
 				if (any != null && on.Count > 0 && (tagged = GUILayout.Toggle(tagged, " How many, how high, how steep"))) Numbers(any, water, Worlds().FirstOrDefault(w => w.isHomeWorld));
 
@@ -167,6 +168,9 @@ namespace KerbinFauna
 				{
 					Range("Not below", "Not above", h, "minAltitude", "maxAltitude", 0f, 6000f, 0f, 6000f, " m");
 					Range("Not flatter than", "Not steeper than", h, "minSlope", "maxSlope", 0f, 90f, 0f, 90f, "°");
+					bool coast = h.HasValue("maxCoast");
+					if (GUILayout.Toggle(coast, " Only near the sea") != coast) { if (coast) h.RemoveValue("maxCoast"); else h.SetValue("maxCoast", "2000", true); }
+					if (coast) Slide("Not farther from the sea than", h, "maxCoast", 2000f, 100f, 20000f, " m", true);
 					bool sites = h.GetValue("launchSites") == "true";
 					if (GUILayout.Toggle(sites, " At the space centre and launch sites too") != sites) { if (sites) h.RemoveValue("launchSites"); else h.SetValue("launchSites", "true", true); }
 				}
