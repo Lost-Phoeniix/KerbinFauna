@@ -103,7 +103,7 @@ namespace KerbinFauna
 			yield return WaitFor(() => HighLogic.LoadedSceneIsFlight && FlightGlobals.ready && FlightGlobals.ActiveVessel != null && FaunaWorld.Instance != null, 600f, "flight");
 			yield return new WaitForSecondsRealtime(5f);
 			Note(FaunaWorld.Instance.TestCatalogue());
-			foreach (string s in scenes.Split(',')) if (new[] { "strike", "push", "ram", "behaviour" }.Contains(s.Trim())) yield return ContactScene(s.Trim()); else if (s.Trim() == "kit") yield return KitFlight(); else if (s.Trim() == "habit") yield return HabitScene(); else if (s.Trim() == "placement") yield return PlacementScene(); else if (s.Trim() == "habitsave") yield return HabitSaveScene(); else if (s.Trim() == "finder") yield return FinderScene(); else if (s.Trim() == "layers") yield return LayerFlight(); else if (s.Trim() == "load") yield return LoadScene(); else if (s.Trim() == "soi") yield return SoiFlight(); else if (s.Trim() != "editor" && s.Trim() != "swarms" && s.Trim() != "guide" && s.Trim() != "habitats" && s.Trim() != "text" && s.Trim() != "tour") yield return Scene(s.Trim());
+			foreach (string s in scenes.Split(',')) if (s.Trim().StartsWith("obstacles", StringComparison.Ordinal)) yield return ObstacleScene(s.Trim()); else if (new[] { "strike", "push", "ram", "behaviour" }.Contains(s.Trim())) yield return ContactScene(s.Trim()); else if (s.Trim() == "kit") yield return KitFlight(); else if (s.Trim() == "habit") yield return HabitScene(); else if (s.Trim() == "placement") yield return PlacementScene(); else if (s.Trim() == "habitsave") yield return HabitSaveScene(); else if (s.Trim() == "finder") yield return FinderScene(); else if (s.Trim() == "layers") yield return LayerFlight(); else if (s.Trim() == "load") yield return LoadScene(); else if (s.Trim() == "soi") yield return SoiFlight(); else if (s.Trim() != "editor" && s.Trim() != "swarms" && s.Trim() != "guide" && s.Trim() != "habitats" && s.Trim() != "text" && s.Trim() != "tour") yield return Scene(s.Trim());
 			Finish();
 		}
 
@@ -323,7 +323,7 @@ namespace KerbinFauna
 			FaunaWorld.UnloadAfter = 20;
 			double lat = 0, lon = 0;
 			if (!Find(w, mun, w.TestSpecies("Munling"), 0, out lat, out lon)) Note("  WRONG: no Munling place on the Mun");
-			Hold(mun, lat, lon, false); FlightGlobals.fetch.SetVesselPosition(FlightGlobals.Bodies.IndexOf(mun), lat, lon, 5.0, Vector3.zero, false, true);
+			Hold(mun, lat, lon, false); FlightGlobals.fetch.SetVesselPosition(FlightGlobals.Bodies.IndexOf(mun), lat, lon, 5.0, Vector3.zero, false, true); KeepHold();
 			yield return WaitFor(() => FlightGlobals.ActiveVessel != null && FlightGlobals.ActiveVessel.mainBody == mun, 60f, "reaching the Mun");
 			yield return new WaitForSecondsRealtime(10f);
 			Note("  on the Mun: " + string.Join("; ", w.TestHerds(FlightGlobals.ActiveVessel.GetWorldPos3D()).Take(3).ToArray()));
@@ -379,7 +379,7 @@ namespace KerbinFauna
 				double above = mid - b.TerrainAltitude(lat, lon, true);
 				if (FlightGlobals.ActiveVessel.mainBody != b)
 				{
-					Hold(b, lat, lon, false, above); FlightGlobals.fetch.SetVesselPosition(FlightGlobals.Bodies.IndexOf(b), lat, lon, mid, Vector3.zero, false, true);
+					Hold(b, lat, lon, false, above); FlightGlobals.fetch.SetVesselPosition(FlightGlobals.Bodies.IndexOf(b), lat, lon, mid, Vector3.zero, false, true); KeepHold();
 					yield return WaitFor(() => FlightGlobals.ActiveVessel != null && FlightGlobals.ActiveVessel.mainBody == b, 60f, "reaching " + world);
 				}
 				Hold(b, lat, lon, false, above);
@@ -450,6 +450,146 @@ namespace KerbinFauna
 			ship.Save(path);
 			return path;
 		}
+
+		// obstacles[@body]: land animals and Parallax's trees and rocks. The rounds they walk round are marked in red at the real trunks and rocks
+		// (picture), then a herd bolts through them twice, first as before (no obstacles), then with them: filmed, bodies in trunks counted
+		IEnumerator ObstacleScene(string id)
+		{
+			FaunaWorld w = FaunaWorld.Instance; int e = id.IndexOf('@');
+			CelestialBody b = e > 0 ? FlightGlobals.GetBodyByName(id.Substring(e + 1)) : FlightGlobals.GetHomeBody();
+			string film = "obstacles-" + b.bodyName, kind = e > 0 ? "strider" : "mossback";
+			void Check(string what, bool ok) => Note((ok ? "  ok: " : "  WRONG: ") + what);
+			double lat = -0.220, lon = -74.808;   // the oak wood by KSC
+			if (e > 0) { lat = 5; lon = b.GetLongitude(Planetarium.fetch.Sun.position) - 35; }
+			Note("== " + id + ": " + kind + "s at " + lat.ToString("F2", ci) + ", " + lon.ToString("F2", ci));
+			double above = e > 0 ? 40 : 1.5;   // over the slabs: held low it crashed into one (KSP 2026-12-22)
+			Hold(b, lat, lon, false, above); FaunaWorld.TestCraftVelocity = Vector3d.zero;
+			if (FlightGlobals.ActiveVessel.mainBody != b)
+			{
+				FlightGlobals.fetch.SetVesselPosition(FlightGlobals.Bodies.IndexOf(b), lat, lon, above, Vector3.zero, false, true); KeepHold();
+				yield return WaitFor(() => FlightGlobals.ActiveVessel != null && FlightGlobals.ActiveVessel.mainBody == b, 60f, "reaching " + b.bodyName);
+				yield return new WaitForSecondsRealtime(10f);
+				Hold(b, lat, lon, false, above);
+			}
+			yield return Settle(w, 10f);
+			Vector3d Spot() => b.GetWorldSurfacePosition(lat, lon, b.TerrainAltitude(lat, lon, true));
+			Vector3d Up() => (Spot() - b.position).normalized;
+			Vector3d Sun() => Vector3d.Exclude(Up(), Planetarium.fetch.Sun.position - Spot()).normalized;
+			// the herd is sent straight at one: the nearest tree, the widest slab
+			SpeciesDef sp = w.TestSpecies(kind);
+			List<ParallaxTrees.Round> there = ParallaxTrees.InTheWay(Spot(), 200, (float)sp.Height, at => FaunaWorld.OverGround(b, at)).Where(r => (r.at - (Vector3)Spot()).magnitude > 12).ToList();
+			Check("trees or rocks there", there.Count > 0);
+			if (there.Count == 0) yield break;
+			ParallaxTrees.Round aim = e > 0 ? there.OrderByDescending(r => r.radius).First() : there.OrderBy(r => (r.at - (Vector3)Spot()).magnitude).First();
+			Vector3 aimLocal = b.transform.InverseTransformPoint(aim.at);
+			Vector3d Aimed() => b.transform.TransformPoint(aimLocal);
+			Note("  sent at one " + (2 * aim.radius).ToString("F1", ci) + " m wide");
+			int parts = FlightGlobals.ActiveVessel.parts.Count;
+			foreach (bool on in new[] { false, true })
+			{
+				FaunaWorld.TestObstruct = on; FaunaWorld.PostsWorst = 0;
+				Vector3d side = Vector3d.Cross(Up(), Sun());
+				if (!w.TestSpawn(kind, Aimed() + side * (aim.radius + 16), 12, true)) { Check("a herd", false); yield break; }
+				yield return new WaitForSeconds(4f);
+				FaunaWorld.LiveHerd h = w.TestPutHerd(kind);
+				FaunaWorld.FromWorld(h, Spot(), out double sx, out double sy);
+				List<Post> all = FaunaWorld.PostsRound(h, Aimed(), 200);
+				if (!on) File.WriteAllLines(Path.Combine(outDir, film + "-rocks.csv"), all.Select(p => p.X.ToString("F2", ci) + "," + p.Y.ToString("F2", ci) + "," + p.R.ToString("F2", ci) + "," + p.Height.ToString("F2", ci)).ToArray());   // real ground for tests/ObstacleTests
+				if (!on)
+				{
+					Note("  " + ParallaxTrees.Seen + "; in the way of a " + kind + " within 200 m: " + all.Count + (all.Count > 0 ? ", radius " + all.Min(p => p.R).ToString("F2", ci) + " to " + all.Max(p => p.R).ToString("F2", ci) + " m, up to " + all.Max(p => p.Height).ToString("F1", ci) + " m tall" : ""));
+					// the nearest marked: a red drum as wide as the round, half a metre up
+					var marks = new List<GameObject>(); Material red = new Material(Shader.Find("Unlit/Color") ?? Shader.Find("KSP/Unlit")) { color = Color.red };
+					List<ParallaxTrees.Round> near = ParallaxTrees.InTheWay(Aimed(), 60, (float)h.sp.Height, at => FaunaWorld.OverGround(b, at)).OrderBy(r => (r.at - (Vector3)Aimed()).magnitude).Take(60).ToList();
+					foreach (ParallaxTrees.Round r in near)
+					{
+						GameObject g = GameObject.CreatePrimitive(PrimitiveType.Cylinder); Destroy(g.GetComponent<Collider>());
+						g.GetComponent<Renderer>().sharedMaterial = red; g.transform.up = Up(); g.transform.position = r.at + (Vector3)Up() * 0.5f; g.transform.localScale = new Vector3(2 * r.radius, 0.15f, 2 * r.radius);
+						marks.Add(g);
+					}
+					Vector3 first = b.transform.InverseTransformPoint(near[0].at);
+					yield return Shot(film + "-marks-close", () => b.transform.TransformPoint(first), Sun() * 7 + side * 3 + Up() * 4);
+					yield return Shot(film + "-marks", Aimed, Sun() * 30 + Up() * 22);
+					foreach (GameObject g in marks) Destroy(g);
+				}
+				else Note("  counted for the herd: " + (h.herd.Posts?.Posts.Count ?? 0) + " to go round, the low rest to step onto, look-ups up to " + FaunaWorld.PostsWorst.ToString("F2", ci) + " ms");
+				double wide = Math.Min(h.sp.Width, h.sp.Length) / 2, ends = h.sp.Length / 2 - wide, deepest = 0; bool watch = true; var through = new HashSet<int>(); int left = 0, frames = 0; float highest = 0;
+				// the rocks' real shapes too, not the rounds the herd knows: a collider each, felt for from above at its chest, middle and rump
+				var shapes = new GameObject("KF test rocks"); shapes.transform.SetParent(b.transform, false); const int layer = 31;
+				ParallaxTrees.Visit(Aimed(), 90, true, 0.15f * (float)h.sp.Height, (mesh, m, r) =>
+				{
+					var g = new GameObject("rock") { layer = layer }; g.transform.position = m.MultiplyPoint3x4(Vector3.zero); g.transform.rotation = m.rotation; g.transform.localScale = m.lossyScale;
+					g.transform.SetParent(shapes.transform, true); g.AddComponent<MeshCollider>().sharedMesh = mesh;
+				});
+				int felt = 0, sunk = 0; float worst = 0; var who = new HashSet<int>();
+				void Feel(int i)
+				{
+					Animal a = h.herd.A[i]; Vector3 up = Up(); float knee = 0.15f * (float)h.sp.Height, belly = 0.7f * (float)h.sp.Height;
+					foreach (double along in new[] { -0.35, 0, 0.35 })
+					{
+						Vector3 foot = FaunaWorld.SpotWorld(h, a.X + along * h.sp.Length * Math.Cos(a.Heading), a.Y + along * h.sp.Length * Math.Sin(a.Heading), h.shownAlt[i]);
+						felt++;
+						if (!Physics.Raycast(foot + up * (belly + (e > 0 ? 5 : 0)), -up, out RaycastHit hit, belly + (e > 0 ? 5 : 0) - knee, 1 << layer)) continue;   // nothing over its knee; rocks from 5 m over it (under trees that finds branches)
+						sunk++; who.Add(i); worst = Mathf.Max(worst, belly + (e > 0 ? 5 : 0) - hit.distance);
+					}
+				}
+				// held between rocks: less than 5 m on in 3 s of fleeing
+				int stuck = 0, spells = 0; double sinceT = -1; var fromX = new double[h.herd.A.Length]; var fromY = new double[h.herd.A.Length]; var ran = new bool[h.herd.A.Length];
+				IEnumerator Watch()
+				{
+					while (watch)
+					{
+						for (int i = 0; i < ran.Length; i++) ran[i] &= h.herd.A[i].State == AnimalState.Flee;
+						if (Time.time - sinceT > 3)
+						{
+							for (int i = 0; i < ran.Length; i++)
+							{
+								Animal a = h.herd.A[i];
+								if (ran[i]) { spells++; if (Herd.Dist(a.X - fromX[i], a.Y - fromY[i]) < 5) stuck++; }
+								fromX[i] = a.X; fromY[i] = a.Y; ran[i] = a.State == AnimalState.Flee;
+							}
+							sinceT = Time.time;
+						}
+						for (int i = 0; i < h.herd.A.Length; i++) if ((FaunaWorld.AnimalWorld(h, i) - Aimed()).magnitude < 85) Feel(i);
+						for (int i = 0; i < h.herd.A.Length; i++)
+							foreach (Post p in all)   // every rock, whether the herd minds it or not
+							{
+								Animal a = h.herd.A[i]; double ux = Math.Cos(a.Heading), uy = Math.Sin(a.Heading), ox = a.X - p.X, oy = a.Y - p.Y, s = Math.Max(-ends, Math.Min(ends, -(ox * ux + oy * uy)));
+								double over = p.R + wide - Herd.Dist(ox + s * ux, oy + s * uy);
+								if (over <= 0.05 || h.lift[i] > p.Height - 0.1) continue;   // beside it, or standing on it
+								frames++; through.Add(i); deepest = Math.Max(deepest, over);
+							}
+						highest = Mathf.Max(highest, h.lift.Max());
+						yield return null;
+					}
+				}
+				StartCoroutine(Watch());
+				FaunaWorld.FromWorld(h, Aimed() + side * (aim.radius + 45), out double tx, out double ty);
+				IEnumerator Bolt() { yield return new WaitForSeconds(2f); h.herd.Threaten(tx, ty, 10, 1000); }
+				StartCoroutine(Bolt());
+				yield return Film(film + (on ? "-after" : "-before"), () => Aimed() + Up(), t => Sun() * (aim.radius * 2 + 20) + Up() * (aim.radius + 6), 11f, true);
+				watch = false;
+				string shape = "by the rocks' real shapes: " + who.Count + " of 12 in one, " + (100.0 * sunk / Math.Max(1, felt)).ToString("F1", ci) + "% of " + felt + " probes, up to " + (worst * 100).ToString("F0", ci) + " cm up its legs (" + shapes.transform.childCount + " rocks)";
+				if (on) Check(shape, sunk < 0.01 * felt); else Note("  " + shape);
+				Destroy(shapes);
+				if (on)
+				{
+					Check("not stuck between rocks: " + stuck + " of " + spells + " times not 5 m on in 3 s of fleeing", stuck <= 0.05 * spells);
+					var clock = System.Diagnostics.Stopwatch.StartNew(); int searches = 0;
+					foreach (Animal a in h.herd.A) if (h.herd.Posts != null) { h.herd.Posts.Way(a.X, a.Y, a.X + 200, a.Y); searches++; }
+					Note("  a way round searched in " + (clock.Elapsed.TotalMilliseconds / Math.Max(1, searches)).ToString("F2", ci) + " ms");
+				}
+				else Note("  stuck: " + stuck + " of " + spells);
+				P0(h, out double cx, out double cy);
+				foreach (Animal a in h.herd.A) if (Herd.Dist(a.X - cx, a.Y - cy) > 60) left++;
+				string what = through.Count + " of 12 had a trunk or rock in the body (" + frames + " times in all, a frame each), deepest " + (deepest * 100).ToString("F0", ci) + " cm; the herd " + Herd.Dist(cx - sx, cy - sy).ToString("F0", ci) + " m on, " + left + " over 60 m from its middle, stood up to " + (highest * 100).ToString("F0", ci) + " cm up on rocks";
+				Check("the craft whole, the game running", FlightGlobals.ActiveVessel != null && FlightGlobals.ActiveVessel.parts.Count == parts && !FlightDriver.Pause);
+				if (on) Check("with obstacles: " + what + "; look-ups up to " + FaunaWorld.PostsWorst.ToString("F2", ci) + " ms, the last " + FaunaWorld.PostsMs.ToString("F2", ci) + " ms", frames < 10); else Note("  as before: " + what);
+				w.TestClearPut(kind);
+			}
+		}
+
+		static void P0(FaunaWorld.LiveHerd h, out double x, out double y) { x = h.herd.A.Average(a => a.X); y = h.herd.A.Average(a => a.Y); }
 
 		IEnumerator ContactScene(string id)
 		{
@@ -944,7 +1084,7 @@ namespace KerbinFauna
 			FaunaWorld.TestDensityScale = id.StartsWith("inspect:", StringComparison.Ordinal) || id.StartsWith("film_hunt:", StringComparison.Ordinal) || id.StartsWith("film_walk:", StringComparison.Ordinal) || id.StartsWith("film_night:", StringComparison.Ordinal) || id == "ksc" || id == "scare" || id == "photo" || id == "moments" || id == "hunt" || id == "film_gyrewing" || id == "film_plumebeak" || id == "film_sailcrest" || id == "film_emberkite" || id == "film_duskvane" ? 30 : id.StartsWith("film_", StringComparison.Ordinal) ? 6 : 1;
 			if (FlightGlobals.ActiveVessel.mainBody != kerbin)   // to another world first: its ground has to load
 			{
-				Hold(kerbin, lat, lon, water); FlightGlobals.fetch.SetVesselPosition(FlightGlobals.Bodies.IndexOf(kerbin), lat, lon, 5.0, Vector3.zero, false, true);
+				Hold(kerbin, lat, lon, water); FlightGlobals.fetch.SetVesselPosition(FlightGlobals.Bodies.IndexOf(kerbin), lat, lon, 5.0, Vector3.zero, false, true); KeepHold();
 				yield return WaitFor(() => FlightGlobals.ActiveVessel != null && FlightGlobals.ActiveVessel.mainBody == kerbin, 60f, "reaching " + kerbin.bodyName);
 				yield return new WaitForSecondsRealtime(10f);   // its ground loads; held all the while: dropped, it crashed
 			}
@@ -2047,7 +2187,8 @@ namespace KerbinFauna
 		void Update() => KeepHold();
 		void FixedUpdate() => KeepHold();
 
-		// on rails as landed (or splashed): exactly at lat/lon/alt, cannot fall over (same as Unkerbal Things' test driver)
+		// on rails as landed (or splashed): exactly at lat/lon/alt, cannot fall over (same as Unkerbal Things' test driver). Called right after
+		// SetVesselPosition too: that clears Landed, and with the old world's lower altitude stock's CheckKill blew the craft up (KSP 2026-12-22)
 		void KeepHold()
 		{
 			if (!holding || !FlightGlobals.ready || FlightGlobals.ActiveVessel == null) return;
@@ -2442,6 +2583,8 @@ namespace KerbinFauna
 			SpawnAt(b, sp, anywhere ? "/put/" : "/test/", at, count);   // put: free to move off its own habitat (as "Put animals here")
 			return true;
 		}
+
+		internal LiveHerd TestPutHerd(string species) => herds.Find(h => h.sp.Name == species && h.key.Contains("/put/"));
 
 		// where the nearest near model of a species is drawn
 		internal bool TestDrawn(string species, Vector3d to, out Vector3d at)

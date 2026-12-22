@@ -135,6 +135,68 @@ namespace KerbinFauna
 			at = p; return null;
 		}
 
+		// ---- trees and rocks (Parallax) ----
+
+		int cursorPosts;
+		internal static double PostsMs, PostsWorst;   // the last look-up and the longest: read by the in-game test
+		internal static bool TestObstruct = true;
+
+		// the trunks and big rocks round the land herds near the eye, looked up again when a herd has moved on or its world's detail
+		// may have changed; one herd a frame.
+		void Obstruct()
+		{
+			Camera cam = FlightCamera.fetch != null ? FlightCamera.fetch.mainCamera : null;
+			for (int n = 0; cam != null && n < herds.Count; n++)
+			{
+				LiveHerd h = herds[cursorPosts = (cursorPosts + 1) % herds.Count];
+				if (h.postsSorting != null)
+				{
+					if (!h.postsSorting.IsCompleted) continue;
+					var done = h.postsSorting; h.postsSorting = null;
+					bool fresh = h.herd.Posts == null;
+					h.herd.Posts = done.Result;
+					if (fresh) h.herd.StandClear();
+				}
+				if (h.sp.Stats.Medium != Medium.Land || h.sp.SeaFloor || h.member.OwnsMotion || !TestObstruct) continue;
+				double cx = 0, cy = 0, wide = 0; int alive = 0, first = -1;
+				for (int i = 0; i < h.herd.A.Length; i++) if (h.herd.A[i].Alive) { cx += h.herd.A[i].X; cy += h.herd.A[i].Y; alive++; if (first < 0) first = i; }
+				if (alive == 0) continue;
+				cx /= alive; cy /= alive;
+				if (Time.time - h.postsTime < 5 && Herd.Dist(cx - h.postsX, cy - h.postsY) < 15) continue;
+				foreach (Animal a in h.herd.A) if (a.Alive) wide = Math.Max(wide, Herd.Dist(a.X - cx, a.Y - cy));
+				Vector3d centre = SpotWorld(h, cx, cy, h.shownAlt[first]);
+				if ((centre - (Vector3d)cam.transform.position).magnitude > wide + 600) continue;   // too far off to see one walk through a tree
+				var clock = System.Diagnostics.Stopwatch.StartNew();
+				double radius = wide + 40;
+				List<Post> posts = PostsRound(h, centre, radius);
+				if (posts.Count > 0) h.postsSorting = System.Threading.Tasks.Task.Factory.StartNew(() => new Obstacles(posts, h.sp.Stats, h.sp.Width, h.sp.Height));
+				else h.herd.Posts = null;
+				h.postsTime = Time.time; h.postsX = cx; h.postsY = cy;
+				PostsMs = clock.Elapsed.TotalMilliseconds; PostsWorst = Math.Max(PostsWorst, PostsMs);
+				return;
+			}
+		}
+
+		internal static Vector3d SpotWorld(LiveHerd h, double x, double y, double alt) { ToLatLon(h, x, y, out double lat, out double lon); return h.body.GetWorldSurfacePosition(lat, lon, alt); }
+
+		// a point's height over the drawn ground
+		internal static float OverGround(CelestialBody b, Vector3 at)
+		{
+			double lat = b.GetLatitude(at), lon = b.GetLongitude(at);
+			return (float)(b.GetAltitude(at) - (DrawnGround.Sample(b, lat, lon, out double g, out _) ? g : b.TerrainAltitude(lat, lon, true)));
+		}
+
+		internal static List<Post> PostsRound(LiveHerd h, Vector3d centre, double radius)
+		{
+			var posts = new List<Post>();
+			foreach (ParallaxTrees.Round r in ParallaxTrees.InTheWay(centre, (float)radius, (float)h.sp.Height, at => OverGround(h.body, at)))
+			{
+				FromWorld(h, r.at, out double x, out double y);
+				posts.Add(new Post { X = x, Y = y, R = r.radius, Height = r.height, Rock = r.rock });
+			}
+			return posts;
+		}
+
 		void Contacts(float dt)
 		{
 			if (partColliders.Count > 4000) partColliders.Clear();   // parts of craft long gone

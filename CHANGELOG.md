@@ -8,6 +8,10 @@
 - Animals get used to a base. A craft that stays down, still and quiet scares them from less and less far: after 10 Kerbin days
   from a quarter of the distance, for its noise too, and birds and fish settle nearer. After each scare (it moves or runs an engine)
   half of that is gone. Moved more than 500 m, it is new to the animals there. Saved with the game.
+- With Parallax Continued, land animals no longer walk through trees, cacti and big rocks: they go round them, also while fleeing and
+  hunting, and find their way out from between several rocks. Nothing is grazed at, slept on or eaten inside a trunk. Where rocks lie
+  too close together to pass between, animals step up onto the low ones. Stones below about a seventh of an animal's height are still
+  ignored. Birds and fish are as before.
 - For creators: `maxCoast` keeps a creature near the sea; `seaFloor = true` makes a walker live on the sea bed; `unique = true`
   makes one of a kind, a single animal at its spot with its own photo moment, "the only one", and a Bestiary badge. KerbNet shows
   it as an unknown "?", like KSP's easter eggs. All three are in the editor too.

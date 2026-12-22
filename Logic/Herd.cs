@@ -59,6 +59,8 @@ namespace KerbinFauna.Logic
 		public Func<double, double, bool> Habitable = (x, y) => true;
 		/// <summary>Game side: ground height at (x, y), for escaping uphill. Null = flat. Called once a second per fleeing animal.</summary>
 		public Func<double, double, double> Height;
+		/// <summary>Land animals: the trees and big rocks round them (game side, FaunaWorld.Obstruct), or null.</summary>
+		public Obstacles Posts;
 		public double Time, Daylight = 1, Hunger;
 		public double Eaten;   // predators: kg caught this hunt (Ecosystem adds each kill's mass)
 		public double ThreatX, ThreatY, ThreatTimer;
@@ -122,6 +124,17 @@ namespace KerbinFauna.Logic
 				}
 				if (!Habitable(A[i].X, A[i].Y)) { A[i].X = A[i].Y = 0; }
 			}
+		}
+
+		/// <summary>Trees and rocks have just come in round it: those inside one stand beside it, at the nearest free spot.</summary>
+		public void StandClear()
+		{
+			for (int i = 0; i < A.Length; i++)
+				for (int k = 0; k < 480 && !Room(A[i].X, A[i].Y); k++)   // rings half a body apart, 12 spots each
+				{
+					double r = S.BodyLength * 0.5 * (k / 12 + 1), t = k * Math.PI / 6, x = A[i].X + r * Math.Cos(t), y = A[i].Y + r * Math.Sin(t);
+					if (Room(x, y) && Habitable(x, y)) { A[i].X = x; A[i].Y = y; }
+				}
 		}
 
 		public int AliveCount { get { int n = 0; foreach (var a in A) if (a.Alive) n++; return n; } }
@@ -218,7 +231,7 @@ namespace KerbinFauna.Logic
 			Time = time;
 			if (dt <= 0) return;
 			ThreatTimer -= dt;
-			for (int i = 0; i < A.Length; i++) if (A[i].Carcass) Slide(ref A[i], dt);
+			for (int i = 0; i < A.Length; i++) if (A[i].Carcass) { Slide(ref A[i], dt); Posts?.KeepOut(ref A[i], dt); }
 			double cx = 0, cy = 0, fx = 0, fy = 0; int n = 0;
 			foreach (var a in A)
 			{
@@ -355,8 +368,11 @@ namespace KerbinFauna.Logic
 						else
 						{
 							// bed down close together for the night (or day)
-							double r = spread * 0.3 * Math.Sqrt(rng.NextDouble()), t = rng.NextDouble() * 2 * Math.PI;
-							a.TargetX = centreX + r * Math.Cos(t); a.TargetY = centreY + r * Math.Sin(t);
+							for (int k = 0; k < 8 && (k == 0 || !Room(a.TargetX, a.TargetY)); k++)
+							{
+								double r = spread * 0.3 * Math.Sqrt(rng.NextDouble()), t = rng.NextDouble() * 2 * Math.PI;
+								a.TargetX = centreX + r * Math.Cos(t); a.TargetY = centreY + r * Math.Sin(t);
+							}
 							a.State = AnimalState.Walk; a.Settle = true; a.Timer = 60;
 						}
 					}
@@ -375,6 +391,7 @@ namespace KerbinFauna.Logic
 					double d = Dist(dx, dy);
 					want = Math.Min(S.WalkSpeed, d * 0.5);   // slow down on arrival
 					if (a.Speed > S.WalkSpeed * 1.05) { want = Math.Max(want, a.Speed - S.RunSpeed / 5 * dt); dx = Math.Cos(a.Heading); dy = Math.Sin(a.Heading); }   // winding down straight on, from a run: gently (a spent hunter just stopped: owner, 2026-12-12)
+					else if (check && !Room(a.TargetX, a.TargetY)) a.Timer = 0;   // a tree stands there: far enough
 					if (check && d > 1 && !Open(a, Math.Atan2(dy, dx), Math.Min(d, 5)))   // stepping onto ground it can't live on (a clearing, the shore):
 						if (Habitable(a.X, a.Y)) a.Timer = 0;   // stops at the edge
 						else if (Open(a, Math.Atan2(-dy, -dx), 5)) { a.TargetX = a.X - dx / d * 8; a.TargetY = a.Y - dy / d * 8; }   // just over it: back out the way it came (deep on it: walks on out)
@@ -493,8 +510,15 @@ namespace KerbinFauna.Logic
 					break;
 				}
 			}
+			double far = a.State == AnimalState.Walk || a.State == AnimalState.Stalk || a.State == AnimalState.Eat ? Dist(a.TargetX - a.X, a.TargetY - a.Y) : double.MaxValue;
+			if (Posts != null && want > 0) WayRound(i, ref a, ref dx, ref dy, ref far, ref want);
 			if (a.State != AnimalState.Eat) Separate(i, ref dx, ref dy, ref want);
+			if (Posts != null && want > 0)
+			{
+				if (a.State != AnimalState.Eat || far > 2 * S.BodyLength) Posts.Steer(a, ref dx, ref dy, far, ways?[i] != null);
+			}
 			Move(ref a, dx, dy, want, dt);
+			Posts?.KeepOut(ref a, dt);
 			if (S.Medium != Medium.Land) Climb(ref a, z, dt);
 		}
 
@@ -604,6 +628,45 @@ namespace KerbinFauna.Logic
 			}
 		}
 
+		// the way each has found round the rocks (corners, x and y by turns), and till when it keeps to it; where it was stopped, which way it wanted to go and what for
+		List<double>[] ways; double[] wayTill, wayX, wayY, wayTo; AnimalState[] wayAs; double waySought;
+
+		void WayRound(int i, ref Animal a, ref double dx, ref double dy, ref double far, ref double want)
+		{
+			if (ways == null) { ways = new List<double>[A.Length]; wayTill = new double[A.Length]; wayX = new double[A.Length]; wayY = new double[A.Length]; wayTo = new double[A.Length]; wayAs = new AnimalState[A.Length]; }
+			List<double> w = ways[i];
+			// a new wish (scared on its walk, the threat elsewhere): the old way may lead straight to the threat
+			if (w != null && (a.State != wayAs[i] || Math.Abs(Wrap(Math.Atan2(dy, dx) - wayTo[i])) > 1)) { w = ways[i] = null; wayTill[i] = Time - 1; }
+			if (w != null && (Time > wayTill[i] || a.State == AnimalState.Eat && far < 2 * S.BodyLength)) w = ways[i] = null;
+			double len = Dist(dx, dy); bool sought = false;
+			// one search a step for the whole herd: each takes a fraction of a millisecond
+			if (w == null && Time > wayTill[i] && waySought != Time && len > 1e-6 && Posts.Shut(a, dx, dy, far, want))
+			{
+				sought = true; waySought = Time; wayX[i] = a.X; wayY[i] = a.Y; wayTo[i] = Math.Atan2(dy, dx); wayAs[i] = a.State;
+				double on = Math.Min(far, 200) / len;
+				w = ways[i] = Posts.Way(a.X, a.Y, a.X + dx * on, a.Y + dy * on);
+				for (int k = 0; k < w.Count; k += 2) if (!Habitable(w[k], w[k + 1])) { w.RemoveRange(k, w.Count - k); break; }
+				double length = 0;
+				for (int k = 0; k < w.Count; k += 2) length += k == 0 ? Dist(w[0] - a.X, w[1] - a.Y) : Dist(w[k] - w[k - 2], w[k + 1] - w[k - 1]);
+				wayTill[i] = Time + 5 + 2 * length / want;
+			}
+			if (w == null) return;
+			double see = Math.Min(far, 4 * S.BodyLength) / len;
+			if (!sought && ((a.X - wayX[i]) * dx + (a.Y - wayY[i]) * dy) / len > -S.BodyLength && Posts.Open(a, a.X + dx * see, a.Y + dy * see)) { ways[i] = null; wayTill[i] = Time; return; }   // no longer in the dead end, and straight on is free
+			while (w.Count > 0 && (Dist(w[0] - a.X, w[1] - a.Y) < S.BodyLength || w.Count > 2 && Posts.Open(a, w[2], w[3]))) w.RemoveRange(0, 2);
+			if (w.Count == 0) { ways[i] = null; wayTill[i] = Time + (sought ? 1 : 0); return; }   // none: again in a second
+			dx = w[0] - a.X; dy = w[1] - a.Y; far = Dist(dx, dy); dx /= far; dy /= far;
+			// no faster than it can turn in to the corner, and round it to the next
+			want = Math.Min(want, Math.Sqrt(S.LateralAccel * far / (2 * Math.Max(1e-3, Math.Abs(Math.Sin(Math.Atan2(dy, dx) - a.Heading))))));
+			if (w.Count > 2)
+			{
+				double nx = w[2] - w[0], ny = w[3] - w[1], sharp = 1 - (nx * dx + ny * dy) / Math.Max(Dist(nx, ny), 1e-6);
+				if (sharp > 0.1) want = Math.Min(want, Math.Sqrt(S.LateralAccel * S.BodyLength / sharp + 2 * S.Accel * Math.Max(0, far - S.BodyLength)));
+			}
+		}
+
+		bool Room(double x, double y) => Posts == null || Posts.Free(x, y);
+
 		bool Open(in Animal a, double heading, double look) => Habitable(a.X + Math.Cos(heading) * look, a.Y + Math.Sin(heading) * look);
 
 		void PickTarget(ref Animal a, AnimalState state = AnimalState.Walk)
@@ -632,7 +695,7 @@ namespace KerbinFauna.Logic
 					double u = 1.6 * r * Math.Cos(t), v = 0.6 * r * Math.Sin(t);   // an ellipse, about the disc's area
 					x = ax + u * Math.Cos(ang) - v * Math.Sin(ang); y = ay + u * Math.Sin(ang) + v * Math.Cos(ang);
 				}
-				if (!Habitable(x, y)) continue;
+				if (!Habitable(x, y) || !Room(x, y)) continue;
 				a.TargetX = x; a.TargetY = y; a.State = state;
 				if (state == AnimalState.Walk) a.Timer = 60;
 				return;
@@ -715,6 +778,6 @@ namespace KerbinFauna.Logic
 
 		public static double Dist(double x, double y) => Math.Sqrt(x * x + y * y);
 		static double Clamp(double v, double lo, double hi) => v < lo ? lo : v > hi ? hi : v;
-		static double Wrap(double a) { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; }
+		internal static double Wrap(double a) { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; }
 	}
 }

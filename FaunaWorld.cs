@@ -92,7 +92,7 @@ namespace KerbinFauna
 			public double lat0, lon0;
 			public Ecosystem.Member member;
 			public double[] ground, sampledX, sampledY, slopeX, slopeY, sampledT;   // drawn ground height at the sampled spot, and its slope (m/m east, north)
-			public float[] shownAlt;
+			public float[] shownAlt, lift;   // lift: m it stands up on low rocks
 			public NearModel[] near;
 			public float[] phase;   // where each far animal is in its gait cycle (0..1)
 			public Vector4[] tint;      // each animal's colour (Logic/Variety.cs)
@@ -103,6 +103,8 @@ namespace KerbinFauna
 			public BirdFlock flock;     // a flier with MODEL flock = N: drawn as this GPU flock; the herd stays for the ecology
 			public FaunaBehaviour behaviour; public FaunaHerd view;   // its own behaviour (a pack's code, FaunaWorld.Craft.cs), or null
 			public double floor = double.NaN;   // in a layer of air: the height (m above sea level) it flies over, as if that were its ground
+			public System.Threading.Tasks.Task<Obstacles> postsSorting;   // the look-up's second half, off the main thread
+			public float postsTime = float.NegativeInfinity; public double postsX, postsY;   // when and where its trees and rocks were last looked up (Obstruct)
 			public Herd herd => member.Herd;
 		}
 
@@ -861,6 +863,7 @@ namespace KerbinFauna
 			slowTimer -= dt;
 			Clock[1].Start();
 			if (slowTimer <= 0) { slowTimer = 0.5f; Daylight(); VesselThreats(); }
+			Obstruct();
 			eco.Step(dt, Planetarium.GetUniversalTime());
 			Behave(dt); RamSteer(dt); Contacts(dt);
 			Clock[1].Stop(); Clock[2].Start();
@@ -983,6 +986,7 @@ namespace KerbinFauna
 			h.member = eco.Add(herd, s, h, ox, oy);
 			h.ground = new double[count]; h.sampledX = new double[count]; h.sampledY = new double[count]; h.slopeX = new double[count]; h.slopeY = new double[count]; h.sampledT = new double[count]; h.shownAlt = new float[count]; h.near = new NearModel[count]; h.phase = new float[count];
 			for (int i = 0; i < count; i++) Sample(h, i);
+			h.lift = new float[count];
 			for (int i = 0; i < count; i++) h.shownAlt[i] = (float)h.ground[i];
 			if (Planetarium.fetch != null && Planetarium.fetch.Sun != null) Daylight(h);   // a herd met at night starts asleep, not awake for half a second
 			if (herd.Lands && herd.Awake) for (int i = 0; i < count; i++) if (herd.A[i].Alive) { herd.A[i].State = AnimalState.Fly; herd.A[i].Z = herd.Lift + s.Stats.FlyHeight; }   // met while awake: up in its layer
@@ -1343,7 +1347,9 @@ namespace KerbinFauna
 					// a flier's ground reference eases (1 s from 10 m up, none at touchdown): the ground is sampled in turns, and a bird
 					// 20 m past its last sample had its height snapped by up to 2 m when the next came (KSP 2026-12-06)
 					if (h.near[i] != null && h.near[i].seen && h.sp.Stats.Medium == Medium.Land) SamplePlane(h, i);
-					double g = GroundNow(h, i), lag = h.sp.Stats.Medium == Medium.Air ? Math.Min(1, a.Z / 10) : 0;
+					// eased: rocks are looked up again as the herd moves on
+					if (h.herd.Posts != null || h.lift[i] > 0) h.lift[i] = Mathf.MoveTowards(h.lift[i], (float)(h.herd.Posts?.Lift(a) ?? 0), 4 * dt);
+					double g = GroundNow(h, i) + h.lift[i], lag = h.sp.Stats.Medium == Medium.Air ? Math.Min(1, a.Z / 10) : 0;
 					h.shownAlt[i] = lag > 0 ? (float)(h.shownAlt[i] + (g - h.shownAlt[i]) * Math.Min(1, dt / lag)) : (float)g;
 					Vector3d p = AnimalWorld(h, i);
 					double d = (p - camPos).magnitude;

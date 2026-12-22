@@ -436,6 +436,7 @@ put `KerbinFaunaExample.dll` and `ClapclapCircle.cfg` (rename it from `.cfg.txt`
 | File | What |
 |---|---|
 | `Logic/Catalogue.cs` | Pure C#. Reads species and biome maps, validates them, answers "who lives here, how densely". |
+| `Logic/Obstacles.cs` | Pure C#. Trees and big rocks as round posts: the way past them and out of dead ends, no body inside one, and stepping up onto low rocks where they lie too close. `FaunaWorld.Obstruct` looks them up in Parallax's data (`ParallaxTrees.cs`). |
 | `Logic/Herd.cs` | Pure C#. One herd's brains and bodies (states Graze, Walk, Rest, Alert, Flee, Stalk, Chase, Eat). |
 | `Logic/Ecosystem.cs` | Pure C#. All herds near the craft in one frame: predators find, chase and catch prey; prey watch predators. |
 | `FaunaWorld.cs` | Game side: cells, biomes, ground, sun, threats from craft, near/far drawing, animation, GPU schools and flocks, `FaunaScenario` (saved deaths). |
