@@ -85,8 +85,9 @@ namespace KerbinFauna
 			if (scenes.Contains("soi")) yield return SoiEditor();
 			if (scenes.Contains("kit")) yield return KitEditor();
 			if (scenes.Contains("text")) yield return TextEditor();
+			if (scenes.Contains("tour")) yield return EditorTour();
 			if (scenes.Contains("guide")) yield return GuideScene(f.GetValue("glb").Split(';').Select(g => g.Split('=').Last()).ToArray());
-			if (scenes == "editor" || scenes == "swarms" || scenes == "guide" || scenes == "habitats" || scenes == "text") { Finish(); yield break; }
+			if (scenes == "editor" || scenes == "swarms" || scenes == "guide" || scenes == "habitats" || scenes == "text" || scenes == "tour") { Finish(); yield break; }
 			const string save = "kf_test";
 			Game game = GamePersistence.CreateNewGame(save, scenes.Contains("photo") || scenes.Contains("bestiary") || scenes.Contains("moments") ? Game.Modes.SCIENCE_SANDBOX : Game.Modes.SANDBOX, new GameParameters(), "Squad/Flags/default", GameScenes.SPACECENTER, EditorFacility.VAB);   // photo: R&D for the science
 			HighLogic.CurrentGame = game;
@@ -102,7 +103,7 @@ namespace KerbinFauna
 			yield return WaitFor(() => HighLogic.LoadedSceneIsFlight && FlightGlobals.ready && FlightGlobals.ActiveVessel != null && FaunaWorld.Instance != null, 600f, "flight");
 			yield return new WaitForSecondsRealtime(5f);
 			Note(FaunaWorld.Instance.TestCatalogue());
-			foreach (string s in scenes.Split(',')) if (new[] { "strike", "push", "ram", "behaviour" }.Contains(s.Trim())) yield return ContactScene(s.Trim()); else if (s.Trim() == "kit") yield return KitFlight(); else if (s.Trim() == "habit") yield return HabitScene(); else if (s.Trim() == "placement") yield return PlacementScene(); else if (s.Trim() == "habitsave") yield return HabitSaveScene(); else if (s.Trim() == "finder") yield return FinderScene(); else if (s.Trim() == "layers") yield return LayerFlight(); else if (s.Trim() == "load") yield return LoadScene(); else if (s.Trim() == "soi") yield return SoiFlight(); else if (s.Trim() != "editor" && s.Trim() != "swarms" && s.Trim() != "guide" && s.Trim() != "habitats" && s.Trim() != "text") yield return Scene(s.Trim());
+			foreach (string s in scenes.Split(',')) if (new[] { "strike", "push", "ram", "behaviour" }.Contains(s.Trim())) yield return ContactScene(s.Trim()); else if (s.Trim() == "kit") yield return KitFlight(); else if (s.Trim() == "habit") yield return HabitScene(); else if (s.Trim() == "placement") yield return PlacementScene(); else if (s.Trim() == "habitsave") yield return HabitSaveScene(); else if (s.Trim() == "finder") yield return FinderScene(); else if (s.Trim() == "layers") yield return LayerFlight(); else if (s.Trim() == "load") yield return LoadScene(); else if (s.Trim() == "soi") yield return SoiFlight(); else if (s.Trim() != "editor" && s.Trim() != "swarms" && s.Trim() != "guide" && s.Trim() != "habitats" && s.Trim() != "text" && s.Trim() != "tour") yield return Scene(s.Trim());
 			Finish();
 		}
 
@@ -125,7 +126,7 @@ namespace KerbinFauna
 			e.Open(); yield return Picture("start");
 			foreach (string g in glbs.Skip(1)) { e.Import(g); if (e.node == null) { Note("  " + e.status); continue; } e.Show("walk"); yield return new WaitForSecondsRealtime(2.5f); float walk = e.slide; e.Show("run"); yield return new WaitForSecondsRealtime(2.5f); Note("  sample? " + Path.GetFileName(g) + ": feet off walking " + walk.ToString("F2", ci) + ", running " + e.slide.ToString("F2", ci)); }
 			e.TrySample(); if (e.node == null) throw new Exception("no sample: " + e.status);
-			yield return Picture("sample"); Check("nothing missing but maybe a home: \"" + e.Missing() + "\"", !e.Missing().Contains("clip")); Check("not unsaved yet", !e.Unsaved);
+			yield return Picture("sample"); Check("nothing missing but maybe a home: \"" + e.Missing() + "\"", !e.Missing().Contains("animation")); Check("not unsaved yet", !e.Unsaved);
 			// the feet: found, one clicked away and back again, then ten thousand of them
 			Check("in KSP's own bar", e.InBar); e.tab = 0; e.Footing(true); yield return Picture("feet"); int found = e.FeetNow.Length; Check("feet found: " + string.Join(", ", e.FeetNow), found >= 2);
 			string gone1 = null; foreach (string f in e.FeetNow) { Vector3 p = e.FootAt(f); if (!e.ClickFoot(p)) continue; Note("  click on " + f + ": " + string.Join(", ", e.node.GetNode("MODEL").GetValues("feet"))); if (e.node.GetNode("MODEL").GetValue("feet").Split(',').Length < found) { gone1 = f; e.Rebuild(); yield return Picture("foot-gone"); Check("a green one clicked is gone: " + f, e.FeetNow.Length == found - 1 && !e.FeetNow.Contains(f)); e.ClickFoot(p); e.Rebuild(); yield return Picture("foot-back"); Check("clicked again it is back: " + string.Join(", ", e.FeetNow), e.FeetNow.Length == found); break; } e.node.GetNode("MODEL").RemoveValue("feet"); }
@@ -603,7 +604,50 @@ namespace KerbinFauna
 			holding = false; holdUpright = false;
 		}
 
-		// the editor's "As text" tab: a typed change kept; broken braces, a value the game refuses and another model file refused, nothing changed
+		// every page of the editor as a new player meets it, and what it used to say wrongly (review 2026-12-22)
+		IEnumerator EditorTour()
+		{
+			Note("== tour: editor"); FaunaWorld.CreatureEditor e = FaunaWorld.CreatureEditor.Instance; int n = 0;
+			void Check(string what, bool ok) => Note((ok ? "  ok: " : "  WRONG: ") + what);
+			IEnumerator Picture(string what) { yield return new WaitForSecondsRealtime(0.8f); ScreenCapture.CaptureScreenshot(Path.Combine(outDir, "tour-" + n++.ToString("00") + "-" + what + ".png")); yield return new WaitForSecondsRealtime(0.4f); }
+			e.Open(); yield return Picture("start"); e.TestOpen("ours", "install"); yield return new WaitForSecondsRealtime(2f); e.scroll.y = 500f; yield return Picture("start-open");
+			e.TrySample(); if (e.node == null) throw new Exception("no sample: " + e.status);
+			string[] pages = { "model", "animations", "performance", "behaviour", "home", "save", "text" };
+			foreach (int k in new[] { 0, 1, 3, 4, 5, 2, 6 })
+			{
+				e.Go(k); yield return null; yield return null; if (k == 4) yield return WaitFor(() => !e.mapping, 120f, "the map");
+				yield return Picture(pages[k]);
+			}
+			e.Show("walk"); yield return null; yield return null;
+			Check("the ground is as wide as its squares say: " + e.Across.ToString("F0", ci) + " m, squares of " + e.Square.ToString("F1", ci) + " m", Mathf.Abs(e.Across - 400f * e.Square) < 1f);
+			Check("the Animations page is about what the preview plays: " + e.Picking, e.Picking == "walk"); e.Show("graze"); Check("and follows it: " + e.Picking, e.Picking == "graze"); e.Show("walk");
+			Check("nothing missing for the sample", e.Missing() == "");
+			e.Go(0); e.TestOpen("stand", "colour", "parts"); yield return Picture("model-open");
+			e.Go(1); e.TestOpen("pace"); e.scroll.y = 400f; yield return Picture("animations-open");
+			e.Go(3); e.node.SetValue("diet", "predator", true); e.node.SetValue("fleeRadius", "140", true); e.Rebuild(); e.TestOpen("more"); yield return Picture("behaviour-hunter"); e.scroll.y = 500f; yield return Picture("behaviour-hunter-more"); e.TestOpen("every"); e.scroll.y = 1100f; yield return Picture("behaviour-every");
+			e.Go(4); e.TestOpen("limits"); e.scroll.y = 330f; yield return Picture("home-limits"); e.scroll.y = 900f; yield return Picture("home-worlds");
+			// a grassland animal put into the water: before, "nothing is missing"
+			ConfigNode home = e.node.GetNode("HABITAT"); e.node.SetValue("medium", "water", true); home.SetValue("tags", "grassland", true); e.Rebuild();
+			Check("a swimmer at home in grassland: still missing " + e.Missing(), e.Missing().Contains("home in the sea"));
+			e.Go(3); yield return Picture("missing-home"); e.Go(4); yield return Picture("missing-home-page");
+			e.folder = "KFTour"; e.node.SetValue("title", "Tourist", true); e.Rebuild(); e.Go(5); yield return Picture("save-missing");
+			e.Save("KFTour/Tourist/Tourist.glb"); e.Rebuild(); Check("saved without a home, it says so: " + e.status, e.status.Contains("isn't finished") && !e.SaidGood);
+			e.node.SetValue("medium", "land", true); e.Rebuild(); e.TestLives("water"); Check("switched to water, its home moves to the " + e.node.GetNode("HABITAT").GetValue("tags"), e.node.GetNode("HABITAT").GetValue("tags") == "ocean" && !e.Missing().Contains("home"));
+			e.TestLives("land"); Check("and back to " + e.node.GetNode("HABITAT").GetValue("tags"), e.node.GetNode("HABITAT").GetValue("tags") == "grassland" && e.Missing() == "");
+			e.node.SetValue("seaFloor", "true", true); e.Rebuild(); Check("a sea-floor walker in grassland: still missing " + e.Missing(), e.Missing().Contains("home in the sea")); e.node.RemoveValue("seaFloor");
+			e.node.SetValue("unique", "true", true); e.Rebuild(); e.Go(4); Check("one of a kind without a spot: still missing " + e.Missing(), e.Missing().Contains("spot")); yield return Picture("one-of-a-kind"); e.node.RemoveValue("unique"); e.Rebuild();
+			e.Leave(e.Close); Check("asks before unsaved work goes", e.leaving != null); yield return Picture("leaving"); e.leaving = null;
+			e.Go(5); yield return Picture("save-changes"); e.Save("KFTour/Tourist/Tourist.glb"); e.Rebuild(); yield return Picture("saved"); Check("saved: " + e.status, e.SaidGood);
+			e.node.SetValue("title", "Second", true); e.Rebuild(); e.Go(5); yield return Picture("save-second"); e.node.SetValue("title", "Tourist", true); e.Rebuild();
+			e.choosing = true; yield return Picture("my-animals"); e.choosing = false; e.List(Path.Combine(KSPUtil.ApplicationRootPath, "GameData/KerbinFauna/Sample")); e.browsing = true; yield return Picture("model-files"); e.browsing = false;
+			e.Delete(e.Made().Find(x => x.GetValue("name") == "Tourist")); yield return Picture("deleted"); Check("deleted: " + e.status, e.node == null);
+			e.TrySample(1); if (e.node == null) throw new Exception("no bird: " + e.status); yield return new WaitForSecondsRealtime(1f);
+			e.Go(3); e.TestOpen("more"); yield return Picture("bird-behaviour"); e.Go(4); e.looking = "Kerbin"; yield return null; yield return null; yield return WaitFor(() => !e.mapping, 120f, "the map"); yield return Picture("bird-home");
+			e.TrySample(2); if (e.node == null) throw new Exception("no fish: " + e.status); yield return new WaitForSecondsRealtime(1f); e.Go(1); yield return Picture("fish-animations"); Check("nothing missing for the fish: \"" + e.Missing() + "\"", e.Missing() == "");
+			e.TestStart(); e.Close();
+		}
+
+		// the editor's "Config text" page: a typed change kept; broken braces, a value the game refuses and another model file refused, nothing changed
 		IEnumerator TextEditor()
 		{
 			Note("== text: editor"); FaunaWorld.CreatureEditor e = FaunaWorld.CreatureEditor.Instance; int n = 0;
@@ -771,7 +815,7 @@ namespace KerbinFauna
 			e.Delete(red); Check("deleted from KFEditorTest", !File.Exists(Path.Combine(gd, "KFEditorTest/RedStrider/RedStrider.cfg")));
 			FaunaWorld.CreatureEditor.Offer o = e.Look(zip);
 			Check("looked at: " + (o.refused ?? o.animals.Count + " animal(s) into " + string.Join(", ", o.folders.ToArray()) + ", code " + o.code), o.refused == null && o.animals.Count == 1 && !o.code);
-			yield return Picture("install-offer");
+			e.offer = o; e.TestOpen("install"); yield return new WaitForSecondsRealtime(1f); yield return Picture("install-offer");
 			Check("installed: " + e.Install(o), File.Exists(Path.Combine(gd, "KFTestPack/RedStrider/RedStrider.cfg")) && FaunaWorld.edited.ContainsKey("RedStrider"));
 			// a pack with code asks first; a zip reaching out of GameData is refused
 			string codeZip = Path.Combine(outDir, "KFCodePack.zip"), badZip = Path.Combine(outDir, "KFBadPack.zip");
@@ -779,7 +823,7 @@ namespace KerbinFauna
 			using (var z = new Ionic.Zip.ZipFile()) { z.AddEntry("GameData/KFBadPack/Bad.cfg", "FAUNA_SPECIES\n{\n\tname = Bad\n}\n"); z.AddEntry("GameData/KFBadPack/../../kf-evil.txt", "x"); z.Save(badZip); }
 			FaunaWorld.CreatureEditor.Offer oc = e.Look(codeZip); e.trusted = false;
 			Check("with code: asks first (" + e.Install(oc) + ")", oc.code && !Directory.Exists(Path.Combine(gd, "KFCodePack")));
-			yield return Picture("install-code");
+			e.offer = oc; yield return Picture("install-code");
 			e.trusted = true; Check("with code, trusted: " + e.Install(oc), Directory.Exists(Path.Combine(gd, "KFCodePack")));
 			e.Uninstall("KFCodePack"); Check("removed again: " + e.status, !Directory.Exists(Path.Combine(gd, "KFCodePack")) && !FaunaWorld.edited.ContainsKey("CodeBeast"));
 			FaunaWorld.CreatureEditor.Offer ob = e.Look(badZip);

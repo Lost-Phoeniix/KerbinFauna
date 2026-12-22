@@ -48,63 +48,70 @@ attacking (see "Own behaviour (code)").
 
 ### The creature editor
 
-The easy way in: the paw button in KSP's own bar at the edge of the main menu. No Unity, no config files. No model at hand? Press
-"Try it with the sample creature", "... sample bird" or "... sample fish". A flock or school shows where it lives: fish under the
-sea as the game draws it there, birds over flat ground or (with Parallax installed: "Trees" below the picture) a wood of
-Parallax's oaks to roost in. The bottom line says what is still missing, "Next" leads through the tabs, pointing at a name
-explains it, and a click on any number lets you type it. Unsaved work is asked about before it goes, and a copy of it is kept.
+The easy way in: the paw button in KSP's own bar at the edge of the main menu. No Unity, no config files. Five numbered steps lead from
+a model to an animal in your game. A step turns green when it needs nothing more and orange when something is missing; "Take me there"
+goes to it. The green button at the bottom is always the next thing to do. A grey `?` behind a name means: point at it for an
+explanation. A click on any number lets you type it, the mark on a slider is where it started, and "Reset" goes back there. Unsaved
+work is asked about before it goes, and a copy of it is kept.
 
-1. **Open a model file.** A `.glb` (glTF Binary), as Sketchfab and Blender export it. It should be animated. Not read: files whose
-   meshes are compressed (Draco, meshopt) and shape keys; the editor says so. See-through parts (fins, feathers, fur) are cut out:
-   what is less than half solid is a hole, the rest is solid. There is no half-clear glass.
-2. **Model:** its length next to a Kerbal, turning it, its feet, a tint, and switching off parts. A slab or sphere the model was shown on is switched off
-   by itself. A model of more than 8,000 triangles is slimmed to that (see Detail). The yellow arrow on the ground shows its front. "Take a newer model file" swaps the model and keeps every setting.
-   Its feet are found by themselves. If it floats or sinks, press "Choose the feet": they light up green, a click on the model adds a
-   foot or takes one away, and every animation on the ground is set down on them.
-3. **Animations:** which clip is standing, walking, running and so on. They are guessed from the names; check them by pressing
-   them. One long clip holding several animations can be cut into pieces.
-4. **Detail:** Low, Medium or High, and "Test the speed": the editor says whether your computer manages a whole herd or swarm of
-   them, and how many would fit if not. Under "Advanced" the triangle slider slims the model itself (your file stays as it is). Say
-   how many milliseconds of a frame the animals may cost, press "Test the speed", and the editor measures the whole herd or swarm and suggests how many triangles fit.
-   Change it and test again until you like both the look and the number. Then "Make the levels automatically" builds three coarser
-   versions for further away (50, 20 and 5 % of the triangles, fewer animation frames). Show them side by side, or zoom out and
-   watch them change as in flight.
-5. **Watch it** on moving ground, at the speed it will have in game. A disc under each foot is green while the foot stays put and red
-   while it slides; "Feet hold" means less than 30 % off, which is normal even for good clips. "Slope" tilts the ground up to 35 degrees up or down. "Herd" lets a group of them live by their settings; "Scare them" makes them run.
-6. **Behaviour:** start with "Behave like one of these animals", then change what you like: food, prey, herd size, shyness, sleep, speeds in air and water. "Draw it as one big swarm" turns an animal of the
-   air or the water into a GPU flock of up to 65,000 birds or school of up to 20,000 fish. A bird needs a flying clip, the others
-   are optional (without a standing or walking one it never lands); a fish's tail beat is made by the game, not by its clip.
-   Swarms need DirectX 11 (in KSP Retooled also DirectX 12, Vulkan or OpenGL), like the mod's own. "Show all settings" lists the rest of what a `FAUNA_SPECIES` takes.
-7. **Home:** kinds of places (any world whose maker noted them, see `FAUNA_BIOMES`), and any planet or moon by name, with its air,
-   ocean, gravity and biomes as the game has them. A flier on a world without air is allowed, with a warning. Bodies without
-   ground (Jool, the Sun) can't be picked yet. Every world has its own numbers: herds per km², height, steepness, latitude. The map
-   of the open world shows where it can live; a click on it sets a spot, where one herd always is. The land round the space centre
-   (1.5 km) and the launch sites (800 m) is kept clear unless you allow it.
-   A flier's layer of air goes by height, or ticked "By how thick the air is", by pressure: the same air on every world, at its own
-   height there (a world whose air is never that thick has none).
-   Planet makers can note here what each biome of a world is like, and save that as a `FAUNA_BIOMES` file for their pack. "Suggest"
-   fills a biome from its name (Grasslands, Peaks, Shores...) or, when the name says nothing, from its land (height, slope, latitude,
-   sea); "Your own kind of place" adds a word of your own, which creatures can then live in.
-8. **Save & share:** saves `GameData/<folder>/<creature>/` with the model and its `.cfg`. It lives in the next flight.
-   "My creatures" opens, renames and deletes them.
-9. **As text:** the creature's `.cfg` as text, for every key the tabs don't set. "Keep my changes" checks it first (it must read,
-   pass the game's own checks and keep the model file); refused, nothing changes.
+**Start page.** "Open a model file" takes a `.glb` (glTF Binary), as Sketchfab and Blender export it. It should be animated. Not read:
+files whose meshes are compressed (Draco, meshopt) and shape keys; the editor says so. See-through parts (fins, feathers, fur) are cut
+out: what is less than half solid is a hole, the rest is solid. There is no half-clear glass. No model at hand? Practise with a land
+animal, a bird swarm or a fish swarm. A swarm shows where it lives: fish in the sea as the game draws it there, birds over flat ground
+or (with Parallax installed: "Trees" under the preview) a wood of Parallax's oaks to roost in.
+
+1. **Model:** its name, its length next to a Kerbal, its weight. "It faces the wrong way, floats or sinks" turns it and sets its feet:
+   they are found by themselves; if not, "Choose the feet" lights them up green, a click on the model adds a foot or takes one away, and
+   every animation on the ground is set down on them. "Colour" and "Hide parts of the model" do what they say; a slab or sphere the
+   model was shown on is hidden by itself. A model of more than 8,000 triangles is simplified to that. "Replace the model" swaps the
+   file and keeps every setting.
+2. **Animations:** which one is standing, walking, running and so on. They are guessed from the names; press an action to check it. One
+   long animation that holds several can be cut into pieces.
+3. **Behaviour:** where it lives (on land, in the air, in water), what it eats, when it is awake, how big its herds are and when it runs
+   from you. "Copy the behaviour of another animal" is a good start. "More settings" has speeds, character, looks, science and special
+   ways (sea floor, one of a kind, pushing craft), and in there "Every other setting" lists the rest of what a `FAUNA_SPECIES` takes.
+   "Huge swarm" turns an animal of the air or the water into a GPU swarm of up to 65,000 birds or 20,000 fish. A bird needs a flying
+   animation, the others are optional (without a standing or walking one it never lands); a fish's tail beat is made by the game, not by
+   its animation. Swarms need DirectX 11 (in KSP Retooled also DirectX 12, Vulkan or OpenGL), like the mod's own.
+4. **Home:** landscapes (on any world whose maker noted them, see `FAUNA_BIOMES`), and any planet or moon by name, with its air, ocean,
+   gravity and biomes as the game has them. A flier on a world without air is allowed, with a warning. A world without ground (Jool)
+   is for fliers, in its air. Every world has its own numbers: how common, and under "Limits" height, slope, distance to the sea and
+   latitude. The map shows where it can live (slope and coast don't show); a click on it sets a spot, where one herd always is. The land
+   round the space centre (1.5 km) and the launch sites (800 m) is kept clear unless you allow it. A flier can live high up in the air,
+   in a layer set by height or by air pressure: the same air on every world, at its own height there.
+   Planet makers can say here, or on the start page, what the landscapes of a world are, and save that as a `FAUNA_BIOMES` file for
+   their pack. "Suggest" fills a biome from its name (Grasslands, Peaks, Shores...) or, when the name says nothing, from its land; a
+   word of your own can be added, which animals can then live in.
+5. **Save:** checks it in a few sentences and saves `GameData/<folder>/<animal>/` with the model and its `.cfg`. It is in the next
+   flight. "Change one of my animals" on the start page opens and deletes them.
+
+**The preview** shows it on moving ground, at the speed it will have in game. A disc under each foot is green while the foot stays put
+and red while it slides; less than 30 % is normal even for good animations. "Slope" tilts the ground up to 35 degrees up or down.
+"Watch the herd" lets a group of them live by their settings; "Scare them" makes them run.
+
+**Optional: Performance.** Low, Medium or High, and "Test the speed": the editor says whether your computer manages a whole herd or swarm
+of them, and how many would fit if not. Under "Exact numbers" the triangle slider simplifies the model itself (your file stays as it is).
+Say how many milliseconds of a frame the animals may take, test, and the editor suggests how many triangles fit. "Make the simpler
+versions" builds three coarser ones for further away (50, 20 and 5 % of the triangles, fewer animation frames). Show them side by side,
+or zoom out and watch them change as in flight.
+
+**Optional: Config text.** The animal's `.cfg` as text, for every key the pages don't set. What you type is checked before it is kept (it
+must read, pass the game's own checks and keep the model file); refused, nothing changes.
 
 **"Why don't I see it?"** In flight, the paw button in the toolbar says where the nearest animals of a kind are, or why there are none,
 and shows the way. With "Debug: put animals here" ticked on the settings page it can put some in front of you to look at (no science from those), give your own creature a home where you stand,
 and read your creatures' files again after you changed them.
 
-**A variant of ours:** "Make a variant of one of ours" opens one of the mod's animals as a new creature: change its name, colour
-(Tint), size, home and behaviour, and save it. Only its `.cfg` is saved; the model stays the mod's own. (In a fish school or bird
-flock the colour doesn't show yet.)
+**A variant of ours:** "Recolour or resize a Kerbin Fauna animal" on the start page opens one of the mod's animals as a new one of your own:
+change its name, colour, size, home and behaviour, and save it. Only its `.cfg` is saved; the model stays the mod's own.
 
-**Install a pack:** "Install an animal pack" lists the newest zips in `AnimalPacks/` and your Downloads (or type a path), shows what
+**Install a pack:** "Install an animal pack" lists the packs in `AnimalPacks/` and among the newest zips in your Downloads (or type a path), shows what
 one would add, and unpacks it into GameData. Only a pack's own folder and a pack's kinds of file are installed; a zip with anything
 else (a path out of GameData, another mod's folder, a program) is refused. A pack with code (a `.dll`) is installed only once you tick
 that you trust its maker, and needs a restart; the rest live in the next flight. A pack already there is replaced only when you say
 so, and "Remove" takes one out again. Both keep the old files in `KerbinFauna/PluginData/Deleted`.
 
-**Animal pack:** tick any of your creatures and press "Build the animal pack". `AnimalPacks/` in the KSP folder then holds a zip that
+**Animal pack:** tick any of your creatures and press "Build the pack" ("Share my animals"). `AnimalPacks/` in the KSP folder then holds a zip that
 installs like any mod (with `CREDITS.md` and a `.version` file) and a `.netkan` file for CKAN. Upload the zip to SpaceDock and
 tick CKAN there. The licence and the maker of a model are read from Sketchfab's files. Missing ones are pointed out but never stop
 you; whether you may share a model is up to its licence.

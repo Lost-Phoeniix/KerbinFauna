@@ -11,7 +11,14 @@
 - For creators: `maxCoast` keeps a creature near the sea; `seaFloor = true` makes a walker live on the sea bed; `unique = true`
   makes one of a kind, a single animal at its spot with its own photo moment, "the only one", and a Bestiary badge. KerbNet shows
   it as an unknown "?", like KSP's easter eggs. All three are in the editor too.
-- Editor: a new "As text" tab shows the creature's `.cfg`. Typed changes are checked before they are kept.
+- Editor: a new "Config text" page shows the animal's `.cfg`. Typed changes are checked before they are kept.
+- Editor, made clear for a first visit: five numbered steps that show what is done and what is missing, one green button for the next
+  thing to do, the few settings that matter first and all others one fold further, plain names, an explanation behind every `?`, and a
+  mark and a "Reset" on the sliders.
+- Editor, fixed: the ground under the preview had the wrong size and speed (since 1.1.0), so good animations looked as if the feet slid.
+- Editor, fixed: it said that nothing was missing when an animal's home didn't suit it (a swimmer in grassland). Its landscapes now
+  follow when you move it from land to water, and saving says so when something is still missing.
+- Editor, fixed: "Use" beside an animation could set another action than the one in the preview.
 
 ## 1.1.0
 

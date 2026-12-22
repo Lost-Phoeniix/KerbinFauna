@@ -28,10 +28,29 @@ namespace KerbinFauna
 
 			static string Installed => PluginFile("installed.cfg");   // the packs put in here: folder = its animals' names
 
-			IEnumerable<string> Zips()
+			// the zips to offer: all in AnimalPacks, and of the newest in Downloads those that hold animals. Each is looked into once, one a
+			// frame; those of Downloads only up to 300 MB (another mod with thousands of files would hold the window up)
+			readonly Dictionary<string, Offer> looked = new Dictionary<string, Offer>(); readonly List<Offer> packs = new List<Offer>(); float packsAt = -9f; int notPacks; bool looking2;
+			void FindPacks()
 			{
+				if (looking2 || Time.unscaledTime - packsAt < 3f || Event.current.type != EventType.Layout) return;
+				looking2 = true; StartCoroutine(Finding());
+			}
+			System.Collections.IEnumerator Finding()
+			{
+				var found = new List<Offer>(); int others = 0;
 				foreach (string d in new[] { Path.Combine(KSPUtil.ApplicationRootPath, "AnimalPacks"), Downloads() })
-					if (Directory.Exists(d)) foreach (string f in Directory.GetFiles(d, "*.zip").OrderByDescending(File.GetLastWriteTimeUtc).Take(12)) yield return f;
+				{
+					if (!Directory.Exists(d)) continue;
+					bool mine = !string.Equals(d, Downloads(), StringComparison.OrdinalIgnoreCase);
+					foreach (FileInfo f in new DirectoryInfo(d).GetFiles("*.zip").OrderByDescending(x => x.LastWriteTimeUtc).Take(12))
+					{
+						string key = f.FullName + "|" + f.LastWriteTimeUtc.Ticks;
+						if (!looked.TryGetValue(key, out Offer o)) { looked[key] = o = mine || f.Length < 300000000 ? Look(f.FullName) : new Offer { zip = f.FullName }; yield return null; }
+						if (mine || o.animals.Count + o.places.Count > 0) found.Add(o); else others++;
+					}
+				}
+				packs.Clear(); packs.AddRange(found); notPacks = others; packsAt = Time.unscaledTime; looking2 = false;
 			}
 
 			internal Offer Look(string zip)
@@ -52,7 +71,7 @@ namespace KerbinFauna
 							using (var s = new MemoryStream()) { e.Extract(s); ConfigNode c = ConfigNode.Parse(System.Text.Encoding.UTF8.GetString(s.ToArray()));
 								if (c != null) { o.animals.AddRange(c.GetNodes("FAUNA_SPECIES")); o.places.AddRange(c.GetNodes("FAUNA_BIOMES")); } }
 						}
-					if (o.animals.Count == 0 && o.places.Count == 0) o.refused = "There are no animals in it (no FAUNA_SPECIES) and no planet's places: it isn't an animal pack.";
+					if (o.animals.Count == 0 && o.places.Count == 0) o.refused = "There are no animals in it, so it isn't an animal pack.";
 				}
 				catch (Exception e) { o.refused = "This zip can't be read: " + e.Message; }
 				return o;
@@ -81,7 +100,8 @@ namespace KerbinFauna
 					foreach (string f in o.folders) list.SetValue(f, string.Join(", ", o.animals.Select(n => n.GetValue("name")).ToArray()), true);
 					Directory.CreateDirectory(PluginFile("")); list.Save(Installed);
 					mine = null; others = null; zoo = null; catalogue = null; offer = null; trusted = replacing = false;
-					return status = "Installed " + string.Join(", ", o.folders.ToArray()) + ": " + o.animals.Count + (o.animals.Count == 1 ? " animal" : " animals") + (o.code ? ". It has code: restart KSP before you fly." : ". They live in your next flight.");
+					string done = "Installed " + string.Join(", ", o.folders.ToArray()) + ": " + o.animals.Count + (o.animals.Count == 1 ? " animal" : " animals") + (o.code ? ". It has code: restart KSP before you fly." : ". They are in your next flight.");
+					Say(done, Tone.Good); return done;
 				}
 				catch (Exception e) { Failed(e); return status; }
 			}
@@ -103,45 +123,52 @@ namespace KerbinFauna
 					if (Directory.Exists(Path.Combine(GameData, folder))) Put(folder);
 					list.RemoveValue(folder); list.Save(Installed);
 					mine = null; others = null; zoo = null; catalogue = null;
-					status = folder + " is removed. It is kept in GameData/KerbinFauna/PluginData/Deleted: move it back to have it again.";
+					Say(folder + " is removed. A copy is in GameData/KerbinFauna/PluginData/Deleted: move it back to have it again.", Tone.Good);
 				}
 				catch (Exception e) { Failed(e); }
 			}
 
+			// what the chosen zip would add, and what has to be agreed to first
+			void Offered()
+			{
+				GUILayout.Label(Path.GetFileName(offer.zip), head);
+				if (offer.refused != null) { GUILayout.Label(offer.refused, bad); return; }
+				GUILayout.Label("It adds " + (offer.animals.Count > 0 ? string.Join(", ", offer.animals.Select(Called).ToArray()) : "no animals") + (offer.places.Count > 0 ? "; the landscapes of " + string.Join(", ", offer.places.Select(n => n.GetValue("body")).ToArray()) : "") + " in GameData/" + string.Join(", GameData/", offer.folders.ToArray()) + ".");
+				if (offer.code)
+				{
+					GUILayout.Label("It holds code (a .dll). Code runs with your computer's full rights, like any mod: install it only if you trust whoever made it.", warn);
+					trusted = GUILayout.Toggle(trusted, " I trust its maker: install the code too");
+				}
+				var there = offer.folders.Where(f => Directory.Exists(Path.Combine(GameData, f))).ToList();
+				if (there.Count > 0) { GUILayout.Label(string.Join(", ", there.ToArray()) + " is installed already.", warn); replacing = GUILayout.Toggle(replacing, " Replace it (a copy of the old one is kept)"); }
+				GUI.enabled = (!offer.code || trusted) && (there.Count == 0 || replacing);
+				if (GUILayout.Button("Install it", GUILayout.Height(30))) { Offer o = offer; next = () => Install(o); }
+				GUI.enabled = true;
+			}
+
 			void InstallPart()
 			{
-				GUILayout.Label("Install an animal pack", head);
-				GUILayout.Label("A pack's zip, from SpaceDock or a friend: the newest in AnimalPacks (your KSP folder) and your Downloads, or type where it is.", small);
-				foreach (string z in Zips()) if (GUILayout.Button(Path.GetFileName(z))) next = () => { offer = Look(z); trusted = replacing = false; };
-				GUILayout.BeginHorizontal(); zipPath = GUILayout.TextField(zipPath, GUILayout.Width(250));
-				GUI.enabled = File.Exists(zipPath.Trim().Trim('"')); if (GUILayout.Button("Look at it")) next = () => { offer = Look(zipPath.Trim().Trim('"')); trusted = replacing = false; }; GUI.enabled = true;
-				GUILayout.EndHorizontal();
-				if (offer != null)
+				FindPacks();
+				GUILayout.Label(packs.Count > 0 ? "Found in your Downloads and in AnimalPacks (your KSP folder). Press one to see what is in it." : looking2 && packsAt < 0f ? "Looking for packs..." : "No animal pack found in your Downloads or in AnimalPacks (your KSP folder).", small);
+				foreach (Offer p in packs)
 				{
-					GUILayout.Label(Path.GetFileName(offer.zip), head);
-					if (offer.refused != null) GUILayout.Label(offer.refused, warn);
-					else
-					{
-						GUILayout.Label("Into GameData/" + string.Join(", GameData/", offer.folders.ToArray()) + ": " + (offer.animals.Count > 0 ? string.Join(", ", offer.animals.Select(Called).ToArray()) : "no animals") + (offer.places.Count > 0 ? "; the places of " + string.Join(", ", offer.places.Select(n => n.GetValue("body")).ToArray()) : "") + ".", small);
-						if (offer.code)
-						{
-							GUILayout.Label("It holds code (a .dll). Code runs with your computer's full rights, like any mod: install it only if you trust whoever made it.", warn);
-							trusted = GUILayout.Toggle(trusted, " I trust this pack's maker: install its code");
-						}
-						var there = offer.folders.Where(f => Directory.Exists(Path.Combine(GameData, f))).ToList();
-						if (there.Count > 0) { GUILayout.Label(string.Join(", ", there.ToArray()) + " is there already.", warn); replacing = GUILayout.Toggle(replacing, " Replace it (the old one is kept in PluginData/Deleted)"); }
-						GUI.enabled = (!offer.code || trusted) && (there.Count == 0 || replacing);
-						if (GUILayout.Button("Install it", GUILayout.Height(30))) { Offer o = offer; next = () => Install(o); }
-						GUI.enabled = true;
-					}
+					bool open = offer != null && offer.zip == p.zip;
+					if (GUILayout.Toggle(open, Path.GetFileName(p.zip), chip) != open) next = () => { offer = open ? null : Look(p.zip); trusted = replacing = false; };
+					if (open) Offered();
 				}
+				if (notPacks > 0) GUILayout.Label(notPacks + (notPacks == 1 ? " other zip" : " other zips") + " in your Downloads held no animals.", small);
+				GUILayout.Label("Somewhere else? Type or paste where it is:", small);
+				GUILayout.BeginHorizontal(); zipPath = GUILayout.TextField(zipPath, GUILayout.Width(300));
+				GUI.enabled = File.Exists(zipPath.Trim().Trim('"')); if (GUILayout.Button("Look inside")) next = () => { offer = Look(zipPath.Trim().Trim('"')); trusted = replacing = false; }; GUI.enabled = true;
+				GUILayout.EndHorizontal();
+				if (offer != null && !packs.Exists(p => p.zip == offer.zip)) Offered();
 				ConfigNode list = File.Exists(Installed) ? ConfigNode.Load(Installed) : null;
 				if (list == null || list.CountValues == 0) return;
-				GUILayout.Label("Installed here", small);
+				GUILayout.Label("Installed:", small);
 				foreach (ConfigNode.Value v in list.values)
 				{
-					GUILayout.BeginHorizontal(); GUILayout.Label(v.name + ": " + v.value, value);
-					GUILayout.FlexibleSpace(); string f = v.name; if (GUILayout.Button("Remove", GUILayout.Width(80))) next = () => Uninstall(f);
+					GUILayout.BeginHorizontal(); GUILayout.Label(v.name + ": " + v.value, small);
+					string f = v.name; if (GUILayout.Button("Remove", GUILayout.Width(80))) next = () => Uninstall(f);
 					GUILayout.EndHorizontal();
 				}
 			}

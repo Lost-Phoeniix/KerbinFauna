@@ -27,6 +27,16 @@ namespace KerbinFauna.Logic
 			return Math.Abs(triangles - other) <= 0.1 * other || triangles > other == ms < otherMs;
 		}
 
+		static readonly HashSet<string> dry = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "grassland", "upland", "mountain", "desert", "badland", "tundra", "ice", "forest" };
+
+		/// <summary>Whether an animal finds a home in one of these landscapes: one that lives in water (wet) needs one with water in it (ocean,
+		/// shore, swamp, or a word of a planet maker's own), any other needs more than ocean, unless it lives in a layer of air.</summary>
+		public static bool HomeFits(IEnumerable<string> tags, bool wet, bool layer)
+		{
+			foreach (string t in tags) if (wet ? !dry.Contains(t) : layer || !string.Equals(t, "ocean", StringComparison.OrdinalIgnoreCase)) return true;
+			return false;
+		}
+
 		// words in a biome's name and the kind of place they mean (the first that fits wins each kind)
 		static readonly string[][] placeWords = {
 			new[] { "ocean", "ocean", "sea", "water", "bay", "gulf", "lake" }, new[] { "shore", "shore", "beach", "coast" },
