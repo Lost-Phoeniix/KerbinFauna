@@ -170,7 +170,7 @@ FAUNA_SPECIES
     pushesCraft = false          // true: a land animal shoves a craft it walks into, a charging one can break a part (none of ours do)
     ramsBoats = false            // true: a swimmer may ram a boat in its flee radius (none of ours do)
     seaFloor = false             // true: a walker (medium = land) on the sea bed, at least 2 m under water; hears under water, hunted only by sea-bed hunters
-    unique = false               // true: one of a kind, a single animal at its spot (one spot per world, other homes ignored), never hunted; its photo is the moment "the only one" (onlyOneScience)
+    unique = false               // true: one of a kind, a single animal at its spot (one spot per world, other homes ignored), never hunted; its photo is the moment "the only one" (onlyOneScience); KerbNet shows its spot as a "?" by the part's anomaly chance, like KSP's easter eggs
     science = 12                 // optional: photo science of both halves (camera, in person); left out: from rarity and size, 1-15 a half
     colour = 0.3, 0.3, 0.3, 1    // placeholder colour while there is no model
 

@@ -80,9 +80,9 @@ namespace KerbinFauna.Logic
 		public string Colour = "0.5,0.5,0.5,1";
 		public string Behaviour;   // its own behaviour's class (a pack's code), or null
 		public double ColourVariation = 1, RareChance = -1;   // its shade differences (times the usual); its herds' chance of a rare one (-1: the game's)
-		public bool PushesCraft, RamsBoats;
+		public bool PushesCraft, RamsBoats;   // a pack's creature may shove craft it walks into / ram boats; none of ours do
 		public bool Unique;     // one of a kind: one animal at each spot (one per world), never hunted
-		public bool SeaFloor;   // a walker (medium land) whose ground is the sea bed: lives under water, hears under water   // a pack's creature may shove craft it walks into / ram boats; none of ours do
+		public bool SeaFloor;   // a walker (medium land) whose ground is the sea bed: lives under water, hears under water
 	}
 
 	public sealed class Catalogue

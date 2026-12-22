@@ -127,8 +127,32 @@ namespace KerbinFauna
 			// not measured yet (a new creature, a changed model): seconds each, so now, behind KSP's loading screen; the rest in the background
 			foreach (SpeciesDef s in catalogue.Species) if (!visuals.ContainsKey(s) && !Warm(s)) Vis(s);
 			StartCoroutine(Loader());
+			KerbNetMarks();
 			eco.Killed = OnKilled;
 			eco.ConfirmCatch = ConfirmCatch;
+		}
+
+		// a one of a kind is an anomaly on KerbNet, as KSP's easter eggs: a "?" at its spot, seen by the same chance per part and day
+		static readonly List<PQSSurfaceObject> marks = new List<PQSSurfaceObject>();
+		void KerbNetMarks()
+		{
+			foreach (CelestialBody b in FlightGlobals.Bodies) if (b.pqsSurfaceObjects != null) b.pqsSurfaceObjects = b.pqsSurfaceObjects.Where(o => !marks.Contains(o)).ToArray();
+			foreach (PQSSurfaceObject o in marks) if (o != null) Destroy(o.gameObject);
+			marks.Clear();
+			if (!faunaOn || player != null && !player.enabled) return;
+			foreach (SpeciesDef s in catalogue.Species.Where(s => s.Unique))
+				foreach (Habitat h in s.Habitats)
+				{
+					CelestialBody b = FlightGlobals.Bodies.Find(o => string.Equals(o.bodyName, h.Body, StringComparison.OrdinalIgnoreCase));
+					if (b == null || disabledBodies.Contains(b.bodyName)) continue;
+					double alt = b.TerrainAltitude(h.Spot[0], h.Spot[1], true);
+					if (!Stands(b, s, alt)) continue;   // it can't live there: no false trail
+					var go = new GameObject("KerbinFauna " + s.Name);   // KerbNet's dice go by the name
+					go.transform.parent = b.bodyTransform;   // not under its PQS, which would run it as a terrain mod
+					go.transform.position = b.GetWorldSurfacePosition(h.Spot[0], h.Spot[1], Math.Max(alt, 0));
+					marks.Add(go.AddComponent<PQSSurfaceObject>());
+					b.pqsSurfaceObjects = (b.pqsSurfaceObjects ?? new PQSSurfaceObject[0]).Concat(new[] { marks[marks.Count - 1] }).ToArray();
+				}
 		}
 
 		void OnDestroy()
@@ -1141,6 +1165,9 @@ namespace KerbinFauna
 			}
 		}
 
+		// land animals and birds stand on the water surface at most; swimmers and sea-floor walkers keep the sea floor
+		static bool OnWater(LiveHerd h) => h.body.ocean && h.sp.Stats.Medium != Medium.Water && !h.sp.SeaFloor;
+
 		void Sample(LiveHerd h, int i)
 		{
 			Animal a = h.herd.A[i];
@@ -1155,7 +1182,7 @@ namespace KerbinFauna
 				if (nu > 0.2) { h.slopeX[i] = -Vector3d.Dot(n, (HerdWorld(h, 1, 0) - o).normalized) / nu; h.slopeY[i] = -Vector3d.Dot(n, (HerdWorld(h, 0, 1) - o).normalized) / nu; }
 			}
 			else g = b.TerrainAltitude(lat, lon, true);   // no drawn quad there (yet)
-			if (b.ocean && h.sp.Stats.Medium != Medium.Water && !h.sp.SeaFloor && g < 0) { g = 0; h.slopeX[i] = h.slopeY[i] = 0; }   // land animals stand on the water surface at most; swimmers keep the sea floor
+			if (g < 0 && OnWater(h)) { g = 0; h.slopeX[i] = h.slopeY[i] = 0; }
 			if (g < h.floor) { g = h.floor; h.slopeX[i] = h.slopeY[i] = 0; }   // in a layer of air: its floor (NaN: never)
 			h.ground[i] = g;
 		}
@@ -1876,7 +1903,7 @@ namespace KerbinFauna
 				double f = k == 0 ? r : k == 1 ? -r : 0, side = k == 2 ? r : k == 3 ? -r : 0;   // ahead, behind, left, right
 				ToLatLon(h, a.X + f * c - side * s, a.Y + f * s + side * c, out double lat, out double lon);
 				if (!DrawnGround.Sample(b, lat, lon, out double g, out _)) g = b.TerrainAltitude(lat, lon, true);
-				if (b.ocean && g < 0) g = 0;   // land animals stand on the water surface at most
+				if (g < 0 && OnWater(h)) g = 0;
 				p[k] = (Vector3)b.GetWorldSurfacePosition(lat, lon, g);
 			}
 			p0 = (p[0] + p[1] + p[2] + p[3]) * 0.25f;

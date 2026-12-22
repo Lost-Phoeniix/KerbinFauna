@@ -9,8 +9,8 @@
   from a quarter of the distance, for its noise too, and birds and fish settle nearer. After each scare (it moves or runs an engine)
   half of that is gone. Moved more than 500 m, it is new to the animals there. Saved with the game.
 - For creators: `maxCoast` keeps a creature near the sea; `seaFloor = true` makes a walker live on the sea bed; `unique = true`
-  makes one of a kind, a single animal at its spot with its own photo moment, "the only one", and a Bestiary badge. All three are
-  in the editor too.
+  makes one of a kind, a single animal at its spot with its own photo moment, "the only one", and a Bestiary badge. KerbNet shows
+  it as an unknown "?", like KSP's easter eggs. All three are in the editor too.
 - Editor: a new "As text" tab shows the creature's `.cfg`. Typed changes are checked before they are kept.
 
 ## 1.1.0

@@ -23,7 +23,7 @@ namespace KerbinFauna
 		readonly System.Random ramDice = new System.Random(11);
 		internal static float RamChance = 1f / 3, RamRest = 60;   // the in-game test makes every alarm a ram
 		internal static Vector3d? TestCraftVelocity;   // the in-game test carries a craft on rails, where KSP's speed reading is garbage
-		static Vector3d VelocityOf(Vessel v) => TestCraftVelocity ?? v.srf_velocity;
+		static Vector3d VelocityOf(Vessel v) => TestCraftVelocity ?? (v.packed && v.LandedOrSplashed ? Vector3d.zero : v.srf_velocity);   // parked on rails (a scene just loaded): it stands still, whatever KSP reads
 
 		// ---- world helpers for behaviours ----
 

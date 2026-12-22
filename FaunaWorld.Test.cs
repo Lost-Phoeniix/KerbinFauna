@@ -102,7 +102,7 @@ namespace KerbinFauna
 			yield return WaitFor(() => HighLogic.LoadedSceneIsFlight && FlightGlobals.ready && FlightGlobals.ActiveVessel != null && FaunaWorld.Instance != null, 600f, "flight");
 			yield return new WaitForSecondsRealtime(5f);
 			Note(FaunaWorld.Instance.TestCatalogue());
-			foreach (string s in scenes.Split(',')) if (new[] { "strike", "push", "ram", "behaviour" }.Contains(s.Trim())) yield return ContactScene(s.Trim()); else if (s.Trim() == "kit") yield return KitFlight(); else if (s.Trim() == "habit") yield return HabitScene(); else if (s.Trim() == "placement") yield return PlacementScene(); else if (s.Trim() == "finder") yield return FinderScene(); else if (s.Trim() == "layers") yield return LayerFlight(); else if (s.Trim() == "load") yield return LoadScene(); else if (s.Trim() == "soi") yield return SoiFlight(); else if (s.Trim() != "editor" && s.Trim() != "swarms" && s.Trim() != "guide" && s.Trim() != "habitats" && s.Trim() != "text") yield return Scene(s.Trim());
+			foreach (string s in scenes.Split(',')) if (new[] { "strike", "push", "ram", "behaviour" }.Contains(s.Trim())) yield return ContactScene(s.Trim()); else if (s.Trim() == "kit") yield return KitFlight(); else if (s.Trim() == "habit") yield return HabitScene(); else if (s.Trim() == "placement") yield return PlacementScene(); else if (s.Trim() == "habitsave") yield return HabitSaveScene(); else if (s.Trim() == "finder") yield return FinderScene(); else if (s.Trim() == "layers") yield return LayerFlight(); else if (s.Trim() == "load") yield return LoadScene(); else if (s.Trim() == "soi") yield return SoiFlight(); else if (s.Trim() != "editor" && s.Trim() != "swarms" && s.Trim() != "guide" && s.Trim() != "habitats" && s.Trim() != "text") yield return Scene(s.Trim());
 			Finish();
 		}
 
@@ -644,26 +644,92 @@ namespace KerbinFauna
 			bool inland = Find(w, b, w.TestSpecies("strider"), noon, out double ila, out double ilo, 0, (x, y) => !FaunaWorld.SeaWithin(b, x, y, 3000));
 			Check("grassland 3 km and more from the sea (" + ila.ToString("F2", ci) + ", " + ilo.ToString("F2", ci) + "): no coast crawlers", inland && w.TestDensity(cc, b, ila, ilo) == 0);
 			Note("== placement: the sea bed");
-			if (!Find(w, b, bed, noon, out la, out lo, 0, (x, y) => b.TerrainAltitude(x, y, true) < -20)) { Note("  WRONG: no sea bed"); yield break; }
-			Note("  held at sea over " + (-b.TerrainAltitude(la, lo, true)).ToString("F0", ci) + " m of water at " + la.ToString("F2", ci) + ", " + lo.ToString("F2", ci));
-			Hold(b, la, lo, true); FaunaWorld.TestCraftVelocity = Vector3d.zero;
-			yield return Settle(w, 8f);
-			foreach (string l in w.TestHerds(Pod()).Where(l => l.Contains("bedcrawler")).Take(3)) Note("  " + l);
-			Vector3d crab = w.TestNearestAnimal("bedcrawler", Pod());
-			double depth = b.GetAltitude(crab), ground = b.TerrainAltitude(b.GetLatitude(crab), b.GetLongitude(crab), true);
-			Check("a sea-bed crawler " + (crab - Pod()).magnitude.ToString("F0", ci) + " m off, " + (-depth).ToString("F1", ci) + " m down on a sea floor at " + (-ground).ToString("F1", ci) + " m", crab != Pod() && depth < -2 && Math.Abs(depth - ground) < 1.5);
-			if (crab != Pod()) { Func<Vector3d> at = Smooth(() => w.TestNearestAnimal("bedcrawler", Pod())); Note("  the film's camera " + b.GetAltitude(at() + Off(at(), 9, -9, 3)).ToString("F1", ci) + " m (under water below 0)"); yield return Film("seafloor", at, t => Off(at(), 9 - 0.3 * t, -9, 3), 10f); }
+			IEnumerator Bed(string name, double lowFrom, double lowTo)
+			{
+				if (!Find(w, b, bed, noon, out la, out lo, 0, (x, y) => b.TerrainAltitude(x, y, true) is double t && t > lowTo && t < lowFrom)) { Note("  WRONG: no sea bed"); yield break; }
+				Note("  held at sea over " + (-b.TerrainAltitude(la, lo, true)).ToString("F0", ci) + " m of water at " + la.ToString("F2", ci) + ", " + lo.ToString("F2", ci));
+				Hold(b, la, lo, true); FaunaWorld.TestCraftVelocity = Vector3d.zero;
+				yield return Settle(w, 8f);
+				foreach (string l in w.TestHerds(Pod()).Where(l => l.Contains("bedcrawler")).Take(3)) Note("  " + l);
+				Vector3d crab = w.TestNearestAnimal("bedcrawler", Pod());
+				double depth = b.GetAltitude(crab), ground = b.TerrainAltitude(b.GetLatitude(crab), b.GetLongitude(crab), true);
+				Check("a sea-bed crawler " + (crab - Pod()).magnitude.ToString("F0", ci) + " m off, " + (-depth).ToString("F1", ci) + " m down on a sea floor at " + (-ground).ToString("F1", ci) + " m", crab != Pod() && depth < -2 && Math.Abs(depth - ground) < 1.5);
+				if (crab == Pod()) yield break;
+				// what is drawn, with the camera near it (another path sets a near animal's height: it stood on the water there, owner 2026-12-22)
+				Func<Vector3d> crabAt = Smooth(() => w.TestNearestAnimal("bedcrawler", Pod()));
+				double worst = 0, eye = -1e9; int seen = 0;
+				IEnumerator Watch() { for (int k = 0; k < 90; k++) { yield return new WaitForSeconds(0.1f); if (w.TestDrawn("bedcrawler", crabAt(), out Vector3d m)) { seen++; worst = Math.Max(worst, Math.Abs(b.GetAltitude(m) - b.TerrainAltitude(b.GetLatitude(m), b.GetLongitude(m), true))); eye = Math.Max(eye, b.GetAltitude(FlightCamera.fetch.transform.position)); } } }
+				StartCoroutine(Watch());
+				yield return Film("seafloor-" + name, crabAt, t => Off(crabAt(), 9 - 0.3 * t, -9, 3), 10f);
+				Check("its drawn model, camera near: at most " + worst.ToString("F1", ci) + " m off the sea floor in " + seen + " looks; the camera at most at " + eye.ToString("F1", ci) + " m", seen > 20 && worst < 2 && eye < -5);
+			}
+			yield return Bed("shallow", -20, -60);
+			yield return Bed("deep", -300, -390);
 			Note("== placement: one of a kind");
-			Hold(b, -0.1, -74.7 + 90 / b.Radius * (180 / Math.PI), false); holdUpright = true;
+			Hold(b, -0.1, -76.0 + 90 / b.Radius * (180 / Math.PI), false); holdUpright = true;
 			yield return WaitFor(() => FlightGlobals.ActiveVessel.Landed, 60f, "landed at the spot");
 			yield return Settle(w, 8f);
-			Vector3d spot = b.GetWorldSurfacePosition(-0.1, -74.7, b.TerrainAltitude(-0.1, -74.7, true));
+			Vector3d spot = b.GetWorldSurfacePosition(-0.1, -76.0, b.TerrainAltitude(-0.1, -76.0, true));
 			double mean = w.TestMeanDistance("elder", spot, out int count);
 			Check("the Elder: " + count + " animal, " + mean.ToString("F0", ci) + " m from its spot", count == 1 && mean < 250);
 			var subs = new List<FaunaWorld.Subject>(); w.Subjects(Pod(), 600, subs);
 			Check("a photo of it is the moment \"the only one\"", subs.Any(s => s.sp == el && s.moment == Moment.OnlyOne));
 			if (count == 1) { Func<Vector3d> at = Smooth(() => w.TestNearestAnimal("elder", Pod())); yield return Film("unique", at, t => Off(at(), 10, -12 + 0.4 * t, 4), 10f); }
-			holding = false; holdUpright = false;
+			// KerbNet from 20 km over it, every anomaly shown
+			PQSSurfaceObject mark = b.pqsSurfaceObjects.FirstOrDefault(o => o.name == "KerbinFauna elder");
+			double off = mark == null ? -1 : (mark.transform.position - (Vector3)spotNow()).magnitude;
+			Vector3d spotNow() => b.GetWorldSurfacePosition(-0.1, -76.0, b.TerrainAltitude(-0.1, -76.0, true));
+			Check("one KerbNet marker, " + off.ToString("F1", ci) + " m from its spot", mark != null && off < 5 && b.pqsSurfaceObjects.Count(o => o.name.StartsWith("KerbinFauna ", StringComparison.Ordinal)) == 1);
+			holdUpright = false; Hold(b, 0.1, -75.8, false, 20000); HighLogic.CurrentGame.Parameters.Difficulty.EnableCommNet = false;   // 3 km to the side; KerbNet needs a signal otherwise
+			yield return new WaitForSecondsRealtime(5f);
+			KSP.UI.Dialogs.KerbNetDialog.Display(new Net());
+			yield return new WaitForSecondsRealtime(3f);
+			ScreenCapture.CaptureScreenshot(Path.Combine(outDir, "kerbnet.png")); yield return new WaitForSecondsRealtime(1f);
+			KSP.UI.Dialogs.KerbNetDialog.Close();
+			holding = false;
+		}
+
+		sealed class Net : KSP.UI.Dialogs.IAccessKerbNet
+		{
+			public Vessel GetKerbNetVessel() => FlightGlobals.ActiveVessel;
+			public Part GetKerbNetPart() => FlightGlobals.ActiveVessel.rootPart;
+			public List<string> GetKerbNetDisplayModes() => new List<string> { "Terrain", "Biome" };
+			public float GetKerbNetMinimumFoV() => 5; public float GetKerbNetMaximumFoV() => 60;
+			public float GetKerbNetAnomalyChance() => 1; public string GetKerbNetErrorState() => null;
+		}
+
+		// habituation with KSP's own readings (no TestCraftVelocity): the pod as launched, 10 days of warp, saved, to the space centre and back
+		IEnumerator HabitSaveScene()
+		{
+			void Check(string what, bool ok) => Note((ok ? "  ok: " : "  WRONG: ") + what);
+			Note("== habitsave: on the pad, " + FlightGlobals.ActiveVessel.situation);
+			FaunaWorld.TestCraftVelocity = null; holding = false;
+			Guid id = FlightGlobals.ActiveVessel.id; double packed = 0, loose = 0; bool watch = true;
+			IEnumerator Watch() { while (watch) { Vessel v = FlightGlobals.fetch != null ? FlightGlobals.ActiveVessel : null; if (HighLogic.LoadedSceneIsFlight && v != null && v.id == id) { if (v.packed) packed = Math.Max(packed, v.srf_velocity.magnitude); else loose = Math.Max(loose, v.srf_velocity.magnitude); } yield return null; } }
+			string Speeds() { string r = "KSP's speed reading at most " + packed.ToString("F1", ci) + " m/s on rails, " + loose.ToString("F1", ci) + " m/s off them"; packed = loose = 0; return r; }
+			StartCoroutine(Watch());
+			yield return new WaitForSecondsRealtime(5f);
+			double ut = Planetarium.GetUniversalTime(), days = Habituation.Days * Habituation.Day;
+			TimeWarp.SetRate(TimeWarp.fetch.warpRates.Length - 1, true);
+			yield return WaitFor(() => Planetarium.GetUniversalTime() > ut + days + 600 || TimeWarp.CurrentRateIndex == 0, 300f, "10 days of warp");
+			TimeWarp.SetRate(0, true);
+			yield return new WaitForSecondsRealtime(8f);
+			Note("  warped " + ((Planetarium.GetUniversalTime() - ut) / Habituation.Day).ToString("F1", ci) + " days; " + Speeds());
+			Check("used to it after the warp: scale " + FaunaScenario.Tame.Scale(id).ToString("F3", ci), FaunaScenario.Tame.Scale(id) < 0.26);
+			HighLogic.CurrentGame.Updated();
+			GamePersistence.SaveGame(HighLogic.CurrentGame, "persistent", HighLogic.SaveFolder, SaveMode.OVERWRITE);
+			FaunaScenario.Tame.Clear();   // what comes back comes from the save
+			HighLogic.LoadScene(GameScenes.SPACECENTER);
+			yield return WaitFor(() => HighLogic.LoadedScene == GameScenes.SPACECENTER, 300f, "space center");
+			yield return new WaitForSecondsRealtime(5f);
+			Check("at the space centre, from the save: scale " + FaunaScenario.Tame.Scale(id).ToString("F3", ci), FaunaScenario.Tame.Scale(id) < 0.26);
+			GamePersistence.SaveGame("persistent", HighLogic.SaveFolder, SaveMode.OVERWRITE);
+			FlightDriver.StartAndFocusVessel("persistent", HighLogic.CurrentGame.flightState.protoVessels.FindIndex(p => p.vesselID == id));
+			yield return WaitFor(() => HighLogic.LoadedSceneIsFlight && FlightGlobals.ready && FlightGlobals.ActiveVessel != null && FaunaWorld.Instance != null, 600f, "flight");
+			yield return new WaitForSecondsRealtime(15f);
+			Note("  back in flight: " + Speeds());
+			Check("back at the craft, still used to it: scale " + FaunaScenario.Tame.Scale(id).ToString("F3", ci), FaunaScenario.Tame.Scale(id) < 0.26);
+			watch = false;
 		}
 
 		// the planet maker's kit, a variant of ours, an animal pack built, installed (and one with code, and a bad one), at the main menu
@@ -2331,6 +2397,14 @@ namespace KerbinFauna
 			if (sp == null || b == null) return false;
 			SpawnAt(b, sp, anywhere ? "/put/" : "/test/", at, count);   // put: free to move off its own habitat (as "Put animals here")
 			return true;
+		}
+
+		// where the nearest near model of a species is drawn
+		internal bool TestDrawn(string species, Vector3d to, out Vector3d at)
+		{
+			at = to; double best = double.MaxValue;
+			foreach (LiveHerd h in herds) if (h.sp.Name == species) foreach (NearModel m in h.near) if (m != null && ((Vector3d)m.go.transform.position - to).magnitude < best) { at = m.go.transform.position; best = (at - to).magnitude; }
+			return best < double.MaxValue;
 		}
 
 		internal SpeciesDef TestSpecies(string name) => catalogue.Species.Find(s => s.Name == name);
