@@ -50,9 +50,10 @@ attacking (see "Own behaviour (code)").
 
 The easy way in: the paw button in KSP's own bar at the edge of the main menu. No Unity, no config files. Five numbered steps lead from
 a model to an animal in your game. A step turns green when it needs nothing more and orange when something is missing; "Take me there"
-goes to it. The green button at the bottom is always the next thing to do. A grey `?` behind a name means: point at it for an
+goes to it. The wide button at the bottom is always the next thing to do. A grey `?` behind a name means: point at it for an
 explanation. A click on any number lets you type it, the mark on a slider is where it started, and "Reset" goes back there. Unsaved
-work is asked about before it goes, and a copy of it is kept.
+work is asked about before it goes, and a copy of it is kept. The window is drawn with KSP's own pictures, so a theme for HUDReplacer,
+such as ZTheme, recolours it as well.
 
 **Start page.** "Open a model file" takes a `.glb` (glTF Binary), as Sketchfab and Blender export it. It should be animated. Not read:
 files whose meshes are compressed (Draco, meshopt) and shape keys; the editor says so. See-through parts (fins, feathers, fur) are cut

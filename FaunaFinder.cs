@@ -195,7 +195,7 @@ namespace KerbinFauna
 			void OnGUI()
 			{
 				if (FaunaWorld.Instance == null || catalogue == null || hidden) return;
-				float ui = Scale; Matrix4x4 was = GUI.matrix; GUI.skin = HighLogic.Skin; GUI.matrix = Matrix4x4.Scale(new Vector3(ui, ui, 1f));
+				float ui = Scale; Matrix4x4 was = GUI.matrix; GUI.skin = look != null ? look : look = CreatureEditor.KspSkin(); GUI.matrix = Matrix4x4.Scale(new Vector3(ui, ui, 1f));
 				if (text == null) text = new GUIStyle(GUI.skin.label) { fontSize = 15, wordWrap = true, stretchWidth = true };
 				if (shown > 0 && way != null)
 				{
@@ -238,7 +238,7 @@ namespace KerbinFauna
 				if (GUILayout.Button("Close")) { open = false; if (button != null) button.SetFalse(false); }
 				GUI.DragWindow();
 			}
-			string listed; bool locked; static float Scale => Screen.height / 1080f * Mathf.Clamp(GameSettings.UI_SCALE, 0.8f, 1.5f);
+			static GUISkin look; string listed; bool locked; static float Scale => Screen.height / 1080f * Mathf.Clamp(GameSettings.UI_SCALE, 0.8f, 1.5f);
 		}
 	}
 }

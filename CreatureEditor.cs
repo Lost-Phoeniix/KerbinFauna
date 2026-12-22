@@ -22,7 +22,7 @@ namespace KerbinFauna
 		{
 			const int Layer = 8;   // as the Bestiary's card pictures: the stage has its own camera and lights on it
 			const string Lock = "KerbinFaunaCreatureEditor";
-			const float Panel = 480f;
+			const float Panel = 496f;
 			static readonly string[] tabs = { "Model", "Animations", "Performance", "Behaviour", "Home", "Save", "Config text" };
 			static readonly int[] steps = { 0, 1, 3, 4, 5 };   // the way through; the other two are optional
 			static readonly string[] tags = { "grassland", "upland", "mountain", "desert", "badland", "tundra", "shore", "ice", "forest", "swamp", "ocean" };
@@ -801,7 +801,7 @@ namespace KerbinFauna
 			}
 
 			// is the mouse over the picture, not over the panel, the bar or a list?
-			bool OnPicture() => Input.mousePosition.x / ui > Panel && Input.mousePosition.y / ui > 92f && !browsing && !choosing;
+			bool OnPicture() => Input.mousePosition.x / ui > Panel && Input.mousePosition.y / ui > 90f && !browsing && !choosing;
 
 			void Look()
 			{
@@ -840,7 +840,7 @@ namespace KerbinFauna
 				if (Event.current.type == EventType.Repaint && usual >= lo && usual <= hi)
 				{
 					Rect r = GUILayoutUtility.GetLastRect(); float u = log ? Mathf.InverseLerp(Mathf.Log(lo), Mathf.Log(hi), Mathf.Log(usual)) : Mathf.InverseLerp(lo, hi, usual), thumb = Mathf.Max(GUI.skin.horizontalSliderThumb.fixedWidth, 10f);
-					Color c = GUI.color; GUI.color = new Color(0.75f, 0.85f, 0.95f, 0.9f); GUI.DrawTexture(new Rect(r.x + thumb * 0.5f + u * (r.width - thumb) - 1f, r.yMax - 1f, 2f, 6f), Texture2D.whiteTexture); GUI.color = c;
+					Color c = GUI.color; GUI.color = GUI.skin.button.normal.textColor; GUI.DrawTexture(new Rect(r.x + thumb * 0.5f + u * (r.width - thumb) - 1f, r.yMax - 1f, 2f, 6f), Texture2D.whiteTexture); GUI.color = c;
 				}
 				if (moved) v = whole ? Mathf.Round(s) : float.Parse(s.ToString("G3", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
 				moved |= Typed(label, ref v, (whole || lo < 0f && Mathf.Abs(v) < 1e-4f ? v.ToString("0;-0;0") : Mathf.Abs(v) >= 100f ? v.ToString("#,0") : v.ToString("G3")) + unit, lo, whole);
@@ -871,7 +871,7 @@ namespace KerbinFauna
 			}
 
 			// a name with its explanation: a grey ? beside it says there is one, pointing at it shows it
-			static GUIContent Tip(string label, string before = "") => tips.TryGetValue(label, out string t) ? new GUIContent(before + label + " <color=#8fa3b8>?</color>", t) : new GUIContent(before + label);
+			static GUIContent Tip(string label, string before = "") => tips.TryGetValue(label, out string t) ? new GUIContent(before + label + " <color=#c9c6b7>?</color>", t) : new GUIContent(before + label);
 			static readonly Dictionary<string, string> tips = new Dictionary<string, string>
 			{
 				{ "Length", "From nose to tail. Width, height and weight follow." }, { "Height above ground", "Raise or lower the animal until its feet touch the ground." }, { "Weight", "Follows the size until you set it yourself. A heavy animal feeds a hunter for longer, and its wings beat slower." },
@@ -962,40 +962,39 @@ namespace KerbinFauna
 
 			// ---- the window ----
 
-			// KSP's look with one meaning a colour: white text, grey explanations, green for the main button and what is done, orange for what
-			// needs you, red for what went wrong. Its own copy of the skin: KSP's stays as it is
-			static GUISkin look; static GUIStyle small, note, body, title, value, head, warn, warnValue, good, goodLine, bad, quiet, main, chip, fold, stepNow, stepOpen, stepDone, stepNeeds, caption, box, window;
+			// a copy of KSP's skin for windows like this one, with the pictures of KSP's dialogs. They are the same ones, but Unity drops the skin's
+			// when it clears up and reads them from KSP's files again, and what a theme had painted on them is gone (seen with ZTheme)
+			internal static GUISkin KspSkin()
+			{
+				GUISkin s = Instantiate(HighLogic.Skin); s.hideFlags = HideFlags.HideAndDontSave;
+				UISkinDef d = UISkinManager.defaultSkin; if (d == null) return s;
+				var pictures = new Dictionary<string, Texture2D>();
+				foreach (UIStyle u in new[] { d.window, d.box, d.button, d.toggle, d.textField, d.textArea, d.horizontalSlider, d.horizontalSliderThumb, d.verticalScrollbar, d.verticalScrollbarThumb })
+					foreach (UIStyleState t in new[] { u.normal, u.highlight, u.active }) if (t?.background != null) pictures[t.background.texture.name] = t.background.texture;
+				if (d.button.active?.background != null) pictures["rect_round_down_dark"] = d.button.active.background.texture;   // a pressed button: the dialogs have their own
+				foreach (GUIStyle g in s) foreach (GUIStyleState t in States(g)) if (t.background != null && pictures.TryGetValue(t.background.name, out Texture2D p)) t.background = p;
+				return s;
+			}
+			static GUIStyleState[] States(GUIStyle s) => new[] { s.normal, s.hover, s.active, s.focused, s.onNormal, s.onHover, s.onActive, s.onFocused };
+
+			// KSP's own windows, buttons and text colours, nothing drawn here: a theme that repaints KSP's pictures (HUDReplacer: ZTheme and others)
+			// repaints this window with them. A copy of the skin only for the text: white instead of KSP's yellow-green, which is for titles
+			static GUISkin look; static GUIStyle small, note, body, value, head, warn, warnValue, good, goodLine, bad, quiet, main, chip, fold, stepNow, stepOpen, stepDone, stepNeeds, caption, box, window;
 			static void Styles()
 			{
 				if (look != null) return;
-				look = Instantiate(HighLogic.Skin); look.hideFlags = HideFlags.HideAndDontSave;
-				Color white = new Color(0.94f, 0.95f, 0.97f), grey = new Color(0.72f, 0.77f, 0.83f), orange = new Color(1f, 0.72f, 0.28f), green = new Color(0.55f, 0.9f, 0.55f), red = new Color(1f, 0.5f, 0.45f);
-				void Ink(GUIStyle s, Color c) { foreach (GUIStyleState t in new[] { s.normal, s.hover, s.active, s.focused, s.onNormal, s.onHover, s.onActive, s.onFocused }) t.textColor = c; }
-				GUIStyle Say(int size, Color c, bool wrap) { var s = new GUIStyle(look.label) { fontSize = size, wordWrap = wrap, stretchWidth = wrap, richText = true }; Ink(s, c); return s; }
-				Texture2D Flat(Color fill, Color edge)
-				{
-					var t = new Texture2D(8, 8, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave, filterMode = FilterMode.Point };
-					for (int i = 0; i < 64; i++) t.SetPixel(i % 8, i / 8, i % 8 == 0 || i % 8 == 7 || i < 8 || i > 55 ? edge : fill); t.Apply(); return t;
-				}
-				GUIStyle Key(Color fill, Color edge, Color ink, int size)
-				{
-					var s = new GUIStyle(look.button) { fontSize = size, wordWrap = true, border = new RectOffset(2, 2, 2, 2), padding = new RectOffset(6, 6, 5, 5), alignment = TextAnchor.MiddleCenter }; Ink(s, ink);
-					s.normal.background = s.onNormal.background = s.focused.background = s.onFocused.background = Flat(fill, edge); s.hover.background = s.onHover.background = Flat(Color.Lerp(fill, Color.white, 0.12f), edge); s.active.background = s.onActive.background = Flat(fill * 0.8f + Color.black * 0.2f, edge); return s;
-				}
+				look = KspSkin();
+				Color white = look.toggle.normal.textColor, grey = XKCDColors.KSPNeutralUIGrey, lime = look.window.normal.textColor, orange = XKCDColors.KSPNotSoGoodOrange, red = new Color(1f, 0.45f, 0.4f);
+				void Ink(GUIStyle s, Color c) { foreach (GUIStyleState t in States(s)) t.textColor = c; }
+				GUIStyle Say(int size, Color c, bool wrap, FontStyle face = FontStyle.Normal) { var s = new GUIStyle(look.label) { fontSize = size, fontStyle = face, wordWrap = wrap, stretchWidth = wrap, richText = true }; Ink(s, c); return s; }
+				GUIStyle Key(int size, Color? ink = null) { var s = new GUIStyle(look.button) { fontSize = size }; if (ink != null) Ink(s, ink.Value); return s; }
 				Ink(look.label, white); look.label.richText = look.toggle.richText = true; look.label.wordWrap = look.button.wordWrap = true; look.toggle.wordWrap = false;   // a wrapped toggle breaks by letters: KSP's lamp takes its width
-				Ink(look.textField, white); Ink(look.textArea, white);
-				small = Say(15, grey, true); note = Say(15, grey, false); body = Say(16, white, true); title = Say(17, white, false); title.fontStyle = FontStyle.Bold; title.clipping = TextClipping.Clip; value = Say(15, white, false); warn = Say(15, orange, true); warnValue = Say(15, orange, false); good = Say(15, green, true); goodLine = Say(15, green, false); bad = Say(15, red, true);
-				head = Say(17, white, true); head.fontStyle = FontStyle.Bold;
-				Color dark = new Color(0.13f, 0.15f, 0.18f), line = new Color(0.36f, 0.41f, 0.47f);
-				quiet = Key(new Color(0.17f, 0.19f, 0.22f), new Color(0.27f, 0.30f, 0.34f), grey, 13); quiet.padding = new RectOffset(4, 4, 3, 3); quiet.wordWrap = false;
-				main = Key(new Color(0.13f, 0.47f, 0.20f), new Color(0.40f, 0.80f, 0.45f), Color.white, 17);
-				chip = Key(dark, line, white, 15); chip.onNormal.background = Flat(new Color(0.22f, 0.40f, 0.58f), new Color(0.65f, 0.82f, 1f)); chip.onHover.background = chip.onActive.background = chip.onNormal.background; chip.fontStyle = FontStyle.Normal;
-				fold = Key(new Color(0.17f, 0.19f, 0.22f), new Color(0.27f, 0.30f, 0.34f), white, 15); fold.alignment = TextAnchor.MiddleLeft; fold.padding = new RectOffset(10, 6, 6, 6); fold.fontStyle = FontStyle.Normal;
-				stepOpen = Key(dark, line, grey, 13); stepNow = Key(new Color(0.22f, 0.40f, 0.58f), Color.white, Color.white, 13); stepDone = Key(new Color(0.10f, 0.25f, 0.14f), new Color(0.30f, 0.60f, 0.35f), green, 13); stepNeeds = Key(new Color(0.32f, 0.21f, 0.05f), orange, orange, 13);
-				foreach (GUIStyle s in new[] { stepOpen, stepNow, stepDone, stepNeeds }) s.padding = new RectOffset(2, 2, 4, 4);
-				box = new GUIStyle(look.box); box.normal.background = Flat(new Color(0.05f, 0.06f, 0.08f, 0.72f), new Color(0f, 0f, 0f, 0f)); box.border = new RectOffset(1, 1, 1, 1);
-				window = new GUIStyle(look.box) { padding = new RectOffset(12, 12, 10, 10), border = new RectOffset(2, 2, 2, 2) }; window.normal.background = Flat(new Color(0.10f, 0.11f, 0.13f, 0.97f), line);
-				caption = Say(16, white, false); caption.fontStyle = FontStyle.Bold;
+				small = Say(15, grey, true); note = Say(15, grey, false); body = Say(16, white, true); value = Say(15, white, false); caption = Say(16, white, false, FontStyle.Bold); head = Say(16, lime, true, FontStyle.Bold);
+				warn = Say(15, orange, true); warnValue = Say(15, orange, false); good = Say(15, lime, true); goodLine = Say(15, lime, false); bad = Say(15, red, true);
+				main = Key(17, lime); chip = Key(15); chip.onNormal.textColor = chip.onHover.textColor = chip.onActive.textColor = chip.onFocused.textColor = lime; fold = Key(15); fold.alignment = TextAnchor.MiddleLeft; fold.padding.left = 10;
+				quiet = Key(13); quiet.wordWrap = false; quiet.padding = new RectOffset(4, 4, 3, 3);
+				stepOpen = Key(13); stepDone = Key(13, lime); stepNeeds = Key(13, orange); stepNow = Key(13, Color.white); stepNow.normal.background = stepNow.hover.background = look.button.onNormal.background;   // pressed in
+				window = look.window; box = new GUIStyle(look.box); box.normal.background = look.window.normal.background; box.padding = new RectOffset(8, 8, 6, 6);
 			}
 
 			void OnGUI()
@@ -1010,7 +1009,7 @@ namespace KerbinFauna
 				try
 				{
 					Side(h);
-					if (one != null) { Bar(new Rect(Panel + 10f, h - 88f, w - Panel - 20f, 82f)); Caption(w); }
+					if (one != null) { Bar(new Rect(Panel + 10f, h - 86f, w - Panel - 20f, 80f)); Caption(w); }
 					if (browsing) Browser(h); else if (choosing) Mine(h);
 					if (GUI.tooltip.Length > 0 && e.type == EventType.Repaint)
 					{
@@ -1053,9 +1052,9 @@ namespace KerbinFauna
 			// the panel: the steps on top, the page, and at its foot what the editor has to say and the one button to press next
 			void Side(float h)
 			{
-				GUILayout.BeginArea(new Rect(0f, 0f, Panel, h), GUI.skin.box);
+				GUILayout.BeginArea(new Rect(0f, 0f, Panel, h), node == null ? "Creature editor" : "Creature editor: " + Called(node), window);
 				GUILayout.BeginHorizontal();
-				GUILayout.Label(node == null ? "Creature editor" : Called(node) + (Unsaved ? "  <size=13><color=#b8c4d4>not saved</color></size>" : ""), title, GUILayout.Width(node == null ? 380f : 248f)); GUILayout.FlexibleSpace();
+				GUILayout.Label(node != null && Unsaved ? "Not saved" : "", note, GUILayout.Height(22)); GUILayout.FlexibleSpace();
 				if (node != null)
 				{
 					GUI.enabled = undo.Count > 0; if (GUILayout.Button("Undo", quiet, GUILayout.Width(52))) next = Undo; GUI.enabled = true;
@@ -1080,11 +1079,11 @@ namespace KerbinFauna
 					for (int i = 0; i < steps.Length; i++)
 					{
 						int k = steps[i]; bool lacks = needs.Any(n => n.page == k), ready = !lacks && (k == 5 ? !Unsaved && (Home(node) ?? "").IndexOf('/') > 0 : seen.Contains(k));
-						if (GUILayout.Button((i + 1) + (lacks ? " !" : ready ? " \u2713" : "") + "\n" + tabs[k], tab == k ? stepNow : lacks ? stepNeeds : ready ? stepDone : stepOpen, GUILayout.Width((Panel - 34f) / 5f), GUILayout.Height(44f)) && tab != k) next = () => Go(k);
+						if (GUILayout.Button((i + 1) + (lacks ? " !" : ready ? " \u2713" : "") + "\n" + tabs[k], tab == k ? stepNow : lacks ? stepNeeds : ready ? stepDone : stepOpen, GUILayout.Width((Panel - 32f) / 5f), GUILayout.Height(44f)) && tab != k) next = () => Go(k);
 					}
 					GUILayout.EndHorizontal();
 					GUILayout.BeginHorizontal(); GUILayout.Label("Optional:", small, GUILayout.Width(66));
-					foreach (int k in new[] { 2, 6 }) if (GUILayout.Toggle(tab == k, tabs[k], tab == k ? stepNow : quiet, GUILayout.Width(110)) && tab != k) next = () => Go(k);
+					foreach (int k in new[] { 2, 6 }) if (GUILayout.Toggle(tab == k, tabs[k], quiet, GUILayout.Width(110)) && tab != k) next = () => Go(k);
 					GUILayout.EndHorizontal();
 				}
 				scroll = GUILayout.BeginScrollView(scroll, GUIStyle.none, GUI.skin.verticalScrollbar);
@@ -1118,7 +1117,7 @@ namespace KerbinFauna
 				}
 				else
 				{
-					// green is what helps most: with something missing that is mending it, but saving is always open
+					// the main button is what helps most: with something missing that is mending it, but saving is always open
 					if (needs.Count > 0 && GUILayout.Button("Take me to what is missing", main, GUILayout.Height(38))) next = () => Take(needs[0]);
 					if (savingWhy != null) GUILayout.Label(savingWhy, small);
 					GUI.enabled = saving != null; Action go = saving;
@@ -1681,7 +1680,7 @@ namespace KerbinFauna
 				return null;
 			}
 
-			// what the green button at the foot does, what it says, and why it can't yet; worked out by SaveTab as it is drawn
+			// what the main button at the foot does, what it says, and why it can't yet; worked out by SaveTab as it is drawn
 			Action saving; string savingWord = "", savingWhy; bool replaceOld;
 			void SaveTab()
 			{
@@ -1869,7 +1868,7 @@ namespace KerbinFauna
 			// under the preview: what it does, and the light
 			void Bar(Rect at)
 			{
-				GUILayout.BeginArea(at, GUI.skin.box);
+				GUILayout.BeginArea(at, box);
 				GUILayout.BeginHorizontal();
 				foreach (string r in Acts().SelectMany(r => r == "run" ? new[] { "trot", "run" } : new[] { r }))
 				{
@@ -1937,10 +1936,11 @@ namespace KerbinFauna
 				catch (Exception e) { dir = dir ?? path; Failed(e); }
 			}
 
+			static void PopUp(Rect at, string name) { GUI.Box(at, "", window); GUILayout.BeginArea(at, name, window); }   // twice: KSP's windows let the picture through
+
 			void Browser(float h)
 			{
-				GUILayout.BeginArea(new Rect(Panel + 20f, 68f, 560f, h - 170f), window);
-				GUILayout.Label(swap ? "Choose the newer model" : "Choose a model (.glb)", head);
+				PopUp(new Rect(Panel + 20f, 68f, 560f, h - 168f), swap ? "Choose the newer model" : "Choose a model (.glb)");
 				GUILayout.BeginHorizontal(); GUILayout.Label(dir, small); if (GUILayout.Button("Cancel", GUILayout.Width(80))) next = () => browsing = false; GUILayout.EndHorizontal();
 				GUILayout.BeginHorizontal();
 				void To(string label, string path) { if (GUILayout.Button(label) && path != null) next = () => List(path); }
@@ -1956,8 +1956,8 @@ namespace KerbinFauna
 
 			void Mine(float h)
 			{
-				GUILayout.BeginArea(new Rect(Panel + 20f, 68f, 440f, h - 170f), window);
-				GUILayout.BeginHorizontal(); GUILayout.Label("My animals", title, GUILayout.Width(300f)); GUILayout.FlexibleSpace(); if (GUILayout.Button("Cancel", GUILayout.Width(80))) next = () => choosing = false; GUILayout.EndHorizontal();
+				PopUp(new Rect(Panel + 20f, 68f, 440f, h - 168f), "My animals");
+				GUILayout.BeginHorizontal(); GUILayout.FlexibleSpace(); if (GUILayout.Button("Cancel", GUILayout.Width(80))) next = () => choosing = false; GUILayout.EndHorizontal();
 				scroll2 = GUILayout.BeginScrollView(scroll2);
 				foreach (ConfigNode n in Made())
 				{
