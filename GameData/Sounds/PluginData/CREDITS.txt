@@ -1,0 +1,483 @@
+Sounds for Kerbin Fauna and for animal packs. All of them are free to use, change and pass on, also in your own pack:
+CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) from OpenGameArt.org, or public domain from the US National Park Service,
+which asks to be credited ("National Park Service"). Each was cut, cleaned and brought to the same loudness.
+
+National Park Service: goldeneagle
+  by NPS & MSU Acoustic Atlas/Jennifer Jerrett, Public domain
+  https://www.nps.gov/yell/learn/photosmultimedia/sounds-goldeneagle.htm
+  Birds/eagle-1, Birds/eagle-2
+
+National Park Service: sandhillcrane
+  by NPS / Shan Burson, Public domain
+  https://www.nps.gov/yell/learn/photosmultimedia/sounds-sandhillcrane.htm
+  Birds/crane-1, Birds/crane-2, Birds/crane-3
+
+National Park Service: commonloon
+  by NPS & MSU Acoustic Atlas/Jennifer Jerrett, Public domain
+  https://www.nps.gov/yell/learn/photosmultimedia/sounds-commonloon.htm
+  Birds/loon-1, Birds/loon-2, Birds/loon-3
+
+National Park Service: canada-geese
+  by NPS, Public domain
+  https://www.nps.gov/subjects/sound/sounds-canada-geese.htm
+  Birds/goose-1, Birds/goose-2
+
+National Park Service: canadagoose
+  by NPS & MSU Acoustic Atlas/Jennifer Jerrett, Public domain
+  https://www.nps.gov/yell/learn/photosmultimedia/sounds-canadagoose.htm
+  Birds/geese-3
+
+National Park Service: commonraven
+  by J. Job, Public domain
+  https://www.nps.gov/romo/learn/photosmultimedia/sounds-commonraven.htm
+  Birds/raven-1, Birds/raven-2, Birds/raven-4
+
+National Park Service: raven
+  by NPS/David Restivo, Public domain
+  https://www.nps.gov/yell/learn/photosmultimedia/sounds-raven.htm
+  Birds/raven-3
+
+National Park Service: americancrow
+  by J. Job, Public domain
+  https://www.nps.gov/romo/learn/photosmultimedia/sounds-americancrow.htm
+  Birds/crow-1, Birds/crow-2
+
+Crow
+  by fvcalderan, CC0 1.0
+  https://opengameart.org/content/crow
+  Birds/crow-3
+
+National Park Service: blackbilledmagpie
+  by J. Job, Public domain
+  https://www.nps.gov/romo/learn/photosmultimedia/sounds-blackbilledmagpie.htm
+  Birds/magpie-1, Birds/magpie-2
+
+National Park Service: stellersjay
+  by J. Job, Public domain
+  https://www.nps.gov/romo/learn/photosmultimedia/sounds-stellersjay.htm
+  Birds/jay-1, Birds/jay-2, Birds/jay-3
+
+National Park Service: clarksnutcracker
+  by J. Job, Public domain
+  https://www.nps.gov/romo/learn/photosmultimedia/sounds-clarksnutcracker.htm
+  Birds/nutcracker-1
+
+National Park Service: beltedkingfisher
+  by J. Job, Public domain
+  https://www.nps.gov/romo/learn/photosmultimedia/sounds-beltedkingfisher.htm
+  Birds/kingfisher-1, Birds/kingfisher-2
+
+National Park Service: killdeer
+  by NPS, Public domain
+  https://www.nps.gov/subjects/sound/sounds-killdeer.htm
+  Birds/killdeer-1, Birds/killdeer-2
+
+National Park Service: spottedsandpiper
+  by J. Job, Public domain
+  https://www.nps.gov/romo/learn/photosmultimedia/sounds-spottedsandpiper.htm
+  Birds/sandpiper-1, Birds/sandpiper-2
+
+National Park Service: wilsonssnip
+  by NPS/Jennifer Jerrett, Public domain
+  https://www.nps.gov/yell/learn/photosmultimedia/sounds-wilsonssnip.htm
+  Birds/snipe-1, Birds/snipe-2
+
+National Park Service: wilsonssnipe
+  by J. Job, Public domain
+  https://www.nps.gov/romo/learn/photosmultimedia/sounds-wilsonssnipe.htm
+  Birds/snipe-3
+
+National Park Service: spotted-owl
+  by NPS, Public domain
+  https://www.nps.gov/subjects/sound/sounds-spotted-owl.htm
+  Birds/owl-1, Birds/owl-2
+
+National Park Service: common-poorwill
+  by NPS, Public domain
+  https://www.nps.gov/subjects/sound/sounds-common-poorwill.htm
+  Birds/poorwill-1
+
+National Park Service: wildturkey
+  by J. Job, Public domain
+  https://www.nps.gov/romo/learn/photosmultimedia/sounds-wildturkey.htm
+  Birds/turkey-1, Birds/turkey-2
+
+National Park Service: ptarmigan
+  by NPS, Public domain
+  https://www.nps.gov/subjects/sound/sounds-ptarmigan.htm
+  Birds/ptarmigan-1, Birds/ptarmigan-2
+
+National Park Service: mallard
+  by J. Job, Public domain
+  https://www.nps.gov/romo/learn/photosmultimedia/sounds-mallard.htm
+  Birds/duck-1
+
+National Park Service: americancoots
+  by NPS & MSU Acoustic Atlas/Jennifer Jerrett, Public domain
+  https://www.nps.gov/yell/learn/photosmultimedia/sounds-americancoots.htm
+  Birds/coot-1
+
+Solo Seagull Sound Effects
+  by Rango Mango, CC0 1.0
+  https://opengameart.org/content/solo-seagull-sound-effects
+  Birds/gull-1, Birds/gull-2, Birds/gull-3, Birds/gull-4
+
+Peacock Chirp
+  by AntumDeluge, CC0 1.0
+  https://opengameart.org/content/peacock-chirp
+  Birds/peacock-1
+
+Vulture Imitation
+  by AntumDeluge, CC0 1.0
+  https://opengameart.org/content/vulture-imitation
+  Birds/vulture-1
+
+Quail Imitation
+  by AntumDeluge, CC0 1.0
+  https://opengameart.org/content/quail-imitation
+  Birds/quail-1
+
+Quail Sound
+  by AntumDeluge, CC0 1.0
+  https://opengameart.org/content/quail-sound
+  Birds/quail-2
+
+Penguin Sounds
+  by AntumDeluge, CC0 1.0
+  https://opengameart.org/content/penguin-sounds
+  Birds/penguin-1, Birds/penguin-2
+
+National Park Service: bison
+  by NPS/Jennifer Jerrett, Public domain
+  https://www.nps.gov/yell/learn/photosmultimedia/sounds-bison.htm
+  BigAnimals/bison-1, BigAnimals/bison-2, BigAnimals/bison-3, BigAnimals/bison-4, BigAnimals/bison-5, BigAnimals/bison-rut-1, BigAnimals/bison-rut-2
+
+National Park Service: elk
+  by NPS & MSU Acoustic Atlas/Jennifer Jerrett, Public domain
+  https://www.nps.gov/yell/learn/photosmultimedia/sounds-elk.htm
+  BigAnimals/elk-1, BigAnimals/elk-2, BigAnimals/elk-3, BigAnimals/elk-4, BigAnimals/elk-5, BigAnimals/elk-6, BigAnimals/elk-7, BigAnimals/elk-8, BigAnimals/elk-9
+
+National Park Service: wildlife-soundscapes
+  by J. Job, Public domain
+  https://www.nps.gov/romo/learn/photosmultimedia/sounds-wildlife-soundscapes.htm
+  BigAnimals/elk-bark, BigAnimals/elk-gulp, Hunters/coyote-3
+
+National Park Service: bighorn-ram
+  by NPS, Public domain
+  https://www.nps.gov/subjects/sound/sounds-bighorn-ram.htm
+  BigAnimals/ram-clash
+
+National Park Service: bearcubs
+  by NPS, Public domain
+  https://www.nps.gov/subjects/sound/sounds-bearcubs.htm
+  BigAnimals/bear-cub-1, BigAnimals/bear-cub-2
+
+Bear Growls
+  by AntumDeluge, CC0 1.0
+  https://opengameart.org/content/bear-growls
+  BigAnimals/bear-1, BigAnimals/bear-2
+
+Yak Imitation
+  by AntumDeluge, CC0 1.0
+  https://opengameart.org/content/yak-imitation
+  BigAnimals/yak-1
+
+Fantasy Desert Ride-able Camel
+  by CaveboyTup, CC0 1.0
+  https://opengameart.org/content/fantasy-desert-ride-able-camel
+  BigAnimals/camel-1
+
+Gorilla Sounds
+  by AntumDeluge, CC0 1.0
+  https://opengameart.org/content/gorilla-sounds
+  BigAnimals/gorilla-1, BigAnimals/gorilla-2, BigAnimals/gorilla-3
+
+National Park Service: wolf
+  by NPS, Public domain
+  https://www.nps.gov/subjects/sound/sounds-wolf.htm
+  Hunters/wolf-1
+
+National Park Service: wolves
+  by NPS & MSU Acoustic Atlas/Jennifer Jerrett, Public domain
+  https://www.nps.gov/yell/learn/photosmultimedia/sounds-wolves.htm
+  Hunters/wolf-2, Hunters/wolf-3, Hunters/wolf-4
+
+National Park Service: coyote
+  by NPS & MSU Acoustic Atlas/Jennifer Jerrett, Public domain
+  https://www.nps.gov/yell/learn/photosmultimedia/sounds-coyote.htm
+  Hunters/coyote-1, Hunters/coyote-2
+
+National Park Service: redfox
+  by NPS / Shan Burson, Public domain
+  https://www.nps.gov/yell/learn/photosmultimedia/sounds-redfox.htm
+  Hunters/fox-1, Hunters/fox-2
+
+National Park Service: alligator
+  by NPS, Public domain
+  https://www.nps.gov/subjects/sound/sounds-alligator.htm
+  Hunters/alligator-1, Hunters/alligator-2
+
+Dog Snarl Grunt Grumble
+  by qubodup, CC0 1.0
+  https://opengameart.org/content/dog-snarl-grunt-grumble
+  Hunters/dog-growl, Hunters/dog-grumble, Hunters/dog-snarl
+
+Monster snarls
+  by Darsycho, CC0 1.0
+  https://opengameart.org/content/monster-snarls
+  Hunters/snarl-1, Hunters/snarl-2, Hunters/snarl-3, Hunters/snarl-4, Hunters/snarl-5
+
+T-rex Calls
+  by CaveboyTup, CC0 1.0
+  https://opengameart.org/content/t-rex-calls
+  Hunters/rex-1
+
+Small Dino Raspy Calls
+  by CaveboyTup, CC0 1.0
+  https://opengameart.org/content/small-dino-raspy-calls
+  Hunters/raptor-1
+
+Wolf Monster Sound
+  by CaveboyTup, CC0 1.0
+  https://opengameart.org/content/wolf-monster-sound
+  Hunters/wolf-monster
+
+Big scary troll sounds
+  by Darsycho, CC0 1.0
+  https://opengameart.org/content/big-scary-troll-sounds
+  Hunters/troll-1, Hunters/troll-2, Hunters/troll-3
+
+Animal or beast sounds
+  by pauliuw, CC0 1.0
+  https://opengameart.org/content/animal-or-beast-sounds
+  Hunters/growl-1, Hunters/growl-2
+
+Monster or beast sounds
+  by pauliuw, CC0 1.0
+  https://opengameart.org/content/monster-or-beast-sounds
+  Hunters/growl-3, Hunters/growl-4, Hunters/growl-5, Hunters/growl-6, Alarm/spirit-shout
+
+National Park Service: otter
+  by NPS/Canyonlands National Park, Public domain
+  https://www.nps.gov/subjects/sound/sounds-otter.htm
+  SmallAnimals/otter-1, SmallAnimals/otter-2
+
+National Park Service: redsquirrel
+  by NPS / Shan Burson, Public domain
+  https://www.nps.gov/yell/learn/photosmultimedia/sounds-redsquirrel.htm
+  SmallAnimals/squirrel-1
+
+National Park Service: uintagroundsquirrel
+  by NPS & MSU Acoustic Atlas / Jennifer Jerrett, Public domain
+  https://www.nps.gov/yell/learn/photosmultimedia/sounds-uintagroundsquirrel.htm
+  SmallAnimals/squirrel-2
+
+National Park Service: squirrel
+  by NPS, Public domain
+  https://www.nps.gov/subjects/sound/sounds-squirrel.htm
+  SmallAnimals/squirrel-3
+
+Mouse Imitation
+  by AntumDeluge, CC0 1.0
+  https://opengameart.org/content/mouse-imitation
+  SmallAnimals/mouse-1
+
+Bat Screeches
+  by AntumDeluge, CC0 1.0
+  https://opengameart.org/content/bat-screeches
+  SmallAnimals/bat-1, SmallAnimals/bat-2, SmallAnimals/bat-3
+
+Small pest alien/creature
+  by HaelDB, CC0 1.0
+  https://opengameart.org/content/small-pest-aliencreature
+  SmallAnimals/pest-1, SmallAnimals/pest-2, SmallAnimals/pest-3, SmallAnimals/pest-4
+
+Tiny creatures sounds
+  by fvcalderan, CC0 1.0
+  https://opengameart.org/content/tiny-creatures-sounds
+  SmallAnimals/tiny-1, SmallAnimals/tiny-2, SmallAnimals/tiny-3
+
+National Park Service: pigfrog
+  by NPS, Public domain
+  https://www.nps.gov/subjects/sound/sounds-pigfrog.htm
+  Frogs/pig-frog
+
+National Park Service: green-treefrog
+  by NPS / Theresa Thom, Public domain
+  https://www.nps.gov/subjects/sound/sounds-green-treefrog.htm
+  Frogs/tree-frog
+
+National Park Service: chorusfrogs
+  by NPS & MSU Acoustic Atlas/Jennifer Jerrett, Public domain
+  https://www.nps.gov/yell/learn/photosmultimedia/sounds-chorusfrogs.htm
+  Frogs/chorus-frog-1, Frogs/chorus-frog-2, Frogs/chorus-frog-3
+
+Frog Croaks
+  by EZduzziteh, CC0 1.0
+  https://opengameart.org/content/frog-croaks
+  Frogs/croak-1, Frogs/croak-2, Frogs/croak-3
+
+Ribbit Frog Sounds
+  by EZduzziteh, CC0 1.0
+  https://opengameart.org/content/ribbit-frog-sounds
+  Frogs/ribbit-1, Frogs/ribbit-2, Frogs/ribbit-3
+
+Mutant Frog
+  by AntumDeluge, CC0 1.0
+  https://opengameart.org/content/mutant-frog
+  Frogs/mutant-frog-1, Frogs/mutant-frog-2
+
+Bird,cricket,frog and mosquito sounds
+  by Aj_, CC0 1.0
+  https://opengameart.org/content/birdcricketfrog-and-mosquito-sounds
+  Frogs/frog-1, Insects/cricket-1
+
+National Park Service: bee
+  by NPS, Public domain
+  https://www.nps.gov/subjects/sound/sounds-bee.htm
+  Insects/bee-1
+
+National Park Service: grasshopper
+  by NPS, Public domain
+  https://www.nps.gov/subjects/sound/sounds-grasshopper.htm
+  Insects/grasshopper-1
+
+Grasshopper
+  by AntumDeluge, CC0 1.0
+  https://opengameart.org/content/grasshopper
+  Insects/grasshopper-2
+
+Insect Sounds
+  by fvcalderan, CC0 1.0
+  https://opengameart.org/content/insect-sounds
+  Insects/insect-1, Insects/insect-2, Insects/insect-3
+
+Insect or alien scream
+  by qubodup, CC0 1.0
+  https://opengameart.org/content/insect-or-alien-scream
+  Insects/insect-scream-1
+
+Insect or alien scream (short)
+  by qubodup, CC0 1.0
+  https://opengameart.org/content/insect-or-alien-scream-short
+  Insects/insect-scream-2
+
+Alien Sounds
+  by EZduzziteh, CC0 1.0
+  https://opengameart.org/content/alien-sounds-0
+  Insects/alien-chirp-1, Insects/alien-chirp-2, Insects/alien-hiss
+
+80 CC0 creature SFX
+  by rubberduck, CC0 1.0
+  https://opengameart.org/content/80-cc0-creature-sfx
+  Insects/bug-1, Insects/bug-2, Insects/bug-3, Insects/bug-4, Creatures/alien-1, Creatures/alien-2, Creatures/alien-3, Creatures/alien-4, Creatures/alien-5, Creatures/alien-6, Creatures/barking-1, Creatures/barking-2, Creatures/burble-1, Creatures/burble-2, Creatures/burp-1, Creatures/burp-2, Creatures/cute-1, Creatures/cute-2, Creatures/cute-3, Creatures/cute-4, Creatures/cute-5, Creatures/cute-6, Creatures/cute-7, Creatures/cute-8, Creatures/cute-9, Creatures/cute-10, Creatures/grunt-1, Creatures/grunt-2, Creatures/grunt-3, Creatures/grunt-4, Creatures/grunt-5, Creatures/misc-1, Creatures/misc-2, Creatures/misc-3, Creatures/misc-4, Creatures/misc-5, Creatures/misc-6, Creatures/misc-7, Creatures/misc-8, Creatures/misc-9, Creatures/monster-1, Creatures/monster-2, Creatures/monster-3, Creatures/monster-4, Creatures/monster-5, Creatures/monster-6, Creatures/monster-7, Creatures/roar-1, Creatures/roar-2, Creatures/roar-3, Creatures/troll-1, Creatures/troll-2, Creatures/troll-3, Creatures/weird-1, Creatures/weird-2, Creatures/weird-3, Creatures/weird-4, Creatures/weird-5, Creatures/howl, Alarm/hurt-1, Alarm/hurt-2, Alarm/hurt-3, Alarm/hurt-4, Alarm/hurt-5, Alarm/scream-1, Alarm/scream-2
+
+80 CC0 creture SFX #2
+  by rubberduck, CC0 1.0
+  https://opengameart.org/content/80-cc0-creture-sfx-2
+  Insects/bug-5, Insects/bug-6, Insects/bug-7, Insects/bug-8, Insects/bug-9, Insects/bug-10, Insects/bug-11, Insects/bug-12, Insects/bug-13, Creatures/alien-7, Creatures/alien-8, Creatures/alien-9, Creatures/alien-10, Creatures/alien-11, Creatures/alien-12, Creatures/grunt-6, Creatures/grunt-7, Creatures/grunt-8, Creatures/grunt-9, Creatures/misc-10, Creatures/misc-11, Creatures/misc-12, Creatures/misc-13, Creatures/misc-14, Creatures/misc-15, Creatures/misc-16, Creatures/misc-17, Creatures/misc-18, Creatures/misc-19, Creatures/misc-20, Creatures/misc-21, Creatures/misc-22, Creatures/monster-8, Creatures/monster-9, Creatures/monster-10, Creatures/monster-11, Creatures/monster-12, Creatures/monster-13, Creatures/monster-14, Creatures/monster-15, Creatures/monster-16, Creatures/monster-17, Creatures/monster-18, Creatures/monster-19, Creatures/monster-20, Creatures/roar-4, Creatures/roar-5, Creatures/roar-6, Creatures/weird-6, Creatures/weird-7, Creatures/weird-8, Creatures/weird-9, Alarm/attack-1, Alarm/attack-2, Alarm/attack-3, Alarm/attack-4, Alarm/attack-5, Alarm/die-1, Alarm/die-2, Alarm/die-3, Alarm/die-4, Steps/stomp-1, Slime/slime-1, Slime/slime-2, Slime/slime-3, Slime/slime-4, Slime/slime-5, Slime/slime-6, Slime/slime-7, Slime/slime-8
+
+80 CC0 RPG SFX
+  by rubberduck, CC0 1.0
+  https://opengameart.org/content/80-cc0-rpg-sfx
+  Creatures/beast-misc-1, Creatures/beast-misc-2, Creatures/beast-misc-3, Creatures/beast-misc-4, Creatures/beast-misc-5, Creatures/beast-misc-6, Creatures/beast-misc-7, Creatures/beast-misc-8, Creatures/beast-monster-1, Creatures/beast-monster-2, Creatures/beast-monster-3, Creatures/beast-monster-4, Creatures/beast-roar-1, Creatures/beast-roar-2, Creatures/beast-roar-3, Alarm/beast-hurt-1, Alarm/beast-hurt-2, Steps/claw-1, Steps/claw-2, Steps/claw-3, Slime/beast-slime-1, Slime/beast-slime-2, Slime/beast-slime-3, Slime/beast-slime-4
+
+Alien Animal Sounds
+  by wubitog, CC0 1.0
+  https://opengameart.org/content/alien-animal-sounds
+  Creatures/animal-alien-1, Creatures/animal-alien-10, Creatures/animal-alien-2, Creatures/animal-alien-3, Creatures/animal-alien-4, Creatures/animal-alien-5, Creatures/animal-alien-6, Creatures/animal-alien-7, Creatures/animal-alien-8, Creatures/animal-alien-9
+
+16 Monster Growls
+  by StarNinjas, CC0 1.0
+  https://opengameart.org/content/16-monster-growls
+  Creatures/growl-1, Creatures/growl-10, Creatures/growl-11, Creatures/growl-12, Creatures/growl-13, Creatures/growl-14, Creatures/growl-15, Creatures/growl-16, Creatures/growl-2, Creatures/growl-3, Creatures/growl-4, Creatures/growl-5, Creatures/growl-6, Creatures/growl-7, Creatures/growl-8, Creatures/growl-9
+
+Monster Sound Pack, Volume 1
+  by Ogrebane, CC0 1.0
+  https://opengameart.org/content/monster-sound-pack-volume-1
+  Creatures/pack1-monster-1, Creatures/pack1-monster-2, Creatures/pack1-monster-3, Creatures/pack1-monster-4, Creatures/pack1-monster-5, Creatures/pack1-monster-6, Creatures/pack1-monster-7, Creatures/pack1-monster-8, Creatures/pack1-monster-10, Creatures/pack1-monster-11, Creatures/pack1-monster-12, Creatures/pack1-monster-13, Creatures/pack1-monster-14, Creatures/pack1-monster-15, Creatures/pack1-monster-16, Creatures/pack1-monster-17, Creatures/pack1-monster-18, Creatures/pack1-monster-9
+
+Monster Sound Effects 2
+  by Ogrebane, CC0 1.0
+  https://opengameart.org/content/monster-sound-effects-2
+  Creatures/pack2-monster-1, Creatures/pack2-monster-10, Creatures/pack2-monster-11, Creatures/pack2-monster-12, Creatures/pack2-monster-13, Creatures/pack2-monster-14, Creatures/pack2-monster-15, Creatures/pack2-monster-16, Creatures/pack2-monster-17, Creatures/pack2-monster-2, Creatures/pack2-monster-3, Creatures/pack2-monster-4, Creatures/pack2-monster-5, Creatures/pack2-monster-6, Creatures/pack2-monster-7, Creatures/pack2-monster-8, Creatures/pack2-monster-9
+
+CC0 Deep Monster Roar
+  by trazzz123, CC0 1.0
+  https://opengameart.org/content/cc0-deep-monster-roar
+  Alarm/monster-roar
+
+National Park Service: orca
+  by NPS, Public domain
+  https://www.nps.gov/subjects/sound/sounds-orca.htm
+  WaterAnimals/orca-1, WaterAnimals/orca-2
+
+National Park Service: humpback-whale
+  by NPS, Public domain
+  https://www.nps.gov/subjects/sound/sounds-humpback-whale.htm
+  WaterAnimals/whale-1, WaterAnimals/whale-2
+
+Skippy Fish Water Sound Collection
+  by jcpmcdonald, CC0 1.0
+  https://opengameart.org/content/skippy-fish-water-sound-collection
+  WaterAnimals/fish-scream, WaterAnimals/bubbles-3
+
+40 CC0 water / splash / slime SFX
+  by rubberduck, CC0 1.0
+  https://opengameart.org/content/40-cc0-water-splash-slime-sfx
+  WaterAnimals/bubbles-1, WaterAnimals/bubbles-2, WaterAnimals/bubbles-4, Splashes/splash-1, Splashes/splash-2, Splashes/splash-3, Splashes/splash-4, Splashes/splash-5, Splashes/splash-6, Splashes/splash-7, Splashes/splash-8, Splashes/splash-9, Splashes/splash-10, Splashes/splash-11, Splashes/splash-12, Splashes/splash-13, Splashes/splash-14, Splashes/splash-15
+
+Fantozzi's Footsteps (Grass/Sand & Stone)
+  by Fantozzi, CC0 1.0
+  https://opengameart.org/content/fantozzis-footsteps-grasssand-stone
+  Steps/sand-1, Steps/sand-2, Steps/sand-3, Steps/stone-1, Steps/stone-2
+
+Water Splash and sand footsteps
+  by Peludo, CC0 1.0
+  https://opengameart.org/content/water-splash-and-sand-footsteps
+  Steps/sand-4, Splashes/big-1, Splashes/big-2
+
+Different steps on wood, stone, leaves, gravel and mud
+  by TinyWorlds, CC0 1.0
+  https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud
+  Steps/stone-3, Steps/leaves-1, Steps/leaves-2, Steps/gravel-1, Steps/mud-1
+
+100 CC0 SFX #2
+  by rubberduck, CC0 1.0
+  https://opengameart.org/content/100-cc0-sfx-2
+  Steps/step-1, Steps/step-2, Steps/wet-1, Steps/wet-2, Steps/hard-1, Steps/hard-2, Steps/heavy-1, Steps/heavy-2, Wings/air-1
+
+100 CC0 SFX
+  by rubberduck, CC0 1.0
+  https://opengameart.org/content/100-cc0-sfx
+  Steps/heavy-3
+
+Mech Stomp / Step Sound
+  by hc, CC0 1.0
+  https://opengameart.org/content/mech-stomp-step-sound
+  Steps/stomp-2
+
+Large Wings Flap
+  by AntumDeluge, CC0 1.0
+  https://opengameart.org/content/large-wings-flap
+  Wings/large-1, Wings/large-2
+
+Dragon Flap
+  by VishwaJai, CC0 1.0
+  https://opengameart.org/content/dragon-flap-0
+  Wings/dragon
+
+6 Short water splashes
+  by ezwa, CC0 1.0
+  https://opengameart.org/content/6-short-water-splashes
+  Splashes/water-splash-1, Splashes/water-splash-2, Splashes/water-splash-3, Splashes/water-splash-4, Splashes/water-splash-5, Splashes/water-splash-6
+
+Fisheefects
+  by You're Perfect Studio, CC0 1.0
+  https://opengameart.org/content/fisheefects
+  Splashes/big-3
+
+Ocean splash
+  by Thimras, CC0 1.0
+  https://opengameart.org/content/ocean-splash
+  Splashes/big-4
