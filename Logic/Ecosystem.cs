@@ -65,12 +65,13 @@ namespace KerbinFauna.Logic
 				if (p.Species.Stats.Diet != Diet.Predator) continue;
 				foreach (Member q in Members)
 				{
-					if (Gap(p, q) > Math.Max(q.Species.Stats.AlertRadius, q.Species.Stats.FleeRadius) || !Hunts(p.Species, q.Species) && !Feared(p.Species, q.Species)) continue;
+					if (Gap(p, q) > Math.Max(q.Herd.Mobbing ? 2000 : 0, Math.Max(q.Species.Stats.AlertRadius, q.Species.Stats.FleeRadius)) || !Hunts(p.Species, q.Species) && !Feared(p.Species, q.Species)) continue;
 					foreach (Animal a in p.Herd.A)
 					{
 						if (!a.Alive || a.State == AnimalState.Rest) continue;   // one asleep alarms nobody (a herd stared at it all day)
 						double x = a.X + p.OffsetX - q.OffsetX, y = a.Y + p.OffsetY - q.OffsetY;
-						if (p.Species.Stats.Medium == Medium.Air && Herd.Airborne(a)) { if (a.State == AnimalState.Chase) q.Herd.Threaten(x, y, 8, 0, 0.75, hold: true); }   // soaring it scares nothing; a stoop from above is seen a little late (offline: a quarter of the dives on dunewings end in a kill, as raptors')
+						if (p.Species.Stats.Medium == Medium.Air && Herd.Airborne(a) && a.State != AnimalState.Chase && q.Species.Stats.Medium == Medium.Air && q.Herd.Mob(x, y, a.Z, a.Heading, a.Speed)) p.Herd.DrivenOff(q.X + q.OffsetX - p.OffsetX, q.Y + q.OffsetY - p.OffsetY);
+						else if (p.Species.Stats.Medium == Medium.Air && Herd.Airborne(a)) { if (a.State == AnimalState.Chase) q.Herd.Threaten(x, y, 8, 0, 0.75, hold: true); }   // soaring it scares nothing; a stoop from above is seen a little late (offline: a quarter of the dives on dunewings end in a kill, as raptors')
 						else if (a.State == AnimalState.Chase) q.Herd.Threaten(x, y, 8, hold: true);
 						else if (a.State == AnimalState.Stalk) q.Herd.Threaten(x, y, 8, 0, StalkSeenMin + rng.NextDouble() * (StalkSeenMax - StalkSeenMin), hold: true);
 						else q.Herd.Threaten(x, y, 5, 0, 0.5, true);
@@ -185,7 +186,7 @@ namespace KerbinFauna.Logic
 				for (int i = 0; i < q.Herd.A.Length; i++)
 				{
 					Animal a = q.Herd.A[i];
-					if (!a.Alive || !any && !a.Weak || !Reachable(p.Species.Stats, q.Species.Stats, a)) continue;
+					if (!a.Alive || !any && !a.Weak || q.Herd.Young(i) || !Reachable(p.Species.Stats, q.Species.Stats, a)) continue;
 					double ax = a.X + q.OffsetX, ay = a.Y + q.OffsetY, d = Herd.Dist(ax - sx, ay - sy);
 					if (d >= best) continue;
 					best = d; px = ax - p.OffsetX; py = ay - p.OffsetY; pz = a.Z; id = ((long)q.Serial << 32) | (uint)i;

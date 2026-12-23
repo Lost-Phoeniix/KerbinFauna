@@ -76,13 +76,38 @@ namespace KerbinFauna
 				ConfigNode h = node.AddNode("HABITAT"); h.AddValue("body", b.bodyName); h.AddValue("spot", lat.ToString("0.####", ci) + ", " + lon.ToString("0.####", ci) + ", 500");
 			}
 
+			// the worlds it lives on (livesOn, worlds), and those where it would, but no place on their map fits its limits (noRoom)
+			void Homes()
+			{
+				livesOn.Clear(); noRoom.Clear();
+				foreach (CelestialBody b in Worlds())
+					if (known.CanLiveOn(def, b.bodyName) && (!Wet || b.ocean) && def.Habitats.Exists(h => (b.hasSolidSurface || h.Layer) && (h.Body == null ? Creator.HomeFits(h.Tags, Wet, h.Layer) : h.Body == b.bodyName))) (Room(b) ? livesOn : noRoom).Add(b.bodyName);
+				worlds = string.Join(", ", Worlds().Where(b => livesOn.Contains(b.bodyName)).Select(Called).ToArray());
+			}
+			bool Room(CelestialBody b)
+			{
+				if (!b.hasSolidSurface || def.Habitats.Exists(h => h.Spot != null && h.Body == b.bodyName && Stands(b, def, b.TerrainAltitude(h.Spot[0], h.Spot[1], true)))) return true;
+				if (def.Habitats.TrueForAll(h => h.Spot != null)) return false;
+				return !grounds.TryGetValue(b.bodyName, out Relief g) || Enumerable.Range(0, g.alt.Length).Any(i => Here(b, g, i));   // not read yet: taken as true until then
+			}
+
+			// what is in the way where nothing fits
+			string Cramped()
+			{
+				string on = string.Join(", ", Worlds().Where(b => noRoom.Contains(b.bodyName)).Select(Called).ToArray());
+				if (def.Habitats.TrueForAll(h => h.Spot != null)) return "Its spot on " + on + " is " + (Wet ? "not under water deep enough for it" : "in the sea") + ". Click the map to choose another.";
+				return "No place on " + on + " fits its limits. " + (node.GetValue("medium") == "water" ? "Choose other parts of the world or latitudes, or a smaller depth under Behaviour." : "Widen its heights or latitudes, or choose other parts of the world.");
+			}
+
 			void HomeTab()
 			{
 				bool air = node.GetValue("medium") == "air", water = node.GetValue("medium") == "water", one = node.GetValue("unique") == "true";
+				if (Nesting) { GUILayout.Label("It lives wherever " + node.GetValue("livesAt") + " grows" + (worlds.Length > 0 ? ": " + worlds : "") + ". There is nothing to choose here. To give it a home of its own, take that plant off under Behaviour.", good); return; }
 				ConfigNode any = node.GetNodes("HABITAT").FirstOrDefault(n => !n.HasValue("body")), t = any ?? new ConfigNode("HABITAT"); HashSet<string> noted = Noted();
-				GUILayout.Label(worlds.Length > 0 ? "It lives on: " + worlds : (one || node.GetNode("HABITAT") == null ? "It has no home yet. " : "This home hardly suits it. ") + (one ? "Click the map to give it its spot." : Wet ? "Choose \"ocean\" below, or tick a world with an ocean." : "Choose a landscape below, or tick a world."), worlds.Length > 0 ? good : warn);
+				GUILayout.Label(worlds.Length > 0 ? "It lives on: " + worlds : noRoom.Count > 0 ? Cramped() : (one || node.GetNode("HABITAT") == null ? "It has no home yet. " : "This home hardly suits it. ") + (one ? "Click the map to give it its spot." : Wet ? "Choose \"ocean\" below, or tick a world with an ocean." : "Choose a landscape below, or tick a world."), worlds.Length > 0 ? good : warn);
 				CelestialBody shown = Worlds().FirstOrDefault(b => b.bodyName == looking) ?? Worlds().FirstOrDefault(b => livesOn.Contains(b.bodyName) && b.hasSolidSurface) ?? Worlds().FirstOrDefault(b => b.isHomeWorld);
 				if (shown != null) Map(shown);
+				if (shown != null && looking == shown.bodyName) WorldPart(shown, one, water);
 				if (!one)
 				{
 					Head("Landscapes");
@@ -108,37 +133,15 @@ namespace KerbinFauna
 				{
 					ConfigNode own = HomeOn(b); List<ConfigNode> spots = SpotsOn(b); bool lives = own != null || spots.Count > 0, open = looking == b.bodyName;
 					GUILayout.BeginHorizontal();
-					GUI.enabled = b.hasSolidSurface || air;   // no ground: fliers only, in its air
+					GUI.enabled = b.hasSolidSurface || air || lives;   // no ground: fliers only, in its air
 					bool ticked = GUILayout.Toggle(lives, " " + Called(b), GUILayout.Width(120));
-					if (ticked != lives) next = () => { if (!ticked) { if (own != null) node.RemoveNode(own); foreach (ConfigNode s in spots) node.RemoveNode(s); } else { looking = b.bodyName; if (one) status = "Now click the map to give it its spot on " + Called(b) + "."; else Settle(b); } };
-					GUILayout.Label(!lives && livesOn.Contains(b.bodyName) ? "already, by its landscapes" : About(b), small);
+					if (ticked != lives) next = () => { if (!ticked) { if (own != null) node.RemoveNode(own); foreach (ConfigNode s in spots) node.RemoveNode(s); } else if (one) { looking = b.bodyName; scroll.y = 0f; status = "Now click the map to give it its spot on " + Called(b) + "."; } else Settle(b); };
+					bool full = noRoom.Contains(b.bodyName); GUILayout.Label(full ? "no place there fits its limits" : !lives && livesOn.Contains(b.bodyName) ? "already, by its landscapes" : About(b), full ? warn : small);
 					if (GUILayout.Button(open ? "Close" : "Open", quiet, GUILayout.Width(52))) next = () => { looking = open ? null : b.bodyName; if (!open) scroll.y = 0f; };
 					GUI.enabled = true;
 					GUILayout.EndHorizontal();
 					if (lives && air && !b.atmosphere) GUILayout.Label(Called(b) + " has no air to fly in. It will fly there all the same.", warn);
 					if (lives && Wet && !b.ocean) GUILayout.Label(Called(b) + " has no ocean: it will never show up there.", warn);
-					if (!open) continue;
-					if (own != null)
-					{
-						if (b.BiomeMap != null)
-						{
-							GUILayout.Label("In these parts of " + Called(b) + ". Choose none for everywhere:", small);
-							string[] all = b.BiomeMap.Attributes.Select(a => a.name).Distinct().ToArray();
-							for (int i = 0; i < all.Length; i += 3) { GUILayout.BeginHorizontal(); foreach (string name in all.Skip(i).Take(3)) Tick(own, "biomes", name, name, true, GUILayout.Width(136)); GUILayout.EndHorizontal(); }
-							if (GUILayout.Button("Choose all", quiet)) next = () => own.SetValue("biomes", string.Join(", ", all), true);
-						}
-						Numbers(own, water, b);
-						if (spots.Count > 0 && GUILayout.Button("Only at the spots below", quiet)) next = () => node.RemoveNode(own);
-					}
-					else if (lives && !one && GUILayout.Button("Let it live all over " + Called(b) + " too", quiet)) next = () => Settle(b);
-					if (b.hasSolidSurface) GUILayout.Label(one ? "Its spot: click the map above." : "Spots: a herd that is always at the same place. Click the map above to add one.", small);
-					foreach (ConfigNode s in spots)
-					{
-						double[] v = Catalogue.Vec(s.GetValue("spot")); if (v == null || v.Length != 3) continue;
-						float la = (float)v[0], lo = (float)v[1], r = (float)v[2]; bool moved = Slide("Latitude", ref la, -90f, 90f, "°"); moved |= Slide("Longitude", ref lo, -180f, 180f, "°"); moved |= Slide("Roams within", ref r, 50f, 5000f, " m", true);
-						if (moved) s.SetValue("spot", la.ToString("0.####", CultureInfo.InvariantCulture) + ", " + lo.ToString("0.####", CultureInfo.InvariantCulture) + ", " + N(r));
-						if (GUILayout.Button("Remove this spot", quiet)) next = () => node.RemoveNode(s);
-					}
 				}
 				Head("For planet makers");
 				if (!one && Fold("word", "Add a landscape of your own"))
@@ -147,6 +150,34 @@ namespace KerbinFauna
 					if (OwnWord("Landscape") is string mine) next = () => { List<string> l = Listed(t, "tags"); if (!l.Contains(mine)) l.Add(mine); t.SetValue("tags", string.Join(", ", l.ToArray()), true); };
 				}
 				if (Fold("places", "The landscapes of a world")) PlacesPart();
+			}
+
+			// the open world's own settings, right under its map
+			void WorldPart(CelestialBody b, bool one, bool water)
+			{
+				ConfigNode own = HomeOn(b); List<ConfigNode> spots = SpotsOn(b);
+				Head("On " + Called(b));
+				if (own != null)
+				{
+					if (b.BiomeMap != null)
+					{
+						GUILayout.Label("In these parts of " + Called(b) + ". Choose none for everywhere:", small);
+						string[] all = b.BiomeMap.Attributes.Select(a => a.name).Distinct().ToArray();
+						for (int i = 0; i < all.Length; i += 3) { GUILayout.BeginHorizontal(); foreach (string name in all.Skip(i).Take(3)) Tick(own, "biomes", name, name, true, GUILayout.Width(136)); GUILayout.EndHorizontal(); }
+						if (GUILayout.Button("Choose all", quiet)) next = () => own.SetValue("biomes", string.Join(", ", all), true);
+					}
+					Numbers(own, water, b);
+					if (spots.Count > 0 && GUILayout.Button("Only at the spots below", quiet)) next = () => node.RemoveNode(own);
+				}
+				else if (!one && (b.hasSolidSurface || node.GetValue("medium") == "air") && GUILayout.Button("Let it live all over " + Called(b), quiet)) next = () => Settle(b);
+				if (b.hasSolidSurface) GUILayout.Label(one ? "Its spot: click the map above." : "Spots: a herd that is always at the same place. Click the map above to add one.", small);
+				foreach (ConfigNode s in spots)
+				{
+					double[] v = Catalogue.Vec(s.GetValue("spot")); if (v == null || v.Length != 3) continue;
+					float la = (float)v[0], lo = (float)v[1], r = (float)v[2]; bool moved = Slide("Latitude", ref la, -90f, 90f, "°"); moved |= Slide("Longitude", ref lo, -180f, 180f, "°"); moved |= Slide("Roams within", ref r, 50f, 5000f, " m", true);
+					if (moved) s.SetValue("spot", la.ToString("0.####", CultureInfo.InvariantCulture) + ", " + lo.ToString("0.####", CultureInfo.InvariantCulture) + ", " + N(r));
+					if (GUILayout.Button("Remove this spot", quiet)) next = () => node.RemoveNode(s);
+				}
 			}
 
 			// b: the world the numbers are for (the home world for "every world that has")
@@ -175,7 +206,7 @@ namespace KerbinFauna
 				if (!water && b?.hasSolidSurface != false)
 				{
 					if (node.GetValue("seaFloor") == "true") Range("Deepest", "Shallowest", h, "minAltitude", "maxAltitude", -1000f, -2f, -1000f, -2f, " m");
-					else Range("Lowest ground", "Highest ground", h, "minAltitude", "maxAltitude", 0f, 6000f, 0f, 6000f, " m");
+					else Range("Lowest ground", "Highest ground", h, "minAltitude", "maxAltitude", 0f, 6000f, 0f, 6000f, " m", false, "no limit");
 					Range("Gentlest slope", "Steepest slope", h, "minSlope", "maxSlope", 0f, 90f, 0f, 90f, "°");
 					bool coast = h.HasValue("maxCoast");
 					if (Switch("Only near the sea", coast) != coast) next = () => { if (coast) h.RemoveValue("maxCoast"); else h.SetValue("maxCoast", "2000", true); };
@@ -223,7 +254,7 @@ namespace KerbinFauna
 				if (known == null || def == null || !b.hasSolidSurface) return;
 				string of = b.bodyName + "|" + def.Stats.Medium + def.SeaFloor + def.Unique + string.Join("|", node.GetNodes("HABITAT").Select(h => h.ToString()).ToArray());
 				if (of != mapOf && !mapping && GUIUtility.hotControl == 0) next = () => StartCoroutine(DrawMap(b, of));
-				GUILayout.Label(mapping ? "Drawing the map of " + Called(b) + "..." : Called(b) + ": it can live where the map is green (" + (fits == 0 ? "nowhere" : fits + " %") + "). Slope and coast limits don't show.", small);
+				GUILayout.Label(mapping ? "Drawing the map of " + Called(b) + "..." : def.Unique ? Called(b) + ": " + (SpotsOn(b).Count > 0 ? "the yellow dot is its spot. Click the map to move it." : "click the map where it should live.") : Called(b) + ": it can live where the map is green (" + (fits == 0 ? "nowhere" : fits + " %") + "). Slope and coast limits don't show.", small);
 				Rect r = GUILayoutUtility.GetRect(424f, 212f, GUILayout.Width(424f), GUILayout.Height(212f));
 				if (map != null) GUI.DrawTexture(r, map);
 				foreach (ConfigNode s in SpotsOn(b)) { double[] v = Catalogue.Vec(s.GetValue("spot")); if (v != null && v.Length == 3) { Color was = GUI.color; GUI.color = new Color(1f, 0.85f, 0.2f); GUI.DrawTexture(new Rect(r.x + r.width * (float)(v[1] + 180) / 360f - 3f, r.y + r.height * (float)(90 - v[0]) / 180f - 3f, 6f, 6f), Texture2D.whiteTexture); GUI.color = was; } }
@@ -235,28 +266,38 @@ namespace KerbinFauna
 				}
 			}
 
+			// a world's heights and biomes, some each frame (about half a second a world); then the worlds it lives on are known better
+			bool reading;
+			IEnumerator Survey(CelestialBody b)
+			{
+				reading = true; yield return null;
+				var g = new Relief(); var watch = System.Diagnostics.Stopwatch.StartNew();
+				for (int i = 0; i < g.alt.Length; i++)
+				{
+					double lat = (i / MapW + 0.5) * 180 / MapH - 90, lon = (i % MapW + 0.5) * 360 / MapW - 180;
+					g.alt[i] = (float)b.TerrainAltitude(lat, lon, true); g.top = Mathf.Max(g.top, g.alt[i]);
+					g.biome[i] = b.BiomeMap != null ? b.BiomeMap.GetAtt(lat * Mathf.Deg2Rad, lon * Mathf.Deg2Rad).name : "";
+					if (watch.ElapsedMilliseconds > 12) { do yield return null; while (testing); watch.Reset(); watch.Start(); }   // not into a speed test
+				}
+				grounds[b.bodyName] = g; reading = false;
+				if (node != null && def != null && known != null) Homes();
+			}
+
+			// does it live at this point of the map? Slope and coast aside
+			bool Here(CelestialBody b, Relief g, int i) => known.Density(def, b.bodyName, g.biome[i], g.alt[i], (i / MapW + 0.5) * 180 / MapH - 90, false, null, out Habitat won) > 0 && (won.Layer || Stands(b, def, g.alt[i]));
+
 			internal IEnumerator DrawMap(CelestialBody b, string of)
 			{
 				mapping = true;
-				if (!grounds.TryGetValue(b.bodyName, out Relief g))
-				{
-					g = new Relief(); var watch = System.Diagnostics.Stopwatch.StartNew();
-					for (int i = 0; i < g.alt.Length; i++)
-					{
-						double lat = (i / MapW + 0.5) * 180 / MapH - 90, lon = (i % MapW + 0.5) * 360 / MapW - 180;
-						g.alt[i] = (float)b.TerrainAltitude(lat, lon, true); g.top = Mathf.Max(g.top, g.alt[i]);
-						g.biome[i] = b.BiomeMap != null ? b.BiomeMap.GetAtt(lat * Mathf.Deg2Rad, lon * Mathf.Deg2Rad).name : "";
-						if (watch.ElapsedMilliseconds > 12) { yield return null; watch.Reset(); watch.Start(); }
-					}
-					grounds[b.bodyName] = g;
-				}
+				if (!grounds.ContainsKey(b.bodyName)) yield return StartCoroutine(Survey(b));
+				Relief g = grounds[b.bodyName];
 				mapping = false; mapOf = of; if (def == null || known == null) yield break;
 				var px = new Color[g.alt.Length]; int n = 0;
 				for (int i = 0; i < px.Length; i++)
 				{
-					float a = g.alt[i]; double lat = (i / MapW + 0.5) * 180 / MapH - 90; bool sea = b.ocean && a < 0f;
+					float a = g.alt[i]; bool sea = b.ocean && a < 0f;
 					px[i] = sea ? new Color(0.08f, 0.14f, 0.26f) : Color.white * (0.22f + 0.4f * Mathf.Clamp01(a / g.top));
-					if (known.Density(def, b.bodyName, g.biome[i], a, lat, false, null, out Habitat won) > 0 && (won.Layer || Stands(b, def, a))) { px[i] = Color.Lerp(px[i], new Color(0.3f, 0.95f, 0.3f), 0.6f); n++; }
+					if (Here(b, g, i)) { px[i] = Color.Lerp(px[i], new Color(0.3f, 0.95f, 0.3f), 0.6f); n++; }
 					px[i].a = 1f;
 				}
 				fits = n == 0 ? 0 : Mathf.Max(1, Mathf.RoundToInt(100f * n / px.Length));

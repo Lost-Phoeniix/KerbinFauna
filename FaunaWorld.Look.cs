@@ -31,6 +31,7 @@ namespace KerbinFauna
 		}
 
 		// after the clips: h's near animal i turns its head
+		const float YoungHead = 1.3f;
 		static void Look(LiveHerd h, int i, NearModel m, Visual vis, float dt)
 		{
 			if (vis.look == null || dt <= 0) return;
@@ -60,6 +61,12 @@ namespace KerbinFauna
 				if (Mathf.Abs(m.turn) > 0.1f) t.rotation = Quaternion.AngleAxis(m.turn / m.look.Length, up) * t.rotation;
 				m.lookSet[k] = t.localRotation;
 			}
+			// a young one has a big head for its size; a model taken over from one gets its own back
+			Transform head = m.look[m.look.Length - 1]; bool young = h.herd.Young(i);
+			if (head == null || !young && m.headWas == Vector3.zero) return;
+			if (m.headWas == Vector3.zero) m.headWas = head.localScale;
+			head.localScale = young ? m.headWas * YoungHead : m.headWas;
+			if (!young) m.headWas = Vector3.zero;
 		}
 
 		// degrees to the right of the way it faces (the herd's angles run the other way round)

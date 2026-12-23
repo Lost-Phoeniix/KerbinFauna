@@ -83,7 +83,9 @@ namespace KerbinFauna
 		internal static List<ConfigNode> WithGlb() => edited.Values.Concat(GameDatabase.Instance.GetConfigNodes("FAUNA_SPECIES").Where(n => !edited.ContainsKey(n.GetValue("name") ?? "")))
 			.Where(n => !gone.Contains(n.GetValue("name") ?? "") && Home(n) != null && File.Exists(GlbOf(n))).ToList();
 		// where a creature of the editor lives in GameData: its .glb, or a variant of ours (no model file of its own) its .cfg
-		internal static string Home(ConfigNode n) => n.GetNode("MODEL")?.GetValue("glb") ?? n.GetNode("MODEL")?.GetValue("home");
+		internal static string Home(ConfigNode n) => OwnGlb(n) ?? n.GetNode("MODEL")?.GetValue("home");
+		// the .glb it brings itself, not one of ours (our plants are .glb files too)
+		internal static string OwnGlb(ConfigNode n) => n.GetNode("MODEL")?.GetValue("glb") is string g && !g.StartsWith("KerbinFauna/Models/", StringComparison.OrdinalIgnoreCase) ? g : null;
 		static string GlbOf(ConfigNode n) => Path.Combine(KSPUtil.ApplicationRootPath, "GameData/" + Home(n));
 
 		// what else the creature's .cfg holds: a file written by hand may have more than one creature

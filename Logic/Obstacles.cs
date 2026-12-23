@@ -144,6 +144,9 @@ namespace KerbinFauna.Logic
 			return a.Speed < 0.2 * want || x * dx + y * dy < 0;
 		}
 
+		/// <summary>Is there one near?</summary>
+		public bool Any(double x, double y) => Near(x, y) != null;
+
 		public bool Open(in Animal a, double x, double y)
 		{
 			List<int> near = Near(a.X, a.Y);

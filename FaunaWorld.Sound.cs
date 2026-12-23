@@ -131,9 +131,9 @@ namespace KerbinFauna
 			}
 		}
 
-		internal static string SoundFile(string file)
+		internal static string SoundFile(string file)   // under GameData; a full path stays one (the editor's list of files)
 		{
-			foreach (string end in new[] { ".ogg", ".wav" }) { string p = Path.Combine(KSPUtil.ApplicationRootPath, "GameData/" + file + end); if (File.Exists(p)) return Path.GetFullPath(p); }
+			foreach (string end in new[] { ".ogg", ".wav" }) { string p = Path.Combine(KSPUtil.ApplicationRootPath, "GameData", file + end); if (File.Exists(p)) return Path.GetFullPath(p); }
 			return null;
 		}
 	}

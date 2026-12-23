@@ -36,7 +36,7 @@ namespace KerbinFauna
 		static Dictionary<SpeciesDef, Visual> visuals;
 		static readonly Dictionary<string, AssetBundle> bundles = new Dictionary<string, AssetBundle>(StringComparer.OrdinalIgnoreCase);
 
-		sealed class DrawPart { public Mesh mesh; public Material[] mats; public Matrix4x4 local; public bool instanced; }
+		internal sealed class DrawPart { public Mesh mesh; public Material[] mats; public Matrix4x4 local; public bool instanced; }
 
 		sealed class Visual
 		{
@@ -67,25 +67,27 @@ namespace KerbinFauna
 			public SwarmModel swarm; public string noSwarm;   // made for it at load (MODEL flock or school without meshes in a bundle); why it has none
 		}
 
-		struct Drawn { public Matrix4x4 at; public Vector4 tint; }   // a far animal this frame, with its colour (Logic/Variety.cs)
+		internal struct Drawn { public Matrix4x4 at, was; public Vector4 tint, pose, poseWas; public bool moved; }   // a far animal this frame, with its colour (Logic/Variety.cs)
 
-		sealed class Level
+		internal sealed class Level
 		{
 			public Mesh[] meshes;   // for an animated model (Lods.Apply); null: the prefab's own
 			public List<DrawPart> parts = new List<DrawPart>();   // the idle pose
 			public readonly List<Drawn> draw = new List<Drawn>();
 			public readonly Dictionary<string, Flip> flips = new Dictionary<string, Flip>();
+			public Texture2D poses; public Vector4 poseSize;   // all its clips (FaunaWorld.Poses.cs); null: a model of another shader, with meshes for them (flips)
 		}
 
 		// a looping clip baked into a few meshes over its cycle: far animals walk and run too, drawn instanced like the idle pose
-		sealed class Flip
+		internal sealed class Flip
 		{
 			public float length;
 			public List<DrawPart>[] frames;
 			public List<Drawn>[] draw;
+			public int row, count;   // in Level.poses instead
 		}
 
-		internal sealed class NearModel { public GameObject go; public Animation anim; public string clip, beatClip; public int beat; public Dictionary<string, Transform> rootBones; public Transform[] look; public Quaternion[] lookWas, lookSet; public float turn, turnPace; public bool seen = true; public int level; public Vector2 lift; public float liftPace; }
+		internal sealed class NearModel { public GameObject go; public Animation anim; public string clip, beatClip; public int beat; public Dictionary<string, Transform> rootBones; public Transform[] look; public Quaternion[] lookWas, lookSet; public float turn, turnPace; public Vector3 headWas; public bool seen = true; public int level; public Vector2 lift; public float liftPace; }
 
 		internal sealed class LiveHerd
 		{
@@ -99,6 +101,9 @@ namespace KerbinFauna
 			public float[] shownAlt, lift;   // lift: m it stands up on low rocks
 			public NearModel[] near;
 			public float[] phase;   // where each far animal is in its gait cycle (0..1)
+			public Doing[] doing;
+			public LiveHerd eater; public int patch;   // a stand of plants (FaunaWorld.Plants.cs): the herd that feeds on it, and on which of its patches
+			public Trails trails;       // it walks trails from its nest
 			public Vector4[] tint;      // each animal's colour (Logic/Variety.cs)
 			public float[] size;        // and its size against its kind's (1: none, GPU swarms)
 			public int rare = -1;       // the one in its species' rare colouring, or -1
@@ -113,7 +118,7 @@ namespace KerbinFauna
 			public Herd herd => member.Herd;
 			public float beat = 1;      // its wingbeat against that on Kerbin (Herd.Wingbeat: with the root of g, against the air's density)
 			public Nest[] nests;        // MODEL nest = N: each of the herd is a nest of tiny animals (FaunaWorld.Nest.cs)
-			public bool Rooted => colony != null || bloom > 0f || nests != null;   // it stays where it is; what is seen of it isn't the herd's animals
+			public bool Rooted => colony != null || bloom > 0f || nests != null || sp.Plant;   // it stays where it is; what is seen of it isn't the herd's animals
 			public Colony colony;       // worms on the sea floor with MODEL colony = N (FaunaWorld.Colony.cs)
 			public float bloom;         // glow algae: the bloom's radius (m, FaunaWorld.Glow.cs)
 			public bool[] wet;          // an animal of land and water: in it
@@ -197,6 +202,7 @@ namespace KerbinFauna
 		void OnDestroy()
 		{
 			if (Instance == this) Instance = null;
+			Motion(null);
 			foreach (LiveHerd h in herds) { EndBehaviour(h); ReleaseNear(h); h.school?.Dispose(); h.flock?.Dispose(); }
 			ForgetSwarms();
 			foreach (Voice v in voices) if (v != null && v.src != null) Destroy(v.src.gameObject);
@@ -229,7 +235,7 @@ namespace KerbinFauna
 				D(n, "cellSize", ref cellSize); D(n, "spawnRadius", ref spawnRadius); D(n, "despawnRadius", ref despawnRadius); D(n, "spawnHeight", ref spawnHeight); D(n, "highRadius", ref highRadius);
 				D(n, "nearRange", ref nearRange); D(n, "vesselFleeSpeed", ref vesselFleeSpeed); D(n, "densityScale", ref densityScale); D(n, "photoScience", ref PhotoScience);
 				D(n, "huntScience", ref Photo.MomentScience[1]); D(n, "killScience", ref Photo.MomentScience[2]); D(n, "roostScience", ref Photo.MomentScience[3]);
-				D(n, "stampedeScience", ref Photo.MomentScience[4]); D(n, "migrationScience", ref Photo.MomentScience[5]); D(n, "rareScience", ref Photo.MomentScience[6]); D(n, "onlyOneScience", ref Photo.MomentScience[7]);
+				D(n, "stampedeScience", ref Photo.MomentScience[4]); D(n, "migrationScience", ref Photo.MomentScience[5]); D(n, "rareScience", ref Photo.MomentScience[6]); D(n, "onlyOneScience", ref Photo.MomentScience[7]); D(n, "duelScience", ref Photo.MomentScience[8]); D(n, "mobbingScience", ref Photo.MomentScience[9]);
 				I(n, "maxAnimals", ref maxAnimals); I(n, "groundSamplesPerFrame", ref groundSamplesPerFrame); I(n, "drawLayer", ref drawLayer); I(n, "nearMax", ref nearMax);
 				if (n.GetNode("DUST") is ConfigNode du) foreach (ConfigNode.Value c in du.values) if (Catalogue.Vec(c.value) is double[] rgb && rgb.Length == 3) dustColour[c.name] = new Color((float)rgb[0], (float)rgb[1], (float)rgb[2]);
 				foreach (string s in (n.GetValue("disabledSpecies") ?? "").Split(',')) if (s.Trim().Length > 0) disabledSpecies.Add(s.Trim());
@@ -268,7 +274,8 @@ namespace KerbinFauna
 			foreach (Level l in v.levels)
 			{
 				foreach (DrawPart p in l.parts) made.Add(p.mesh);
-				foreach (Flip f in l.flips.Values) foreach (List<DrawPart> frame in f.frames) foreach (DrawPart p in frame) made.Add(p.mesh);
+				foreach (Flip f in l.flips.Values) if (f.frames != null) foreach (List<DrawPart> frame in f.frames) foreach (DrawPart p in frame) made.Add(p.mesh);
+				if (l.poses != null) Destroy(l.poses);
 				if (l != v.levels[0] && l.meshes != null) made.UnionWith(l.meshes);
 			}
 			foreach (MeshFilter f in v.prefab.GetComponentsInChildren<MeshFilter>(true)) made.Remove(f.sharedMesh);
@@ -395,8 +402,9 @@ namespace KerbinFauna
 				Lap("legs");
 				if (pa != null && s.Stats.Medium != Medium.Water && ColonySize(s) == 0) Stand(v, probe, pa, m.Get("feet"), off != null, key, s.Name + ", " + (m.Get("glb") ?? m.Get("bundle") ?? m.Get("mu")));
 				Lap("feet");
+				bool posable = ColonySize(s) == 0 && Posable(v);
 				if (pa != null)
-					foreach (Level lv in v.levels) { if (lv.meshes != null) Lods.Apply(probe, lv.meshes); Bake(s, v, lv, probe, pa); }
+					foreach (Level lv in v.levels) { if (lv.meshes != null) Lods.Apply(probe, lv.meshes); if (posable) BakePoses(s, v, lv, probe, pa); else Bake(s, v, lv, probe, pa); }
 				DestroyImmediate(probe);
 				Lap("far");
 				// a GPU swarm of a model that brings no swarm meshes of its own (flockPixels, schoolPixels): they are made here
@@ -911,7 +919,7 @@ namespace KerbinFauna
 
 		void Tick()
 		{
-			Place v = place = Place.Now();
+			Place v = place = Place.Now(); motion.Clear();
 			if (player != null && !player.enabled && herds.Count + swarms.Count > 0) { for (int i = herds.Count - 1; i >= 0; i--) Despawn(i); ForgetSwarms(); }   // switched off in game: gone
 			if (!faunaOn || (player != null && !player.enabled) || v == null || FlightDriver.Pause) { Hush(); return; }
 			BirdFlock.SharpShadows = birdShadows && (player == null || player.birdShadows); BirdFlock.SoftShadows = swarmShadows && (player == null || player.swarmShadows);
@@ -927,12 +935,13 @@ namespace KerbinFauna
 			if (slowTimer <= 0) { slowTimer = 0.5f; Daylight(); VesselThreats(); }
 			Obstruct();
 			eco.Step(dt, Planetarium.GetUniversalTime());
-			Behave(dt); RamSteer(dt); Contacts(dt);
+			Walk(dt); Behave(dt); RamSteer(dt); Contacts(dt);
 			Clock[1].Stop(); Clock[2].Start();
 			SampleGround();
 			Clock[2].Stop(); Clock[3].Start();
 			Draw(dt);
 			Migrate(dt);
+			Motion(FlightCamera.fetch != null ? FlightCamera.fetch.mainCamera : null);
 			Sound(dt);
 			Clock[3].Stop();
 		}
@@ -993,6 +1002,7 @@ namespace KerbinFauna
 				}
 			if (AtSpaceCenter) OverSpaceCenter(b, here);
 			foreach (SpeciesDef s in here) if (s.Gathers != null && FromAbove(s) && visuals.ContainsKey(s) && v.heightFromTerrain <= spawnHeight) Gather(b, s, vp, Math.Max(across, v.altitude));
+			Stands(b, vp);
 			int tries = 0; double[] reach = here.Select(s => Reach(s, v) + 0.29 * cellSize).ToArray();
 			foreach (var cell in cells)
 				for (int k = 0; k < here.Count; k++)
@@ -1060,10 +1070,10 @@ namespace KerbinFauna
 
 		void TrySpawn(CelestialBody b, SpeciesDef s, string key, int la, int lo, double cellDeg)
 		{
-			if (!visuals.ContainsKey(s)) return;   // its model is still in the queue: later (not empty)
+			if (!visuals.ContainsKey(s) || s.LivesAt != null) return;   // its model is still in the queue: later (not empty); one that lives at a plant comes with it (Stands)
 			int alive = 0, most = (int)(maxAnimals * Detailed);
-			foreach (LiveHerd o in herds) if (!o.key.Contains("/gather/")) alive += o.herd.AliveCount;
-			bool Full(int n) => n > most ? alive >= most : alive + n > most;   // a herd made bigger than that (the editor) comes whole
+			foreach (LiveHerd o in herds) if (!o.key.Contains("/gather/") && !o.sp.Plant) alive += o.herd.AliveCount;
+			bool Full(int n) => !s.Plant && (n > most ? alive >= most : alive + n > most);   // a herd made bigger than that (the editor) comes whole
 			if (waiting.TryGetValue(key, out int waits)) { if (Full(waits)) return; waiting.Remove(key); }
 			int seed = Catalogue.Seed(key);
 			if (!Rolled(b, s, key, la, lo, cellDeg, out double lat, out double lon, out int count, out Habitat layer, out System.Random rng)) { empty.Add(key); return; }
@@ -1160,7 +1170,7 @@ namespace KerbinFauna
 				Aloft = layer != null || over > 0, Lands = layer != null && b.hasSolidSurface,
 				Lift = layer != null && b.hasSolidSurface ? Math.Max(0, floor - Math.Max(b.TerrainAltitude(lat, lon, true), 0)) : 0,   // shortcut: the layer over the ground at the herd's middle; upgrade if herds roam over steep mountains
 				Habitable = (x, y) => { ToLatLon(h, x, y, out double a, out double o); return over > 0 || (s.Stats.WaterDepth > 0 ? Stands(b, s, b.TerrainAltitude(a, o, true)) && b.TerrainAltitude(a, o, true) < 15 : Put(h) ? Stands(b, s, b.TerrainAltitude(a, o, true)) : Lives(b, s, a, o)); },
-				Height = s.Stats.EscapeUphill > 0 ? (x, y) => { ToLatLon(h, x, y, out double a, out double o); return b.TerrainAltitude(a, o, true); } : (Func<double, double, double>)null
+				Height = s.Stats.EscapeUphill > 0 || s.Stats.Lookout ? (x, y) => { ToLatLon(h, x, y, out double a, out double o); return b.TerrainAltitude(a, o, true); } : (Func<double, double, double>)null
 			};
 			if (s.Stats.WaterDepth > 0) { herd.Bed = (x, y) => { ToLatLon(h, x, y, out double a, out double o); return b.TerrainAltitude(a, o, true); }; herd.BedOf = i => h.ground == null ? herd.Bed(herd.A[i].X, herd.A[i].Y) : GroundNow(h, i); }
 			herd.Settle();
@@ -1182,18 +1192,20 @@ namespace KerbinFauna
 			Project(b, lat, lon, out double ox, out double oy);
 			h.member = eco.Add(herd, s, h, ox, oy);
 			h.ground = new double[count]; h.sampledX = new double[count]; h.sampledY = new double[count]; h.slopeX = new double[count]; h.slopeY = new double[count]; h.sampledT = new double[count]; h.shownAlt = new float[count]; h.near = new NearModel[count]; h.phase = new float[count];
-			h.nests = NewNests(h, seed);
-			for (int i = 0; i < count; i++) { Sample(h, i); h.phase[i] = Mathf.Repeat(i * 0.618f, 1f); }
+			h.nests = NewNests(h, seed); Plant(h, seed);
+			if (s.Trails > 0) { h.trails = new Trails(h.herd.S, herd.A, s.Trails, seed, herd.Habitable); h.member.OwnsMotion = true; }
+			for (int i = 0; i < count; i++) { Sample(h, i); h.phase[i] = Mathf.Repeat(i * 0.618f, 1f); } h.doing = new Doing[count];
 			h.lift = new float[count];
 			for (int i = 0; i < count; i++) h.shownAlt[i] = (float)h.ground[i];
 			if (Planetarium.fetch != null && Planetarium.fetch.Sun != null) Daylight(h);   // a herd met at night starts asleep, not awake for half a second
 			if (herd.Lands && herd.Awake) for (int i = 0; i < count; i++) if (herd.A[i].Alive) { herd.A[i].State = AnimalState.Fly; herd.A[i].Z = herd.Lift + s.Stats.FlyHeight; }   // met while awake: up in its layer
 			h.school = NewSchool(b, s, lat, lon, seed);
-			h.flock = NewFlock(h, seed, over > 0 ? count : 0);
+			h.flock = NewFlock(h, seed, over > 0 ? count : 0); herd.Swarm = h.flock != null;
 			h.colony = NewColony(h, seed); h.bloom = BloomSize(s); if (h.Rooted) h.member.OwnsMotion = true;
 			// colours and sizes: every one a little different (a GPU swarm's on the GPU, Shaders/Variety.cginc); now and then a rare one (not in swarms)
 			h.tint = new Vector4[count]; h.size = new float[count];
-			for (int i = 0; i < count; i++) h.size[i] = h.school != null || h.flock != null ? 1f : Variety.Size(Catalogue.Seed(key + "#" + i));
+			for (int i = 0; i < count; i++) h.size[i] = h.school != null || h.flock != null ? 1f : herd.Young(i) ? Variety.YoungSize(Catalogue.Seed(key + "#" + i)) : Variety.Size(Catalogue.Seed(key + "#" + i));
+			herd.Size = i => h.size[i];
 			for (int i = 0; i < count; i++) { float[] t = Variety.Tint(Catalogue.Seed(key + "#" + i), s.ColourVariation); h.tint[i] = h.school != null || h.flock != null ? new Vector4(1, 1, 1, 0) : new Vector4(t[0], t[1], t[2], t[3]); }
 			if (h.school == null && h.flock == null && !h.Rooted && (FaunaParams.Rares() || TestRareChance >= 0) && (h.rare = Variety.Rare(seed, count, TestRareChance >= 0 ? TestRareChance : s.RareChance >= 0 ? s.RareChance : FaunaParams.RareChance())) >= 0)
 			{ float[] t = Variety.RareTint(s.Name); h.tint[h.rare] = new Vector4(t[0], t[1], t[2], t[3]); }
@@ -1538,6 +1550,7 @@ namespace KerbinFauna
 
 		// ---- drawing ----
 
+		internal static bool TestHidden;   // the in-game test: what the far animals cost
 		void Draw(float dt)
 		{
 			foreach (Visual v in visuals.Values) ClearFar(v);
@@ -1593,13 +1606,13 @@ namespace KerbinFauna
 					}
 					if (a.Carcass && a.Timer > Herd.Lies) p -= (p - b.position).normalized * (Math.Min(1, (a.Timer - Herd.Lies) / Herd.Fades) * 0.7 * Math.Min(h.sp.Height, h.sp.Width) * SizeOf(h, i));   // into the ground
 					Dust(h, a, (Vector3)p, rot, (float)d, dt); if (h.sp.Stats.WaterDepth > 0) Splash(h, i, a, camPos);
-					if (vis.prefab != null && d < nearRange * Detailed) nearCandidates.Add(new KeyValuePair<double, KeyValuePair<LiveHerd, int>>(d, new KeyValuePair<LiveHerd, int>(h, i)));
+					if (vis.prefab != null && !h.sp.Plant && d < nearRange * Detailed) nearCandidates.Add(new KeyValuePair<double, KeyValuePair<LiveHerd, int>>(d, new KeyValuePair<LiveHerd, int>(h, i)));
 					float share = tall * size / Mathf.Max((float)d, 1e-3f);
 					if (d < 150 && a.Z < 0.5 * h.sp.Height && !(h.sp.Stats.WaterDepth > 0 && a.Bed < 0)) Shade(h, i, (Vector3)axes.At(h, i), rot, a, (float)d);
-					float loom = FromAbove(h.sp) && minAngle > 0f ? (float)Variety.Loom(1.5 * size / Math.Max(minAngle * d, 1e-6), d) : 1f;
+					float loom = FromAbove(h.sp) && !h.sp.Plant && minAngle > 0f ? (float)Variety.Loom(1.5 * size / Math.Max(minAngle * d, 1e-6), d) : 1f;
 					if (size * loom < minAngle * d) { if (h.near[i] != null) Release(h, i); if (!a.Carcass) Dot(h, i, vis, (Vector3)p, rot, loom); continue; }
-					if (h.near[i] != null) { Detail(vis, h.near[i], share); Pose(h, i, (Vector3)p, rot); continue; }
-					FarOne(h, i, vis, Lods.Pick(share * loom, vis.levels.Count - 1), Matrix4x4.TRS((Vector3)p, rot, Shape(h, i, vis) * (loom * Mathf.Max(h.grow, 0.01f))) * vis.fix, dt);
+					if (h.near[i] != null) { Detail(vis, h.near[i], share); Pose(h, i, (Vector3)p, rot); h.doing[i] = new Doing { clip = h.near[i].clip }; continue; }
+					FarOne(h, i, vis, Lods.Pick(share * loom, vis.levels.Count - 1), Matrix4x4.TRS((Vector3)p, rot, (h.sp.Plant ? Vector3.Scale(Shape(h, i, vis), Grown(h, i)) : Shape(h, i, vis)) * (loom * Mathf.Max(h.grow, 0.01f))) * vis.fix, dt);
 				}
 				// a calm herd beyond 500 m is stepped 20 times a second, beyond 1200 m 10 times: at a walk that is under a third of a pixel a step.
 				// Through a long lens it is near
@@ -1608,7 +1621,7 @@ namespace KerbinFauna
 			}
 			Glow(dt);
 			UpdateNear();
-			foreach (Visual v in visuals.Values) DrawFar(v, Shadows ? ShadowCastingMode.On : ShadowCastingMode.Off, drawLayer);
+			if (!TestHidden) foreach (Visual v in visuals.Values) DrawFar(v, Shadows ? ShadowCastingMode.On : ShadowCastingMode.Off, drawLayer);
 			DrawDots(place?.mainBody);
 			if (contact != null) { DrawAll(contact, shades, ShadowCastingMode.Off, drawLayer, false); shades.Clear(); }
 		}
@@ -1635,6 +1648,18 @@ namespace KerbinFauna
 			var at = new Drawn { at = m, tint = h.tint != null ? h.tint[i] : new Vector4(1, 1, 1, 0) };
 			float speed = 0f;
 			string clip = vis.flips.Count > 0 || vis.levels.Count > 1 ? Clip(h, i, vis, null, level, out speed) : null;
+			Level now = vis.levels[level];
+			if (now.poses != null)
+			{
+				if (h.herd.A[i].Carcass && vis.die != null && now.flips.ContainsKey(vis.die)) { clip = vis.die; speed = 0f; }
+				if (clip == null) { clip = vis.idle != null && now.flips.ContainsKey(vis.idle) ? vis.idle : now.flips.First().Key; speed = 0f; }
+				if (clip == vis.graze || clip == vis.idle) speed *= 0.9f + 0.2f * Mathf.Repeat(i * 0.618f, 1f);   // each at its own pace, as close up
+				at.pose = PoseOf(ref h.doing[i], now, clip, clip == vis.walk && speed == 0f ? vis.standPhase : h.phase[i], dt, clip == vis.rest || clip == vis.die ? 0.8f : 0.35f);
+				h.phase[i] = Mathf.Repeat(h.phase[i] + dt * speed / SizeOf(h, i) / Mathf.Max(now.flips[clip].length, 0.05f), 1f);   // a bigger one's longer strides: fewer a second
+				ref Doing d = ref h.doing[i]; at.moved = d.frame == Time.frameCount - 1 && d.level == now;
+				at.was = d.at; at.poseWas = d.pose; d.at = at.at; d.pose = at.pose; d.level = now; d.frame = Time.frameCount;
+				now.draw.Add(at); return;
+			}
 			if (h.herd.A[i].Carcass && vis.die != null && vis.Far(level, vis.die) is Level dead) dead.flips[vis.die].draw[0].Add(at);
 			else if (clip != null && speed > 0f && vis.Far(level, clip) is Level lv)   // standing: the idle pose
 			{
@@ -1650,8 +1675,8 @@ namespace KerbinFauna
 		{
 			foreach (Level lv in v.levels)
 			{
-				DrawAll(lv.parts, lv.draw, sc, layer);
-				foreach (Flip f in lv.flips.Values)
+				DrawAll(lv.parts, lv.draw, sc, layer, true, lv);
+				if (lv.poses == null) foreach (Flip f in lv.flips.Values)
 					for (int k = 0; k < f.frames.Length; k++) DrawAll(f.frames[k], f.draw[k], sc, layer);
 			}
 		}
@@ -1661,7 +1686,7 @@ namespace KerbinFauna
 			foreach (Level lv in v.levels)
 			{
 				lv.draw.Clear();
-				foreach (Flip f in lv.flips.Values) foreach (List<Drawn> l in f.draw) l.Clear();
+				foreach (Flip f in lv.flips.Values) if (f.draw != null) foreach (List<Drawn> l in f.draw) l.Clear();
 			}
 		}
 
@@ -2069,12 +2094,13 @@ namespace KerbinFauna
 			return 1.0 / b.oceanAlbedoDistanceScalar;
 		}
 
-		static readonly Vector4[] tintBatch = new Vector4[1023];
+		static readonly Vector4[] tintBatch = new Vector4[1023], poseBatch = new Vector4[1023];
 		static readonly MaterialPropertyBlock nearProps = new MaterialPropertyBlock();
 		static readonly MaterialPropertyBlock tintsProps = new MaterialPropertyBlock(), tintProps = new MaterialPropertyBlock();   // instanced (an array), one by one
-		static void DrawAll(List<DrawPart> parts, List<Drawn> draw, ShadowCastingMode sc, int layer, bool lit = true)
+		static void DrawAll(List<DrawPart> parts, List<Drawn> draw, ShadowCastingMode sc, int layer, bool lit = true, Level lv = null, Camera only = null)
 		{
 			if (draw.Count == 0) return;
+			foreach (MaterialPropertyBlock b in new[] { tintsProps, tintProps }) { b.SetVector("_PoseSize", lv?.poses != null ? lv.poseSize : Vector4.zero); if (lv?.poses != null) b.SetTexture("_Poses", lv.poses); }
 			foreach (DrawPart part in parts)
 				for (int sub = 0; sub < part.mats.Length && sub < part.mesh.subMeshCount; sub++)
 				{
@@ -2087,9 +2113,9 @@ namespace KerbinFauna
 							for (int start = 0; start < draw.Count; start += batch.Length)
 							{
 								int n = Math.Min(batch.Length, draw.Count - start);
-								for (int k = 0; k < n; k++) { batch[k] = draw[start + k].at * part.local; tintBatch[k] = draw[start + k].tint; }
-								tintsProps.SetVectorArray("_Tint", tintBatch);
-								Graphics.DrawMeshInstanced(part.mesh, sub, mat, batch, n, tintsProps, sc, lit, layer);
+								for (int k = 0; k < n; k++) { batch[k] = draw[start + k].at * part.local; tintBatch[k] = draw[start + k].tint; poseBatch[k] = draw[start + k].pose; }
+								tintsProps.SetVectorArray("_Tint", tintBatch); tintsProps.SetVectorArray("_Pose", poseBatch);
+								Graphics.DrawMeshInstanced(part.mesh, sub, mat, batch, n, tintsProps, sc, lit, layer, only);
 							}
 							continue;
 						}
@@ -2100,7 +2126,7 @@ namespace KerbinFauna
 							part.instanced = false;
 						}
 					}
-					foreach (Drawn d in draw) { tintProps.SetVector("_Tint", d.tint); Graphics.DrawMesh(part.mesh, d.at * part.local, mat, layer, null, sub, tintProps, sc, lit); }
+					foreach (Drawn d in draw) { tintProps.SetVector("_Tint", d.tint); tintProps.SetVector("_Pose", d.pose); Graphics.DrawMesh(part.mesh, d.at * part.local, mat, layer, only, sub, tintProps, sc, lit); }
 				}
 		}
 
@@ -2116,7 +2142,7 @@ namespace KerbinFauna
 			Vector3 up = (Vector3)(p - h.body.position).normalized;
 			// on the ground the body lies in the ground's plane, so every foot touches it, uphill and down; a flier levels out over its first
 			// half wingspan of height (switched at once, it snapped by the whole slope lifting off a hillside: 41 deg, 2026-12-23)
-			float lean = h.sp.Stats.WaterDepth > 0 ? Mathf.Clamp01(1 - (float)((Feet(h, i) - h.shownAlt[i]) / (0.5 * h.sp.Length))) : h.sp.Stats.Medium == Medium.Land ? 1 : h.sp.Stats.Medium == Medium.Air ? Mathf.Clamp01(1 - 2 * (float)a.Z / Mathf.Max((float)h.sp.Width, 0.1f)) : 0;
+			float lean = h.sp.Stats.WaterDepth > 0 ? Mathf.Clamp01(1 - (float)((Feet(h, i) - h.shownAlt[i]) / (0.5 * h.sp.Length))) : h.sp.Plant ? 0 : h.sp.Stats.Medium == Medium.Land ? 1 : h.sp.Stats.Medium == Medium.Air ? Mathf.Clamp01(1 - 2 * (float)a.Z / Mathf.Max((float)h.sp.Width, 0.1f)) : 0;
 			up = (up - (east * (float)h.slopeX[i] + north * (float)h.slopeY[i]) * lean).normalized;
 			Vector3 fwd = Vector3.ProjectOnPlane(east * (float)Math.Cos(a.Heading) + north * (float)Math.Sin(a.Heading), up).normalized;
 			// pitch with the climb, bank into the turn (tan bank = sideways acceleration / g)

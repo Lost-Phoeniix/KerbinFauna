@@ -178,7 +178,7 @@ namespace KerbinFauna
 				double alt = h.shownAlt[first]; Vector3d centre = SpotWorld(h, cx, cy, alt);
 				if ((centre - (Vector3d)cam.transform.position).magnitude > wide + 600) continue;   // too far off to see one walk through a tree
 				double radius = wide + 40;
-				h.postsComing = PostsRound(h, () => SpotWorld(h, cx, cy, alt), radius).GetEnumerator(); h.posts = new List<Post>();
+				h.postsComing = PostsRound(h, () => SpotWorld(h, cx, cy, alt), radius).GetEnumerator(); h.posts = new List<Post>(); PlantPosts(h, cx, cy, radius, h.posts);
 				h.postsTime = Time.time; h.postsX = cx; h.postsY = cy;
 				return;
 			}

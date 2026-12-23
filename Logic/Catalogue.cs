@@ -21,7 +21,7 @@ namespace KerbinFauna.Logic
 		}
 	}
 
-	public enum Diet { Grazer, Predator }
+	public enum Diet { Grazer, Predator, Plant }
 	public enum Activity { Day, Night, Always }
 
 	public sealed class Habitat
@@ -84,6 +84,10 @@ namespace KerbinFauna.Logic
 		public double ColourVariation = 1, RareChance = -1;   // its shade differences (times the usual); its herds' chance of a rare one (-1: the game's)
 		public bool PushesCraft, RamsBoats;   // a pack's creature may shove craft it walks into / ram boats; none of ours do
 		public bool Scavenger;  // a flier that comes down to the dead
+		public HashSet<string> Eats = Habitat.Names(null);   // a big herd's own food plants: species names
+		public HashSet<string> EatenBy = Habitat.Names(null);   // a plant's own list of who eats it: a pack's plant for our animals, their files untouched
+		public string LivesAt; public int Trails;   // a plant species it lives at, and there only; how many trails it walks from there
+		public bool Plant => Stats.Diet == Diet.Plant;
 		public Gathering Gathers;   // key gathering: thousands of them in a few places
 		public bool Unique;     // one of a kind: one animal at each spot (one per world), never hunted
 		public bool SeaFloor;   // a walker (medium land) whose ground is the sea bed: lives under water, hears under water
@@ -100,7 +104,7 @@ namespace KerbinFauna.Logic
 
 		static readonly HashSet<string> SpeciesKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
 		{
-			"name", "title", "diet", "prey", "activity", "size", "mass", "science", "regrowTime", "herdMin", "herdMax", "groups", "provinces", "scavenger", "gathering", "colour",
+			"name", "title", "diet", "prey", "eats", "eatenBy", "livesAt", "trails", "activity", "size", "mass", "science", "regrowTime", "herdMin", "herdMax", "groups", "provinces", "duels", "lookout", "young", "scavenger", "gathering", "colour",
 			"walkSpeed", "runSpeed", "trotSpeed", "stalkSpeed", "accel", "lateralAccel", "pivotRate", "fleeRadius", "alertRadius",
 			"calmAfter", "spread", "range", "rangeSpeed", "endurance", "recovery", "huntRadius", "chaseRadius", "hungerTime", "eatTime", "meal",
 			"yawAccel", "vigilance", "cohesion", "escapeUphill", "alertNoise", "fleeNoise",
@@ -137,6 +141,15 @@ namespace KerbinFauna.Logic
 				if (byName.ContainsKey(s.Name)) { Warn(n, "species '" + s.Name + "' defined twice; the later one is used"); Species.Remove(byName[s.Name]); }
 				byName[s.Name] = s; Species.Add(s);
 			}
+			foreach (SpeciesDef p in Species) if (p.Plant) foreach (SpeciesDef s in Species) if (s.Stats.Diet == Diet.Grazer && p.EatenBy.Contains(Norm(s.Name))) s.Eats.Add(Norm(p.Name));
+			foreach (SpeciesDef s in Species)
+			{
+				foreach (string p in s.Eats) if (!Species.Exists(o => o.Plant && Norm(o.Name) == p)) Warnings.Add("species '" + s.Name + "': plant '" + p + "' is not installed (ignored)");
+				if (s.LivesAt == null) continue;
+				SpeciesDef at = Species.Find(o => o.Plant && Norm(o.Name) == s.LivesAt);
+				if (at == null) Warnings.Add("species '" + s.Name + "': lives at '" + s.LivesAt + "', a plant that is not installed: it never spawns");
+				s.Habitats.Clear(); if (at != null) s.Habitats.AddRange(at.Habitats);   // where that plant is
+			}
 			foreach (SpeciesDef s in Species)
 				foreach (string p in s.Prey)
 				{
@@ -154,7 +167,10 @@ namespace KerbinFauna.Logic
 			s.Title = n.Get("title") ?? s.Name;
 			SpeciesStats t = s.Stats;
 			Enum(n, "diet", ref t.Diet); Enum(n, "activity", ref t.Activity); Enum(n, "medium", ref t.Medium); Enum(n, "flight", ref t.Flight);
-			s.Prey = Habitat.Names(n.Get("prey"));
+			s.Prey = Habitat.Names(n.Get("prey")); s.Eats = Habitat.Names(n.Get("eats")); s.EatenBy = Habitat.Names(n.Get("eatenBy"));
+			if (!string.IsNullOrEmpty(n.Get("livesAt"))) s.LivesAt = Norm(n.Get("livesAt")); I(n, "trails", ref s.Trails);
+			if (s.Plant && t.Medium != Medium.Land) { Warn(n, s.Name + ": a plant stands on the ground or the sea floor (medium = land)"); t.Medium = Medium.Land; }
+			if (s.Eats.Count > 0 && t.Diet != Diet.Grazer) { Warn(n, s.Name + ": only a grazer eats plants; eats is ignored"); s.Eats.Clear(); }
 			double[] size = Vec(n.Get("size"));
 			if (size != null && size.Length == 3) { s.Width = size[0]; s.Height = size[1]; s.Length = size[2]; }
 			else if (n.Get("size") != null) Warn(n, s.Name + ": size needs width, height, length");
@@ -180,6 +196,9 @@ namespace KerbinFauna.Logic
 			D(n, "alertNoise", ref t.AlertNoise); D(n, "fleeNoise", ref t.FleeNoise);
 			D(n, "flySpeed", ref t.FlySpeed); D(n, "minFlySpeed", ref t.MinFlySpeed); D(n, "climbRate", ref t.ClimbRate); D(n, "flyHeight", ref t.FlyHeight); D(n, "flightInterval", ref t.FlightInterval);
 			D(n, "swimDepth", ref t.SwimDepth); D(n, "depthRange", ref t.DepthRange);
+			bool.TryParse(n.Get("duels") ?? "", out t.Duels); bool.TryParse(n.Get("lookout") ?? "", out t.Lookout);
+			if ((t.Duels || t.Lookout) && (t.Medium != Medium.Land || t.Diet != Diet.Grazer || s.SeaFloor)) { Warn(n, s.Name + ": duels and lookout are for grazers on land; ignored"); t.Duels = t.Lookout = false; }
+			D(n, "young", ref t.Young); t.Young = Math.Max(0, Math.Min(0.4, t.Young));
 			t.Draft = 0.8 * s.Height; D(n, "waterDepth", ref t.WaterDepth); D(n, "swimSpeed", ref t.SwimSpeed); D(n, "draft", ref t.Draft); bool.TryParse(n.Get("sinks") ?? "", out t.Sinks);
 			if (t.WaterDepth > 0)
 			{
@@ -251,7 +270,7 @@ namespace KerbinFauna.Logic
 				if (s.Habitats.RemoveAll(h => !worlds.Add(h.Body)) > 0) Warn(n, s.Name + ": one of a kind (unique) has one spot per world; the first is kept");
 				if (s.Habitats.Count == 0) Warn(n, s.Name + ": one of a kind (unique) needs a HABITAT with a body and a spot; it never spawns");
 			}
-			if (s.Habitats.Count == 0) Warn(n, s.Name + ": no HABITAT, it never spawns");
+			if (s.Habitats.Count == 0 && s.LivesAt == null) Warn(n, s.Name + ": no HABITAT, it never spawns");
 			return s;
 		}
 

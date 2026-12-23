@@ -364,7 +364,7 @@ namespace KerbinFauna
 			for (int i = 0; i < n; i++) predScratch[i] = threats[i];
 			pred.SetData(predScratch);
 			float h = 1f / SimHz;
-			ahead += frameDt;
+			ahead += frameDt; since = frameDt;
 			for (int k = 0; k < 3 && ahead >= h; k++) { Step(h, n); ahead -= h; }
 			if (ahead >= h) ahead = 0;
 		}
@@ -503,9 +503,21 @@ namespace KerbinFauna
 
 		// ---- drawing ----
 		// once a frame per camera. toWorld: the flock frame to world (rebuilt each frame by the caller: the floating origin moves).
+		Matrix4x4 drawn, drawnWas; int drawnFrame = -9; float since;   // the flock frame of this picture and the last; s between them
+
+		// the birds of this frame's Draw into the camera's motion texture (FaunaWorld.Motion.cs, which sets the target)
+		public bool Moving => drawnFrame == Time.frameCount && levels > 0;
+		public void Motion(CommandBuffer to)
+		{
+			int pass = Material.FindPass("KFMOTION"); if (pass < 0) return;
+			Material.SetMatrix("_ToWorldWas", drawnWas); Material.SetFloat("_Since", since);
+			for (int k = 0; k < levels; k++) to.DrawMeshInstancedIndirect(k == levels - 1 ? far : model, k == levels - 1 ? 0 : k, Material, pass, args, k * 20, k == levels - 1 ? propsFar : propsModel[k]);
+		}
+
 		public void Draw(Matrix4x4 toWorld, Camera camera, float maxDistance, int layer)
 		{
 			if (camera == null) return;
+			if (drawnFrame != Time.frameCount) { drawnWas = drawnFrame == Time.frameCount - 1 ? drawn : toWorld; drawn = toWorld; drawnFrame = Time.frameCount; }
 			GeometryUtility.CalculateFrustumPlanes(camera, planes);
 			for (int k = 0; k < 6; k++) planeVecs[k] = new Vector4(planes[k].normal.x, planes[k].normal.y, planes[k].normal.z, planes[k].distance);
 			float pixel = camera.fieldOfView * Mathf.Deg2Rad / Mathf.Max(camera.pixelHeight, 1);

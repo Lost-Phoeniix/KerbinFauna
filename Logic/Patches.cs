@@ -15,6 +15,28 @@ namespace KerbinFauna.Logic
 		/// <summary>How many patches it feeds on by turns (0: it only drifts), and how wide each is (m).</summary>
 		public int Lawns => patchX?.Length ?? 0;
 		public double LawnRadius => spread;
+		/// <summary>The plants it eats on each patch (x, y in its frame), given by the game; null: none known there.</summary>
+		public readonly double[][][] Food = new double[Round][][]; public double FoodRadius;
+
+		/// <summary>What is left of a plant on a patch with that cover, 0 to 1. luck 0..1: when it is its turn to be eaten.</summary>
+		public static double PlantLeft(double cover, double luck)
+		{
+			double eaten = (1 - cover) / (1 - EatenDown), k = Clamp((eaten - 0.6 * luck) / 0.4, 0, 1);
+			return 1 - k * k * (3 - 2 * k);
+		}
+
+		// now and then to a plant near by: to the side it comes from, so that it stands with its head at it
+		bool ToPlant(ref Animal a)
+		{
+			if (patchX == null || Food[0] == null && Array.TrueForAll(Food, f => f == null)) return false;
+			InRound(Time, out int k); double[][] all = Food[k]; if (all == null || all.Length == 0 || rng.NextDouble() > 0.4) return false;
+			double[] p = null; double near = 20 * S.BodyLength;
+			foreach (double[] q in all) { double d = Dist(q[0] - a.X, q[1] - a.Y) * (0.7 + 0.6 * rng.NextDouble()); if (d < near) { near = d; p = q; } }
+			if (p == null) return false;
+			double t = Math.Atan2(a.Y - p[1], a.X - p[0]) + 1.6 * (rng.NextDouble() - 0.5), r = FoodRadius + 0.6 * S.BodyLength, x = p[0] + r * Math.Cos(t), y = p[1] + r * Math.Sin(t);
+			if (!Habitable(x, y) || !Room(x, y)) return false;
+			a.TargetX = x; a.TargetY = y; a.State = AnimalState.Walk; a.Timer = 60; return true;
+		}
 
 		void Patches(int seed)
 		{

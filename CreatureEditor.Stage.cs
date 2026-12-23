@@ -95,9 +95,9 @@ namespace KerbinFauna
 				if (surface != null) surface.SetActive(under);
 				if (!under) return;
 				CelestialBody b = Worlds().FirstOrDefault(x => x.bodyName == looking && x.ocean) ?? Planetarium.fetch.Home;
-				Fog(b);
+				Fog(b); Shader.SetGlobalFloat("_UnderwaterMaxAlphaFog", 0f);   // not the dark KSP adds far away: seabed and surface end in it, a black band between them
 				Shader.SetGlobalVector("_LocalCameraPos", cam.transform.position);
-				cam.backgroundColor = b.oceanFogColorStart * (1f - b.oceanMaxAlphaFog);   // what the fog turns everything far into
+				cam.backgroundColor = b.oceanFogColorStart;   // what the fog turns everything far into
 				if (surface == null)
 				{
 					var m = new Material(Creature() ?? Shader.Find("Standard")) { color = new Color(0.75f, 0.92f, 1f) }; m.SetFloat("_Glossiness", 0f); woodOwn.Add(m);

@@ -44,7 +44,7 @@ namespace KerbinFauna
 			Bounds natural;   // the standing model, turned, before scaling
 			float lift;       // m: raised or sunk by hand
 			List<string> warnings = new List<string>();
-			string worlds = ""; readonly HashSet<string> livesOn = new HashSet<string>();   // bodyNames
+			string worlds = ""; readonly HashSet<string> livesOn = new HashSet<string>(), noRoom = new HashSet<string>();   // bodyNames; noRoom: at home there, but no place fits its limits
 			readonly List<ConfigNode> undo = new List<ConfigNode>(); ConfigNode last;
 			// the stage
 			GameObject arrow; Mesh front; Material yellow;   // where its front is, while the Model tab is open
@@ -80,7 +80,8 @@ namespace KerbinFauna
 			float cutA, cutB = 1f; internal string folder = "MyAnimals";
 			internal string packName = "My Animals", packVersion = "1.0.0", packAuthor = "";
 			internal bool browsing, choosing, swap; internal string soundFor;   // the sound a file is being chosen for; null: a model
-			 static string dir; string[] dirs = new string[0], files = new string[0];
+			static string modelDir, soundDir; string dir { get => soundFor != null ? soundDir : modelDir; set { if (soundFor != null) soundDir = value; else modelDir = value; } }   // each its own last folder
+			string[] dirs = new string[0], files = new string[0];
 			readonly HashSet<string> packed = new HashSet<string>();
 			List<CfgNode> others; List<ConfigNode> mine;   // read again after a save
 
@@ -106,6 +107,8 @@ namespace KerbinFauna
 			{
 				open = true;
 				InputLockManager.SetControlLock(ControlTypes.MAIN_MENU, Lock);
+				try { if (!File.Exists(PluginFile("unsaved.cfg")) && Directory.Exists(PluginFile("Sounds"))) Directory.Delete(PluginFile("Sounds"), true); }   // copies of sounds that were tried: only unsaved work still needs them
+				catch (Exception e) { Debug.LogWarning("[KerbinFauna] creature editor: old sound copies stay: " + e.Message); }
 				foreach (Camera c in Camera.allCameras) { c.enabled = false; camsOff.Add(c); }   // the menu's buttons are clicked through its cameras
 				foreach (Light l in FindObjectsOfType<Light>()) if (l.enabled) { l.enabled = false; lightsOff.Add(l); }
 				ambient = RenderSettings.ambientLight; mode = RenderSettings.ambientMode; fog = RenderSettings.fog; RenderSettings.fog = false; RenderSettings.ambientMode = AmbientMode.Flat;
@@ -138,7 +141,7 @@ namespace KerbinFauna
 			{
 				Footing(false); open = false; if (button != null) button.SetFalse(false);
 				InputLockManager.RemoveControlLock(Lock);
-				StopAllCoroutines(); looking2 = mapping = false; untest?.Invoke(); untest = null; testing = hidden = false;
+				StopAllCoroutines(); looking2 = mapping = reading = false; untest?.Invoke(); untest = null; testing = hidden = false;
 				Drop(); FreeLods();
 				if (model != null) { model.Dispose(); model = null; modelKey = null; }
 				ClearStage(); if (stage != null) Destroy(stage);
@@ -217,6 +220,7 @@ namespace KerbinFauna
 					if (back.Length > 0) g.Notes.Add("Hidden, because it looks like a stand: " + back + ". Show it again on this page if it belongs to the animal.");
 					if (g.Clips.Any(x => x.ToLowerInvariant().Contains("attack") || x.ToLowerInvariant().Contains("bite"))) g.Notes.Add("It has attack animations. If it hunts, choose \"other animals\" under Behaviour.");
 					role = picking = guess.ContainsKey("walk") ? "walk" : water ? "swim" : guess.ContainsKey("fly") ? "fly" : "idle";
+					if (g.Clips.Count == 0) { TakeRoot(true); g.Notes.RemoveAll(x => x.StartsWith("This model has no ")); g.Notes.Add("It has no animations, so it was taken for a plant. If it is an animal, say so under Behaviour, and use a model with a walking animation."); }
 					Fresh(); done = null; last = null; status = string.Join(" ", g.Notes.ToArray());
 					Rebuild();
 				}
@@ -332,9 +336,10 @@ namespace KerbinFauna
 			}
 
 			// a variant of one of ours: no model file of its own, the bundle's model (MODEL bundle, asset) with its tint
-			internal bool Variant => node != null && node.GetNode("MODEL").GetValue("glb") == null;
+			internal bool Variant => node != null && OwnGlb(node) == null;
 			GlbModel Borrow(ConfigNode m)
 			{
+				if (m.GetValue("glb") != null) return Glb(Copy(m, ""), Path.Combine(GameData, m.GetValue("glb")), true);   // one of our plants
 				GameObject a = Bundle(m.GetValue("bundle") ?? "")?.LoadAsset<GameObject>(m.GetValue("asset") ?? "");
 				if (a == null) throw new IOException("Our model " + m.GetValue("asset") + " isn't there: is fauna.bundle in GameData/KerbinFauna?");
 				GlbModel g = GlbModel.FromPrefab(a, Called(node));
@@ -349,7 +354,7 @@ namespace KerbinFauna
 				try
 				{
 					node = stock.CreateCopy(); node.SetValue("title", Called(stock) + " variant", true); node.SetValue("name", Creator.Id(Called(stock)) + "Variant", true);
-					ConfigNode m = node.GetNode("MODEL"); m.RemoveValue("glb"); m.RemoveValue("home");
+					ConfigNode m = node.GetNode("MODEL"); m.RemoveValue("home"); if (!Variant) m.RemoveValue("glb");
 					file = null; Watch(null); modelKey = null; Load(); Measure(); ReadLift();
 					fresh = true; saved = null; undo.Clear(); done = null; last = null; solo = null; herding = side = false; Fresh();
 					role = picking = m.GetNode("ANIMATION")?.HasValue("walk") == true ? "walk" : m.GetNode("ANIMATION")?.HasValue("swim") == true ? "swim" : m.GetNode("ANIMATION")?.HasValue("fly") == true ? "fly" : "idle";
@@ -421,7 +426,7 @@ namespace KerbinFauna
 						if (node.GetValue("medium") == "water") h.SetValue("maxAltitude", N(-F(node, "swimDepth", 6f) - 6f), true);   // water deep enough for it
 						else if (F(h, "maxAltitude", 0f) < 0f && node.GetValue("seaFloor") != "true") h.RemoveValue("maxAltitude");   // a sea-floor walker keeps its depth
 					Drop();
-					if (node.GetValue("medium") != "air") { m.RemoveValue("flock"); NoMigration(m); } if (node.GetValue("medium") != "water") m.RemoveValue("school");
+					if (node.GetValue("medium") != "air" || node.GetValue("diet") == "predator") { m.RemoveValue("flock"); NoMigration(m); } if (node.GetValue("medium") != "water") m.RemoveValue("school");
 					string key = modelKey + "|" + m.GetValue("triangles") + "|" + m.GetValue("lods");
 					if (lodKey != key)
 					{
@@ -431,11 +436,10 @@ namespace KerbinFauna
 						lodKey = key;
 					}
 					var c = new Catalogue();
-					c.Load(new[] { Copy(node, "") }, Nodes("FAUNA_BIOMES"), null);
+					c.Load(new[] { Copy(node, "") }.Concat(Plants().Where(p => Catalogue.Norm(p.Get("name")) == Catalogue.Norm(node.GetValue("livesAt")) && p.Get("name") != node.GetValue("name"))), Nodes("FAUNA_BIOMES"), null);   // and the plant it lives at
 					warnings = c.Warnings.Where(w => !w.Contains("is not installed")).ToList();
 					def = c.Species[0]; known = c;
-					livesOn.Clear(); foreach (CelestialBody b in Worlds()) if (c.CanLiveOn(def, b.bodyName) && (!Wet || b.ocean) && def.Habitats.Exists(h => h.Body == null ? Creator.HomeFits(h.Tags, Wet, h.Layer) : h.Body == b.bodyName)) livesOn.Add(b.bodyName);
-					worlds = string.Join(", ", Worlds().Where(b => livesOn.Contains(b.bodyName)).Select(Called).ToArray());
+					Homes();
 					vis = LoadVisual(def, model.Prefab, lod);
 					visuals[def] = vis;
 					foreach (string n in new[] { vis.walk, vis.run, vis.stalk }) if (n != null && !feet.ContainsKey(n)) Feet(n);
@@ -462,7 +466,7 @@ namespace KerbinFauna
 				}
 				catch (Exception e) { Debug.LogWarning("[KerbinFauna] creature editor: no copy of unsaved work: " + e.Message); }
 			}
-			ConfigNode Kept() { ConfigNode d = File.Exists(PluginFile("unsaved.cfg")) ? ConfigNode.Load(PluginFile("unsaved.cfg")) : null; ConfigNode m = d?.GetNode("FAUNA_SPECIES")?.GetNode("MODEL"); return m != null && (m.GetValue("glb") == null || File.Exists(d.GetValue("file") ?? "")) ? d : null; }   // a variant of ours has no file
+			ConfigNode Kept() { ConfigNode d = File.Exists(PluginFile("unsaved.cfg")) ? ConfigNode.Load(PluginFile("unsaved.cfg")) : null; ConfigNode m = d?.GetNode("FAUNA_SPECIES")?.GetNode("MODEL"); return m != null && (OwnGlb(d.GetNode("FAUNA_SPECIES")) == null || File.Exists(d.GetValue("file") ?? "")) ? d : null; }   // a variant of ours has no file
 
 			// asks first if there is unsaved work
 			internal void Leave(Action go) { if (Unsaved) leaving = go; else go(); }
@@ -490,7 +494,7 @@ namespace KerbinFauna
 			{
 				Still(); Wood(false); Disband(one); Disband(many); one = many = null; world.Members.Clear(); feet.Clear(); vis?.swarm?.Dispose(); Unpaint();
 				if (vis != null) while (vis.pool.Count > 0) { NearModel m = vis.pool.Pop(); if (m.go != null) Destroy(m.go); }
-				if (vis != null && model != null) foreach (Level l in vis.levels) { Free(l.parts, l == vis.levels[0]); foreach (Flip f in l.flips.Values) foreach (List<DrawPart> frame in f.frames) Free(frame, false); }
+				if (vis != null && model != null) foreach (Level l in vis.levels) { Free(l.parts, l == vis.levels[0]); if (l.poses != null) Destroy(l.poses); else foreach (Flip f in l.flips.Values) foreach (List<DrawPart> frame in f.frames) Free(frame, false); }
 				if (def != null && visuals != null) visuals.Remove(def);
 				vis = null; def = null; foreach (GameObject g in marks) if (g != null) g.SetActive(false);
 			}
@@ -505,9 +509,12 @@ namespace KerbinFauna
 
 			LiveHerd Band(int n)
 			{
-				var h = new LiveHerd { sp = def, member = new Ecosystem.Member { Herd = new Herd(def.Stats, n, 1, 0), Species = def }, near = new NearModel[n], phase = new float[n],
+				var h = new LiveHerd { sp = def, member = new Ecosystem.Member { Herd = new Herd(def.Stats, n, 1, 0), Species = def }, near = new NearModel[n], phase = new float[n], doing = new Doing[n],
 					tint = Enumerable.Range(0, n).Select(i => { float[] t = Variety.Tint(i * 7919 + 1, F(node, "colourVariation", 1f)); return new Vector4(t[0], t[1], t[2], t[3]); }).ToArray() };   // the little differences in colour, as in flight
 				for (int i = 0; i < Math.Min(n, nearMax); i++) h.near[i] = Staged();
+				if (n > 1) Plant(h, 7);
+				if (n > 1 && def.Trails > 0) h.trails = new Trails(def.Stats, h.herd.A, def.Trails, 7, (x, y) => true);
+				h.member.OwnsMotion = h.trails != null || def.Plant;
 				return h;
 			}
 
@@ -620,6 +627,7 @@ namespace KerbinFauna
 				if (!testing) Reexported();
 				if (node != null && GUIUtility.hotControl == 0 && !typing) Rebuild();
 				if (testing && one == null) return;
+				if (node != null && known != null && !testing && !mapping && !reading) { CelestialBody unread = Worlds().FirstOrDefault(b => livesOn.Contains(b.bodyName) && b.hasSolidSurface && !grounds.ContainsKey(b.bodyName)); if (unread != null) StartCoroutine(Survey(unread)); }
 				if (footing && (one == null || tab != 0 || herding || role != "idle" || solo != null)) Footing(false);
 				Look(); if (footing) PickFeet();
 				RenderSettings.ambientLight = Color.white * Mathf.Lerp(0.08f, 0.36f, Mathf.InverseLerp(-5f, 30f, light));
@@ -632,7 +640,7 @@ namespace KerbinFauna
 				if (one != null) { float big = 0.25f * (float)Math.Max(def.Length, def.Width); arrow.transform.localPosition = Tilt * new Vector3(0f, 0.01f * big, (float)def.Length * 0.5f + 0.6f * big); arrow.transform.localRotation = Tilt; arrow.transform.localScale = Vector3.one * big; }
 				kerbal.SetActive(one != null && !herding);
 				if (one == null) return;
-				bool tall = def.Height > 3; kerbal.transform.localPosition = new Vector3(((float)def.Width * 0.5f + 0.6f) * (tall ? 1f : -1f), 0f, (float)def.Length * 0.5f + (tall ? 0f : 1f));   // hides neither its head nor the arrow
+				bool tall = def.Height > 3; kerbal.transform.localPosition = new Vector3(((float)def.Width * 0.5f + 0.6f) * (tall ? 1f : -1f), 0f, (float)def.Length * 0.5f + (tall ? 0f : 1.25f));   // hides neither its head nor the arrow
 				one.near[0].go.SetActive(!herding);
 				float dt = paused ? 0f : Time.deltaTime;
 				if (Swarming) { if (hidden) Ground(mid.x, mid.y); else Swarm(dt); } else if (herding && many != null) Roam(dt); else Act(dt);
@@ -655,7 +663,7 @@ namespace KerbinFauna
 
 			double Speed(string r)
 			{
-				SpeciesStats t = def.Stats;
+				SpeciesStats t = def.Stats; if (def.Plant) return 0;
 				switch (r)
 				{
 					case "walk": case "swim": return t.WalkSpeed;
@@ -710,6 +718,7 @@ namespace KerbinFauna
 			}
 
 			// the coarser levels beside the model, in the frames far animals are drawn with
+			readonly List<Drawn> beside = new List<Drawn>();
 			void Row(float speed, float dt)
 			{
 				string clip = Clip(one, 0, vis, null, 1, out float play);
@@ -718,6 +727,13 @@ namespace KerbinFauna
 				{
 					Level lv = vis.levels[l]; List<DrawPart> parts = lv.parts;
 					string c = role == "die" ? vis.die : speed > 0f || role == "rest" ? clip : null;
+					if (lv.poses != null)
+					{
+						Doing d = default; string go = c != null && lv.flips.ContainsKey(c) ? c : clip ?? vis.idle; beside.Clear();
+						if (go == null || !lv.flips.ContainsKey(go)) go = lv.flips.Keys.First();
+						beside.Add(new Drawn { at = Matrix4x4.TRS(Beside(l), Lie(one.member.Herd.A[0]), Vector3.one) * vis.fix, tint = new Vector4(1, 1, 1, 0), pose = PoseOf(ref d, lv, go, one.phase[0], 0f, 1f) });
+						DrawAll(lv.parts, beside, UnityEngine.Rendering.ShadowCastingMode.On, Layer, true, lv, cam); continue;
+					}
 					if (c != null && lv.flips.TryGetValue(c, out Flip f)) parts = f.frames[(int)(one.phase[0] * f.frames.Length) % f.frames.Length];
 					Matrix4x4 at = Matrix4x4.TRS(Beside(l), Lie(one.member.Herd.A[0]), Vector3.one) * vis.fix;
 					foreach (DrawPart p in parts) for (int s = 0; s < p.mats.Length && s < p.mesh.subMeshCount; s++) if (p.mats[s] != null) Graphics.DrawMesh(p.mesh, at * p.local, p.mats[s], Layer, cam, s);
@@ -735,9 +751,9 @@ namespace KerbinFauna
 				if (testing) foreach (NearModel m in many.near) m?.go.SetActive(!hidden);
 				if (hidden) return;
 				herdTime += dt; if (dt > 0f) world.Step(Math.Min(dt, 0.1), herdTime);
-				Animal[] a = many.member.Herd.A; Vector3 mid = Vector3.zero;
+				Animal[] a = many.member.Herd.A; Vector3 mid = Vector3.zero; if (dt > 0f && many.trails != null) { many.herd.ThreatTimer -= dt; many.trails.Step(a, Math.Min(dt, 0.1), true, many.herd.ThreatTimer > 0); }
 				Vector3 At(Animal b) => new Vector3((float)b.X, (float)b.Z, (float)b.Y);
-				if (Scattered) mid = At(a[0]); else foreach (Animal b in a) mid += At(b) / a.Length;
+				if (many.Rooted || many.trails != null) Nest(Vector3.zero); else if (Scattered) mid = At(a[0]); else foreach (Animal b in a) mid += At(b) / a.Length;
 				Vector3 Here(int i) { Vector3 p = At(a[i]) - mid; p.y += p.z * Rise; return p; }
 				if (a.Length > nearMax)
 				{
@@ -767,6 +783,7 @@ namespace KerbinFauna
 			{
 				z /= Mathf.Cos(slope * Mathf.Deg2Rad);   // speeds and places count level, as in flight: the way along a slope is longer
 				ground.transform.localRotation = Tilt * Quaternion.Euler(90f, 0f, 0f);
+				sun.shadowBias = 0.05f * Mathf.Min(1f, (float)def.Length);   // m: the usual one put an ant's shadow a length away from its feet
 				square = Mathf.Pow(10f, Mathf.Round(Mathf.Log10(Mathf.Max((float)def.Length, 0.01f)))) * 0.5f;
 				float tile = 10f * square, size = node?.GetValue("medium") == "water" ? 4000f : Mathf.Max(herding ? 400f : 40f, 400f * square);   // under water: on into the fog (dark from 300 m on Kerbin)
 				ground.transform.localPosition = Vector3.zero; ground.transform.localScale = new Vector3(size, size, 1f);
@@ -819,7 +836,7 @@ namespace KerbinFauna
 					if (Swarming) { size = Mathf.Max(wide * 1.3f, 5f * (float)def.Length); at = Vector3.up * Mathf.Max(0f, mid.z + Lifted); }
 					if (side) { at += Beside(vis.levels.Count - 1) * 0.5f; size *= 0.75f * vis.levels.Count; }
 				}
-				float d = size * 1.9f * zoom, x = Panel * ui / Screen.width;
+				float d = size * 2.05f * zoom, x = Panel * ui / Screen.width; at.y -= 0.025f * d;   // a little up in the picture: the bar at the foot hides no feet
 				cam.rect = new Rect(x, 0f, 1f - x, 1f);
 				Vector3 p = at - Quaternion.Euler(pitch, yaw + 180f, 0f) * Vector3.forward * d; p.y = Mathf.Max(p.y, p.z * Rise + 0.03f * d);   // never inside the hill
 				cam.transform.position = p; cam.transform.rotation = Quaternion.LookRotation(at - p);
@@ -831,8 +848,8 @@ namespace KerbinFauna
 			static string N(float v) => v.ToString(Mathf.Abs(v) < 1f ? "0.####" : "0.###", CultureInfo.InvariantCulture);
 			static float F(ConfigNode n, string k, float other) => float.TryParse(n.GetValue(k), NumberStyles.Float, CultureInfo.InvariantCulture, out float v) ? v : other;
 
-			// a slider; log: for a wide range. usual: where its mark stands; back: what "Reset" does, if there is something to undo. True when moved
-			static bool Slide(string label, ref float v, float lo, float hi, string unit = "", bool log = false, bool whole = false, float usual = float.NaN, Action back = null)
+			// a slider; log: for a wide range. usual: where its mark stands; back: what "Reset" does, if there is something to undo; unset: words in place of the number. True when moved
+			static bool Slide(string label, ref float v, float lo, float hi, string unit = "", bool log = false, bool whole = false, float usual = float.NaN, Action back = null, string unset = null)
 			{
 				GUILayout.BeginHorizontal();
 				GUILayout.Label(Tip(label), GUILayout.Width(150));
@@ -845,7 +862,7 @@ namespace KerbinFauna
 					Color c = GUI.color; GUI.color = GUI.skin.button.normal.textColor; GUI.DrawTexture(new Rect(r.x + thumb * 0.5f + u * (r.width - thumb) - 1f, r.yMax - 1f, 2f, 6f), Texture2D.whiteTexture); GUI.color = c;
 				}
 				if (moved) v = whole ? Mathf.Round(s) : float.Parse(s.ToString("G3", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
-				moved |= Typed(label, ref v, (whole || lo < 0f && Mathf.Abs(v) < 1e-4f ? v.ToString("0;-0;0") : Mathf.Abs(v) >= 100f ? v.ToString("#,0") : v.ToString("G3")) + unit, lo, whole);
+				moved |= Typed(label, ref v, unset ?? (whole || lo < 0f && Mathf.Abs(v) < 1e-4f ? v.ToString("0;-0;0") : Mathf.Abs(v) >= 100f ? v.ToString("#,0") : v.ToString("G3")) + unit, lo, whole);
 				GUILayout.FlexibleSpace();   // the button is always laid out, or a slider's first move would add a control in the middle of a pass
 				if (GUILayout.Button(back != null ? new GUIContent("Reset", float.IsNaN(usual) ? "Back to what the game takes by itself." : "Back to the mark: " + N(usual) + unit) : GUIContent.none, back != null ? quiet : GUIStyle.none, GUILayout.Width(48)) && back != null) Instance.next = back;
 				GUILayout.EndHorizontal();
@@ -893,6 +910,12 @@ namespace KerbinFauna
 				{ "Colour variation", "How much the animals of a herd differ in shade. 1 is usual, 0 makes them all alike." }, { "Custom chance of rare colours", "Now and then one of a herd has a rare colour, a photo of its own. Off: the chance in the game's settings." }, { "Herds with a rare one", "0.1 is one herd in ten." },
 				{ "Walks on the sea floor", "A walker that lives under water, on the sea bed." }, { "One of a kind", "A single animal at a spot you choose, one per world. Nothing hunts it, KerbNet shows it as a \"?\", and a photo of it is a moment of its own." },
 				{ "Pushes craft in its way", "It leans on craft it walks into. A charge can break a part." }, { "Rams boats that come close", "Frightened by a boat, it may ram it. That can break a part." },
+				{ "Smallest stand", "How many plants stand together at least." }, { "Biggest stand", "How many plants stand together at most." }, { "Width of a stand", "How far apart the plants of a stand grow." },
+				{ "Trails", "How many trails lead from its home." }, { "Length of a trail", "How far from the plant it goes for food." },
+				{ "Comes down to the dead", "It lands at a dead animal and eats from it once the hunters have gone." },
+				{ "Lives on land and in water", "It rests on the beach, feeds in the sea and flees into it." }, { "Down to a depth of", "The deepest water it goes into." }, { "Speed in the water", "How fast it swims, or walks on the bottom." }, { "Walks on the bottom", "It never floats. Off: it swims once the water carries it." }, { "Floats with its feet", "How deep its feet hang below the surface when it swims." },
+				{ "Share of young ones", "0.2: about one in eight is small, with a bigger head, and stays with its mother. No hunter takes them." }, { "Small groups round a herd", "A few of its kind, two to eight together, some hundred metres round each herd." }, { "Two of a herd measure each other", "Now and then two stand head to head, walk side by side and stand again. One gives in and trots off, mostly the smaller." }, { "One stands guard on high ground", "On hilly ground one of five or more stands on the highest spot near for some minutes, then another. The others look up less." }, { "Missing in some regions", "Some regions have none, the others more. It makes places differ." },
+				{ "Great gatherings", "A few plains where thousands of them stand together." }, { "Animals from", "The smallest gathering." }, { "Animals to", "The biggest gathering. 5,000 is the most." }, { "One in every", "About one gathering in every square with sides this long." },
 				{ "How common", "Herds per square kilometre. 1 is the most." }, { "Lowest ground", "Metres above sea level. It lives on no land lower than this." }, { "Highest ground", "Metres above sea level. It lives on no land higher than this." },
 				{ "Deepest", "The deepest sea floor it walks on." }, { "Shallowest", "The shallowest sea floor it walks on." },
 				{ "Gentlest slope", "0: level ground too. 20 and more: only hillsides." }, { "Steepest slope", "Keeps big animals off cliffs. 90: anywhere." },
@@ -900,16 +923,18 @@ namespace KerbinFauna
 				{ "Only near the sea", "It never lives further inland than the distance you set." }, { "Distance to the sea", "At most this far inland." }, { "At the space centre too", "The land round the space centre and the launch sites is kept clear of animals unless you tick this." },
 				{ "High up in the air", "It spends its waking time in a layer of air high above the land, and rests on the ground below." }, { "Lowest", "Metres above sea level." }, { "Highest", "Metres above sea level." },
 				{ "Set it by air pressure", "The same air on every world, at whatever height it is there. Thinner air is higher up." }, { "Thinnest air", "The top of its layer. Kerbin has 101 kPa at sea level." }, { "Thickest air", "The bottom of its layer. Kerbin has 101 kPa at sea level." },
+				{ "Birds in a flock", "How many fly in each flock." }, { "Flocks", "How many flocks fly past together, one behind the other." }, { "One comes past every", "How long you wait for the next in its season, if you stay in one place." }, { "Migrates at a height of", "How high above the ground they pass." },
+				{ "Loudness", "How loud it is 1 m away. A voice is about 60 dB, a lion's roar 110. It also decides how far away you hear it." }, { "Pitch from", "Each time it plays a little higher or lower, between these two. 1 is as recorded, 2 twice as high." }, { "Pitch to", "Each time it plays a little higher or lower, between these two. 1 is as recorded, 2 twice as high." },
 				{ "Roams within", "How far from the spot they wander." }, { "Latitude", "North is above 0, south below." }, { "Longitude", "East is above 0, west below." }
 			};
 
 			// what a value was when the animal was opened (or copied from another), else what the game takes; a mark on the slider, and "Reset"
-			static bool Slide(string label, ConfigNode n, string k, float other, float lo, float hi, string unit = "", bool log = false, bool whole = false, bool guess = false)
+			static bool Slide(string label, ConfigNode n, string k, float other, float lo, float hi, string unit = "", bool log = false, bool whole = false, bool guess = false, string unset = null)
 			{
 				ConfigNode start = n == Instance.node ? Instance.basis : null; bool had = start != null && start.HasValue(k);
 				float v = F(n, k, other), usual = had ? F(start, k, other) : guess ? float.NaN : other;   // guess: `other` is only what it is now
 				bool off = n.HasValue(k) && (float.IsNaN(usual) || Mathf.Abs(v - usual) > 0.004f * Mathf.Max(Mathf.Abs(usual), 0.01f));
-				if (!Slide(label, ref v, lo, hi, unit, log, whole, usual, !off ? null : had ? (Action)(() => n.SetValue(k, start.GetValue(k), true)) : () => n.RemoveValue(k))) return false;
+				if (!Slide(label, ref v, lo, hi, unit, log, whole, usual, !off ? null : had ? (Action)(() => n.SetValue(k, start.GetValue(k), true)) : () => n.RemoveValue(k), n.HasValue(k) ? null : unset)) return false;
 				n.SetValue(k, N(v), true); return true;
 			}
 
@@ -925,15 +950,15 @@ namespace KerbinFauna
 			}
 			static void Head(string text) { GUILayout.Space(8); GUILayout.Label(text, head); }
 
-			// two sliders, from and to: neither passes the other
-			static void Range(string from, string to, ConfigNode n, string a, string b, float x, float y, float lo, float hi, string unit, bool whole = false)
+			// two sliders, from and to: neither passes the other. open: what the second says while it is not set, when there is no limit then
+			static void Range(string from, string to, ConfigNode n, string a, string b, float x, float y, float lo, float hi, string unit, bool whole = false, string open = null)
 			{
-				if (Slide(from, n, a, x, lo, hi, unit, whole, whole) && F(n, b, y) < F(n, a, x)) n.SetValue(b, n.GetValue(a), true);
-				if (Slide(to, n, b, y, lo, hi, unit, whole, whole) && F(n, a, x) > F(n, b, y)) n.SetValue(a, n.GetValue(b), true);
+				if (Slide(from, n, a, x, lo, hi, unit, whole, whole) && F(n, b, open != null ? float.PositiveInfinity : y) < F(n, a, x)) n.SetValue(b, n.GetValue(a), true);
+				if (Slide(to, n, b, y, lo, hi, unit, whole, whole, false, open) && F(n, a, x) > F(n, b, y)) n.SetValue(a, n.GetValue(b), true);
 			}
 
 			// one of a few
-			static readonly Dictionary<string, string> named = new Dictionary<string, string> { { "diet:grazer", "plants" }, { "diet:predator", "other animals" }, { "medium:land", "on land" }, { "medium:air", "in the air" }, { "medium:water", "in water" },
+			static readonly Dictionary<string, string> named = new Dictionary<string, string> { { "diet:grazer", "plants" }, { "diet:predator", "other animals" }, { "diet:plant", "it is a plant" }, { "medium:land", "on land" }, { "medium:air", "in the air" }, { "medium:water", "in water" },
 				{ "activity:day", "by day" }, { "activity:night", "at night" }, { "activity:always", "always" }, { "flight:sometimes", "now and then" }, { "flight:always", "all the time" } };
 			static bool Choice(string label, ConfigNode n, string k, string other, params string[] options)
 			{
@@ -994,7 +1019,8 @@ namespace KerbinFauna
 				Ink(look.label, white); look.label.richText = look.toggle.richText = true; look.label.wordWrap = look.button.wordWrap = true; look.toggle.wordWrap = false;   // a wrapped toggle breaks by letters: KSP's lamp takes its width
 				small = Say(15, grey, true); note = Say(15, grey, false); body = Say(16, white, true); value = Say(15, white, false); caption = Say(16, white, false, FontStyle.Bold); head = Say(16, lime, true, FontStyle.Bold);
 				warn = Say(15, orange, true); warnValue = Say(15, orange, false); good = Say(15, lime, true); goodLine = Say(15, lime, false); bad = Say(15, red, true);
-				main = Key(17, lime); chip = Key(15); chip.onNormal.textColor = chip.onHover.textColor = chip.onActive.textColor = chip.onFocused.textColor = lime; fold = Key(15); fold.alignment = TextAnchor.MiddleLeft; fold.padding.left = 10;
+				Ink(look.textField, white); Ink(look.textArea, white);   // KSP's orange says "needs you" here
+				main = Key(17, Color.white); chip = Key(15); chip.onNormal.textColor = chip.onHover.textColor = chip.onActive.textColor = chip.onFocused.textColor = lime; fold = Key(15); fold.alignment = TextAnchor.MiddleLeft; fold.padding.left = 10;
 				quiet = Key(13); quiet.wordWrap = false; quiet.padding = new RectOffset(4, 4, 3, 3);
 				stepOpen = Key(13); stepDone = Key(13, lime); stepNeeds = Key(13, orange); stepNow = Key(13, Color.white); stepNow.normal.background = stepNow.hover.background = look.button.onNormal.background;   // pressed in
 				window = look.window; box = new GUIStyle(look.box); box.normal.background = look.window.normal.background; box.padding = new RectOffset(8, 8, 6, 6);
@@ -1023,6 +1049,13 @@ namespace KerbinFauna
 				catch (ArgumentException) when (e.type != EventType.Layout && e.type != EventType.Repaint) { GUIUtility.ExitGUI(); }   // a click added a control in the middle of drawing: it is laid out from the next pass on
 			}
 
+			// the one button to press next, green: the theme's own picture, tinted
+			static bool Main(string label, params GUILayoutOption[] o)
+			{
+				Color was = GUI.backgroundColor; GUI.backgroundColor = new Color(0.45f, 0.85f, 0.3f);
+				bool pressed = GUILayout.Button(label, main, o); GUI.backgroundColor = was; return pressed;
+			}
+
 			// what the animal still lacks to show up in the game: on which page, in words, and the action that has no animation
 			struct Need { public int page; public string what, role; }
 			List<Need> Needs()
@@ -1030,10 +1063,11 @@ namespace KerbinFauna
 				var r = new List<Need>(); if (node == null || vis == null || def == null) return r;
 				string medium = node.GetValue("medium"); bool always = medium == "air" && node.GetValue("flight") == "always";
 				if ((node.GetValue("title") ?? "").Trim().Length == 0) r.Add(new Need { page = 0, what = "a name" });
-				if (medium == "water") { if (vis.swim == null) r.Add(new Need { page = 1, what = "a swimming animation", role = "swim" }); }
+				if (def.Plant) { }   // stands still
+				else if (medium == "water") { if (vis.swim == null) r.Add(new Need { page = 1, what = "a swimming animation", role = "swim" }); }
 				else if (!always && vis.walk == null) r.Add(new Need { page = 1, what = "a walking animation", role = "walk" });
 				if (medium == "air" && vis.fly == null) r.Add(new Need { page = 1, what = "a flying animation", role = "fly" });
-				if (livesOn.Count == 0) r.Add(new Need { page = 4, what = def.Unique ? "a spot on the map" : Wet ? "a home in the sea" : "a home" });
+				if (livesOn.Count == 0 && !Nesting) r.Add(new Need { page = 4, what = def.Unique ? "a spot on the map" : noRoom.Count > 0 ? "a home within its limits" : Wet ? "a home in the sea" : "a home" });
 				return r;
 			}
 			internal string Missing() => string.Join(", ", Needs().Select(n => n.what).ToArray());
@@ -1047,7 +1081,7 @@ namespace KerbinFauna
 
 			internal void Go(int page) { tab = page; cutting = false; scroll = Vector2.zero; status = ""; }
 			float lit;   // until then the landscapes on the Home page glow: "Take me there"
-			void Take(Need n) { Go(n.page); if (n.role != null) picking = n.role; lit = Time.unscaledTime + 2.5f; }
+			void Take(Need n) { Go(n.page); if (n.role != null) picking = n.role; if (n.page == 4 && noRoom.Count > 0) Opened("limits", true); lit = Time.unscaledTime + 2.5f; }
 
 			// back to the start page; the changes, if any, are gone
 			void Clear() { Drop(); FreeLods(); node = null; done = saved = null; status = ""; Draft(); draft = null; scroll = Vector2.zero; }
@@ -1068,7 +1102,7 @@ namespace KerbinFauna
 				if (leaving != null && node != null)
 				{
 					GUILayout.Label("Your changes to " + Called(node) + " are not saved.", warn);
-					if (GUILayout.Button("Go to Save", main)) next = () => { leaving = null; Go(5); };
+					if (Main("Go to Save")) next = () => { leaving = null; Go(5); };
 					GUILayout.BeginHorizontal();
 					if (GUILayout.Button("Discard changes")) next = () => { Action go = leaving; leaving = null; Clear(); go(); };
 					if (GUILayout.Button("Stay here")) next = () => leaving = null;
@@ -1111,20 +1145,20 @@ namespace KerbinFauna
 				if (tab == 2 || tab == 6 || tab == 7)
 				{
 					bool typedIn = tab == 6 && text != null && text != textShown;
-					if (GUILayout.Button(typedIn ? "Check and keep my changes" : "Done, back to " + tabs[step], main, GUILayout.Height(38))) next = typedIn ? (Action)TakeText : () => Go(step);
+					if (Main(typedIn ? "Check and keep my changes" : "Done, back to " + tabs[step], GUILayout.Height(38))) next = typedIn ? (Action)TakeText : () => Go(step);
 				}
 				else if (tab != 5)
 				{
 					int to = steps[Array.IndexOf(steps, tab) + 1];
-					if (GUILayout.Button("Next: " + tabs[to], main, GUILayout.Height(38))) next = () => Go(to);
+					if (Main("Next: " + tabs[to], GUILayout.Height(38))) next = () => Go(to);
 				}
 				else
 				{
 					// the main button is what helps most: with something missing that is mending it, but saving is always open
-					if (needs.Count > 0 && GUILayout.Button("Take me to what is missing", main, GUILayout.Height(38))) next = () => Take(needs[0]);
+					if (needs.Count > 0 && Main("Take me to what is missing", GUILayout.Height(38))) next = () => Take(needs[0]);
 					if (savingWhy != null) GUILayout.Label(savingWhy, small);
 					GUI.enabled = saving != null; Action go = saving;
-					if (GUILayout.Button(needs.Count > 0 && saving != null && Unsaved ? savingWord + " as it is" : savingWord, needs.Count > 0 ? GUI.skin.button : main, GUILayout.Height(38))) next = go;
+					if (needs.Count > 0 ? GUILayout.Button(saving != null && Unsaved ? savingWord + " as it is" : savingWord, GUILayout.Height(38)) : Main(savingWord, GUILayout.Height(38))) next = go;
 					GUI.enabled = true;
 				}
 			}
@@ -1136,10 +1170,10 @@ namespace KerbinFauna
 			{
 				if (draft == null) draft = Kept() ?? new ConfigNode();
 				ConfigNode d = draft.GetNode("FAUNA_SPECIES");
-				if (d != null && GUILayout.Button("Go on with " + Called(d) + " (not saved yet)", main, GUILayout.Height(40))) next = () => Edit(d, draft.GetValue("file"));
+				if (d != null && Main("Go on with " + Called(d) + " (not saved yet)", GUILayout.Height(40))) next = () => Edit(d, draft.GetValue("file"));
 				Head("New animal from a 3D model");
 				GUILayout.Label("Any animated .glb file, as Sketchfab and Blender export it. Five steps lead from there to an animal in your game.", small);
-				if (GUILayout.Button("Open a model file...", d == null ? main : GUI.skin.button, GUILayout.Height(40))) next = () => { swap = false; List(dir ?? Downloads()); browsing = true; choosing = false; };
+				if (d == null ? Main("Open a model file...", GUILayout.Height(40)) : GUILayout.Button("Open a model file...", GUILayout.Height(40))) next = () => { swap = false; soundFor = null; List(dir ?? Downloads()); browsing = true; choosing = false; };
 				GUILayout.Label("No model at hand? Practise with one of ours:", small);
 				GUILayout.BeginHorizontal();
 				for (int k = 0; k < samples.Length; k++) { int s = k; if (File.Exists(Sample(s)) && GUILayout.Button(new[] { "Land animal", "Bird swarm", "Fish swarm" }[s])) next = () => TrySample(s); }
@@ -1149,7 +1183,7 @@ namespace KerbinFauna
 				if (Fold("ours", "Recolour or resize a Kerbin Fauna animal"))
 				{
 					GUILayout.Label("Choose one. It becomes a new animal of your own, the original stays.", small);
-					ConfigNode[] ours = GameDatabase.Instance.GetConfigNodes("FAUNA_SPECIES").Where(x => (x.GetNode("MODEL")?.GetValue("bundle") ?? "").StartsWith("KerbinFauna/", StringComparison.OrdinalIgnoreCase)).OrderBy(Called).ToArray();
+					ConfigNode[] ours = GameDatabase.Instance.GetConfigNodes("FAUNA_SPECIES").Where(x => (x.GetNode("MODEL")?.GetValue("bundle") ?? x.GetNode("MODEL")?.GetValue("glb") ?? "").StartsWith("KerbinFauna/", StringComparison.OrdinalIgnoreCase)).OrderBy(Called).ToArray();
 					for (int i = 0; i < ours.Length; i += 3)
 					{
 						GUILayout.BeginHorizontal();
@@ -1202,7 +1236,7 @@ namespace KerbinFauna
 				}
 				if (Variant) return;
 				GUILayout.Space(10);
-				if (GUILayout.Button(new GUIContent("Replace the model, keep all settings...", "For a model you changed and exported again."))) next = () => { swap = true; List(dir ?? Downloads()); browsing = true; choosing = false; };
+				if (GUILayout.Button(new GUIContent("Replace the model, keep all settings...", "For a model you changed and exported again."))) next = () => { swap = true; soundFor = null; List(dir ?? Downloads()); browsing = true; choosing = false; };
 			}
 
 			// ---- the feet: every clip on the ground is set down on them (FaunaWorld.Stand). Found by themselves, or clicked on the model ----
@@ -1343,6 +1377,7 @@ namespace KerbinFauna
 			IEnumerable<string> Acts()
 			{
 				string medium = node.GetValue("medium"); bool hunts = node.GetValue("diet") == "predator";
+				if (Rooted) return new[] { "idle" };
 				if (medium == "water") return new[] { "idle", "swim", "die" };
 				var r = new List<string> { "idle", "walk", "run", hunts ? "eat" : "graze", "rest", "alert" };
 				if (hunts) r.Add("stalk");
@@ -1355,14 +1390,15 @@ namespace KerbinFauna
 
 			void ClipsTab()
 			{
+				if (Rooted) { GUILayout.Label("A plant needs no animation: there is nothing to do here.", good); return; }
 				ConfigNode m = node.GetNode("MODEL"), a = m.GetNode("ANIMATION") ?? m.AddNode("ANIMATION");
 				string[] acts = Acts().ToArray(); if (Array.IndexOf(acts, picking) < 0) picking = acts[0];
-				int set = acts.Count(r => a.HasValue(r)); bool lacks = Needs().Any(n => n.page == 1);
+				int set = acts.Count(r => a.HasValue(r)); List<Need> needs = Needs(); bool lacks = needs.Any(n => n.page == 1);
 				GUILayout.Label(lacks ? "Choose the orange action, then press \"Use\" beside the animation that shows it." : set + " of " + acts.Length + " actions have an animation. The rest is optional, so there is nothing you must do here.", lacks ? warn : good);
 				Head("1. Choose an action");
 				foreach (string r in acts)
 				{
-					string c = a.GetValue(r); bool must = c == null && (r == "walk" && node.GetValue("flight") != "always" || r == "swim" || r == "fly");
+					string c = a.GetValue(r); bool must = needs.Any(n => n.role == r);
 					GUILayout.BeginHorizontal();
 					if (GUILayout.Toggle(picking == r, means[r], chip, GUILayout.Width(120)) && picking != r) next = () => Show(r);
 					GUILayout.Label(c ?? (without.TryGetValue(r, out string x) && !(r == "idle" && acts.Contains("swim")) ? x : r == "idle" ? "not set" : "not set: it stands"), must ? warnValue : c == null ? note : value);
@@ -1482,8 +1518,8 @@ namespace KerbinFauna
 				GUILayout.Label("Each is used once the animal is smaller than this share of the screen's height:", small);
 				for (int l = 0; l < vis.levels.Count; l++)
 				{
-					int frames = vis.walk != null && vis.levels[l].flips.TryGetValue(vis.walk, out Flip f) ? f.frames.Length : 0;
-					GUILayout.Label(Level(l) + ": " + Triangles(l) + ", " + (l == 0 ? "every frame" : frames > 0 ? frames + " frames a step" : "still") + when[l], value);
+					int frames = vis.walk != null && vis.levels[l].flips.TryGetValue(vis.walk, out Flip f) ? f.frames?.Length ?? -1 : 0;
+					GUILayout.Label(Level(l) + ": " + Triangles(l) + ", " + (l == 0 || frames < 0 ? "moves smoothly" : frames > 0 ? frames + " frames a step" : "still") + when[l], value);
 				}
 				if (model.Shown > 60000) GUILayout.Label("A heavy model: your first flight takes a few seconds longer to load.", warn);
 				if (vis.levels.Count > 1) { bool row = GUILayout.Toggle(side, " Show them side by side"); if (row != side) next = () => { Show(role); side = row; }; }
@@ -1516,7 +1552,7 @@ namespace KerbinFauna
 
 			// another animal's ways, without its looks, size or home
 			static readonly string[] ways = { "diet", "prey", "activity", "herdMin", "herdMax", "accel", "lateralAccel", "pivotRate", "yawAccel", "fleeRadius", "alertRadius", "calmAfter", "spread", "range", "rangeSpeed", "endurance", "recovery", "huntRadius", "chaseRadius",
-				"hungerTime", "eatTime", "meal", "vigilance", "cohesion", "escapeUphill", "alertNoise", "fleeNoise", "flight", "flySpeed", "minFlySpeed", "climbRate", "flyHeight", "flightInterval", "swimDepth", "depthRange" };
+				"hungerTime", "eatTime", "meal", "vigilance", "cohesion", "escapeUphill", "alertNoise", "fleeNoise", "flight", "flySpeed", "minFlySpeed", "climbRate", "flyHeight", "flightInterval", "swimDepth", "depthRange", "eats", "livesAt", "trails", "groups", "provinces", "duels", "lookout", "scavenger", "gathering", "waterDepth", "swimSpeed", "sinks" };
 			internal bool copying { get { return Opened("copy"); } set { Opened("copy", value); } }
 			internal bool every { get { return Opened("every"); } set { Opened("every", value); } }
 			internal void Like(CfgNode n)
@@ -1530,7 +1566,7 @@ namespace KerbinFauna
 				if (!Fold("copy", "Copy the behaviour of another animal")) return;
 				GUILayout.Label("This replaces the settings below. The nearest in weight come first.", small);
 				float mass = Mathf.Max(F(node, "mass", 50f), 1e-3f); string medium = node.GetValue("medium");
-				foreach (CfgNode n in Others().Where(n => n.Get("name") != node.GetValue("name") && (n.Get("medium") ?? "land") == medium).OrderBy(n => Math.Abs(Math.Log(Math.Max(Heavy(n), 1e-3) / mass))).Take(12))
+				foreach (CfgNode n in Others().Where(n => n.Get("name") != node.GetValue("name") && (n.Get("medium") ?? "land") == medium && n.Get("diet") != "plant").OrderBy(n => Math.Abs(Math.Log(Math.Max(Heavy(n), 1e-3) / mass))).Take(12))
 					if (GUILayout.Button((n.Get("title") ?? n.Get("name")) + ":  " + (n.Get("diet") == "predator" ? "hunter" : "plant eater") + ", " + Heavy(n).ToString("#,0.#") + " kg, herds to " + (n.Get("herdMax") ?? "10"), chip)) next = () => Like(n);
 			}
 			static double Heavy(CfgNode n) => double.TryParse(n.Get("mass"), NumberStyles.Float, CultureInfo.InvariantCulture, out double m) ? m : 100;
@@ -1545,7 +1581,7 @@ namespace KerbinFauna
 				new[] { "recovery", "Rests for", "5", "1000", " s", ".", "How long it needs from exhausted to fresh." }, new[] { "escapeUphill", "Flees uphill", "0", "1", "", "l", "0: anywhere. 1: straight up the slope, as goats do." }, new[] { "trotSpeed", "Trotting speed", "0.1", "20", " m/s", "l", "Between walking and running." },
 				new[] { "stalkSpeed", "Creeping speed", "0.05", "10", " m/s", "h", "How fast it creeps up on prey." }, new[] { "hungerTime", "Hungry after", "60", "50000", " s", "h", "How long after a meal it hunts again." }, new[] { "eatTime", "Eats for", "10", "5000", " s", "h", "How long it stays at a kill." }, new[] { "meal", "Stops hunting after", "0", "5000", " kg", "h", "The group hunts on until it has eaten this much. 0: one kill is enough." },
 				new[] { "climbRate", "Climbing speed", "0.2", "30", " m/s", "a", "How quickly it gains height." }, new[] { "flightInterval", "Flies every", "10", "10000", " s", "a", "How often the herd flies to a new place." }, new[] { "depthRange", "Dives deeper by", "0", "100", " m", "w", "How much deeper a scared one dives." },
-				new[] { "regrowTime", "Respawns after", "600", "1000000", " s", ".", "How long until another takes a dead one's place. A Kerbin day has 21,600 s." }
+				new[] { "regrowTime", "Respawns after", "600", "1000000", " s", ".", "How long until another takes a dead one's place. In brackets: Kerbin days, 21,600 s each." }
 			};
 
 			void EveryPart(bool hunts, bool air, bool water)
@@ -1557,19 +1593,24 @@ namespace KerbinFauna
 					if (r[5] == "l" && water || r[5] == "h" && !hunts || r[5] == "a" && !air || r[5] == "w" && !water) continue;
 					tips[r[1]] = r[6]; string field = char.ToUpper(r[0][0]) + r[0].Substring(1); float lo = float.Parse(r[2], CultureInfo.InvariantCulture);
 					float now = Convert.ToSingle(typeof(SpeciesStats).GetField(field)?.GetValue(def.Stats) ?? def.RegrowTime);   // what it is if the file doesn't say
-					Slide(r[1], node, r[0], now, lo, float.Parse(r[3], CultureInfo.InvariantCulture), r[4], lo > 0f, false, true);
+					Slide(r[1], node, r[0], now, lo, float.Parse(r[3], CultureInfo.InvariantCulture), r[0] == "regrowTime" ? " s (" + (F(node, r[0], now) / 21600f).ToString("0.#") + " d)" : r[4], lo > 0f, false, true);
 				}
 				GUILayout.Label("Walking and running speed come from the animations: see the Animations step.", small);
 			}
 
-			// another way of life needs another home and other animations: the landscapes follow it, and come back when it does
+			// another way of life needs another home and other animations: the landscapes follow it, and come back when it does. Called before Rebuild: def is still what it was
 			string dry;
 			void Rehome()
 			{
+				bool other = def != null && Wet != (def.Stats.Medium == Medium.Water || def.SeaFloor);
+				foreach (ConfigNode h in node.GetNodes("HABITAT"))
+				{
+					if (node.GetValue("medium") != "air") AirLayer(h, null, false);
+					if (other) foreach (string k in new[] { "minAltitude", "maxAltitude", "minSlope", "maxSlope", "maxCoast" }) h.RemoveValue(k);   // of the other element, and a swimmer's page has no sliders for them
+				}
 				ConfigNode any = node.GetNodes("HABITAT").FirstOrDefault(n => !n.HasValue("body")); if (any == null) return;
 				if (Creator.HomeFits(Listed(any, "tags"), Wet, any.HasValue("minHeight") || any.HasValue("minPressure"))) return;
 				if (Wet) { dry = any.GetValue("tags"); any.SetValue("tags", "ocean", true); } else any.SetValue("tags", dry ?? "grassland", true);
-				foreach (string k in new[] { "minAltitude", "maxAltitude", "maxCoast" }) any.RemoveValue(k);   // heights of the other element
 				status = "Its home is now " + (Wet ? "the ocean" : any.GetValue("tags")) + ". Change that under Home.";
 			}
 
@@ -1577,15 +1618,24 @@ namespace KerbinFauna
 			{
 				bool hunts = node.GetValue("diet") == "predator", air = node.GetValue("medium") == "air", water = node.GetValue("medium") == "water", swarm = vis != null && vis.swarm != null;
 				ConfigNode m = node.GetNode("MODEL"); string k = water ? "school" : "flock";
+				if (Rooted)
+				{
+					GUILayout.Label("It is a plant: it stands still and needs no animation.", body); if (GUILayout.Button("No, it is an animal", quiet, GUILayout.Width(150))) next = () => { node.SetValue("diet", "grazer", true); TakeRoot(false); };
+					PlantPart(); Head("Looks and science"); Slide("Colour variation", node, "colourVariation", 1f, 0f, 4f); SciencePart();
+					return;
+				}
 				CopyPart();
 				GUILayout.Space(6);
 				if (Choice("Lives", node, "medium", "land", "land", "air", "water")) next = () => { node.RemoveValue("seaFloor"); Rehome(); };
 				if (air) Choice("Flies", node, "flight", "sometimes", "sometimes", "always");
 				Choice("Eats", node, "diet", "grazer", "grazer", "predator");
+				if (GUILayout.Button(new GUIContent("It is a plant", "A plant stands still, needs no animation, and big herds can feed on it."), quiet, GUILayout.Width(120))) next = () => TakeRoot(true);
 				Choice("Awake", node, "activity", "day", "day", "night", "always");
 				if (air || water)
 				{
-					bool on = m.HasValue(k), want = Switch("Huge swarm", on);
+					bool hunter = air && hunts; GUI.enabled = !hunter;
+					bool on = m.HasValue(k), want = Switch("Huge swarm", on); GUI.enabled = true;
+					if (hunter) GUILayout.Label("Not for a bird that hunts: huge swarms only eat plants.", small);
 					if (want != on) next = () => { if (want) Many(water ? 5000 : 1000); else { m.RemoveValue(k); NoMigration(m); Show(role); } };
 					if (on)
 					{
@@ -1604,11 +1654,12 @@ namespace KerbinFauna
 				Slide("Runs away within", node, "fleeRadius", 120f, 2f, 500f, " m", true);
 				GUILayout.Label("\"" + (swarm ? "Watch the swarm" : "Watch the herd") + "\" under the preview shows them living by these settings.", small);
 				GUILayout.Space(8);
+				if (!hunts && !air && !water && node.GetValue("seaFloor") != "true") FoodPart();
 				if (hunts && Fold("prey", "What it hunts (" + (Listed(node, "prey").Count > 0 ? Listed(node, "prey").Count + " chosen" : air ? "every plant eater no heavier than it" : "every plant eater it can outrun") + ")"))
 				{
 					GUILayout.Label((air ? "Choose none, and it dives on every plant eater no heavier than itself, birds too." : "Choose none, and it hunts every plant eater it can outrun.") + (!air && Speeds().CountValues == 0 ? " After your first flight this list also shows which are too fast for it." : ""), small);
 					scroll2 = GUILayout.BeginScrollView(scroll2, GUILayout.Height(170));
-					foreach (CfgNode n in Others()) if (n.Get("name") != null && n.Get("name") != node.GetValue("name") && n.Get("diet") != "predator") Tick(node, "prey", n.Get("name"), (n.Get("title") ?? n.Get("name")) + Doubt(n.Get("name")), true);
+					foreach (CfgNode n in Others()) if (n.Get("name") != null && n.Get("name") != node.GetValue("name") && n.Get("diet") != "predator" && n.Get("diet") != "plant") Tick(node, "prey", n.Get("name"), (n.Get("title") ?? n.Get("name")) + Doubt(n.Get("name")), true);
 					GUILayout.EndScrollView();
 				}
 				if (!Fold("more", "More settings")) return;
@@ -1639,19 +1690,25 @@ namespace KerbinFauna
 					if (setRare != ownRare) next = () => { if (setRare) node.SetValue("rareChance", "0.1", true); else node.RemoveValue("rareChance"); };
 					if (ownRare) Slide("Herds with a rare one", node, "rareChance", 0.1f, 0f, 1f, "");
 				}
-				bool own = node.HasValue("science"), set = Switch("Choose the science reward yourself", own);
-				if (set != own) next = () => { if (set) node.SetValue("science", "6", true); else node.RemoveValue("science"); };
-				if (own) Slide("Science", node, "science", 6f, 1f, 60f, "", false, true);
+				SciencePart();
 				if (!swarm) Head("Special");
-				if (!air && !water)
+				if (!air && !water && !Nesting && !node.HasValue("waterDepth"))
 				{
 					bool floor = node.GetValue("seaFloor") == "true";
 					if (Switch("Walks on the sea floor", floor) != floor) next = () => { if (floor) node.RemoveValue("seaFloor"); else node.SetValue("seaFloor", "true", true); Rehome(); };
 				}
-				if (!swarm) Flag("One of a kind", node, "unique");
+				if (!swarm && !Nesting) Flag("One of a kind", node, "unique");
+				if (!swarm) SpecialWays(hunts, air, water);
 				string acts = swarm || air ? null : water ? "ramsBoats" : "pushesCraft";   // none of ours do; a pack's creature may
 				if (acts != null) Flag(water ? "Rams boats that come close" : "Pushes craft in its way", node, acts);
 				GUILayout.Space(8); EveryPart(hunts, air, water);
+			}
+
+			void SciencePart()
+			{
+				bool own = node.HasValue("science"), set = Switch("Choose the science reward yourself", own);
+				if (set != own) next = () => { if (set) node.SetValue("science", "6", true); else node.RemoveValue("science"); };
+				if (own) Slide("Science", node, "science", 6f, 1f, 60f, "", false, true);
 			}
 
 			// two numbers under one key: "birds, flocks" and "from, to"
@@ -1675,10 +1732,12 @@ namespace KerbinFauna
 			static readonly Dictionary<string, string> soundWhen = new Dictionary<string, string> { { "call", "Now and then while it is calm, more often at dawn and dusk." }, { "alarm", "Once, when the herd starts to flee." }, { "footstep", "At every step of the animals near you. Choose a single step." },
 				{ "wings", "At every wingbeat of the birds near you. Choose a single beat." }, { "splash", "When one swims at the surface near you." } };
 			internal bool TestHeard => speaker != null && speaker.clip != null && hearing == null;
-			AudioSource speaker; string hearing;   // the kind to be heard once its file is read
+			AudioSource speaker; SoundDef hearing;   // to be heard once its file is read
+			static string ReadySounds => Path.Combine(GameData, "KerbinFauna/Sounds/PluginData");
 
 			void SoundTab()
 			{
+				if (Rooted) { GUILayout.Label("A plant makes no sound.", small); return; }
 				GUILayout.Label("All optional: without a sound it is silent. Files are .ogg or .wav. They are copied beside the animal when you save, and go into its pack. Over 400 ready-made ones come with the mod, free to use and pass on.", small);
 				string medium = node.GetValue("medium") ?? "land"; ConfigNode s = node.GetNode("SOUND"); bool swarm = vis?.swarm != null;
 				foreach (string k in medium == "water" ? new[] { "call", "alarm", "splash" } : medium == "air" ? new[] { "call", "alarm", "wings", "footstep" } : new[] { "call", "alarm", "footstep" })
@@ -1688,8 +1747,8 @@ namespace KerbinFauna
 					SoundDef d = s != null && s.HasValue(k) ? SoundDef.From(k, s.GetValue(k), out _) : null;
 					GUILayout.BeginHorizontal();
 					GUILayout.Label(d == null ? "none" : Path.GetFileName(d.File), d == null ? note : value); GUILayout.FlexibleSpace();
-					if (d != null && GUILayout.Button("Hear it", quiet, GUILayout.Width(70))) next = () => hearing = k;
-					if (GUILayout.Button(d == null ? "Choose a file..." : "Another...", quiet, GUILayout.Width(d == null ? 120 : 80))) next = () => { soundFor = k; swap = choosing = false; browsing = true; List(dir ?? Downloads()); };
+					if (d != null && GUILayout.Button("Hear it", quiet, GUILayout.Width(70))) next = () => hearing = d;
+					if (GUILayout.Button(d == null ? "Choose a file..." : "Another...", quiet, GUILayout.Width(d == null ? 120 : 80))) next = () => { soundFor = k; swap = choosing = false; browsing = true; List(dir ?? (Directory.Exists(ReadySounds) ? ReadySounds : Downloads())); };
 					if (d != null && GUILayout.Button("Clear", quiet, GUILayout.Width(52))) next = () => { s.RemoveValue(k); if (s.CountValues == 0) node.RemoveNode("SOUND"); };
 					GUILayout.EndHorizontal();
 					if (d == null) continue;
@@ -1698,17 +1757,16 @@ namespace KerbinFauna
 					{
 						d.Level = level; d.PitchMin = Math.Min(lo, hi); d.PitchMax = Math.Max(lo, hi); s.SetValue(k, d.ToString());
 					}
-					GUILayout.Label("In air you hear it up to " + Noise.Reach(d.Level, Sounds.Quiet, Noise.AirAbsorb).ToString("#,0") + " m away.", small);
+					bool under = Wet && k != "splash";
+					GUILayout.Label((under ? "Under water you hear it up to " : "In air you hear it up to ") + Noise.Reach(d.Level, Sounds.Quiet, under ? Noise.WaterAbsorb : Noise.AirAbsorb).ToString("#,0") + " m away" + (under ? ", above the water not at all." : "."), small);
 				}
 			}
 
 			// each frame: what "Hear it" asked for, as loud as from 5 m
 			void HearIt()
 			{
-				string v = hearing == null ? null : node?.GetNode("SOUND")?.GetValue(hearing);
-				if (v == null) { hearing = null; return; }
-				SoundDef d = SoundDef.From(hearing, v, out _); AudioClip c = FaunaWorld.Clip(d.File);
-				if (c == null) { if (FaunaWorld.SoundFile(d.File) == null) { Say("The sound file is gone: GameData/" + d.File, Tone.Bad); hearing = null; } return; }   // still being read: next frame
+				SoundDef d = hearing; AudioClip c = FaunaWorld.Clip(d.File);
+				if (c == null) { if (FaunaWorld.SoundFile(d.File) == null) { Say("The sound file is gone: " + d.File, Tone.Bad); hearing = null; } return; }   // still being read: next frame
 				if (speaker == null) { speaker = FaunaWorld.Speaker("KerbinFauna editor voice"); speaker.spatialBlend = 0f; speaker.transform.SetParent(transform, false); }
 				speaker.Stop(); speaker.clip = c; speaker.pitch = UnityEngine.Random.Range((float)d.PitchMin, (float)d.PitchMax); speaker.volume = (float)Sounds.Volume(Noise.At(d.Level, 5, Noise.AirAbsorb)); speaker.Play();
 				hearing = null;
@@ -1723,10 +1781,10 @@ namespace KerbinFauna
 					string id = Creator.Id(Path.GetFileNameWithoutExtension(path)), end = Path.GetExtension(path).ToLowerInvariant(); if (id.Length == 0) id = kind;
 					string name = id; ConfigNode old = node.GetNode("SOUND");   // not the name of one it has: at saving that would go over it
 					for (int k = 2; FaunaWorld.SoundFile(Chosen + name) != null || old != null && old.values.Cast<ConfigNode.Value>().Any(v => v.value.Split(',')[0].Trim().EndsWith("/" + name, StringComparison.OrdinalIgnoreCase)); k++) name = id + k;
-					Directory.CreateDirectory(PluginFile("Sounds")); File.Copy(path, Path.Combine(GameData, Chosen + name + end));
+					Directory.CreateDirectory(PluginFile("Sounds")); File.Copy(path, Path.Combine(GameData, Chosen + name + end)); FaunaWorld.ForgetClip(Chosen + name);
 					ConfigNode s = node.GetNode("SOUND") ?? node.AddNode("SOUND");
 					SoundDef d = SoundDef.From(kind, s.GetValue(kind) ?? "x", out _); d.File = Chosen + name; s.SetValue(kind, d.ToString(), true);
-					hearing = kind;
+					hearing = d;
 				}
 				catch (Exception e) { Failed(e); }
 			}
@@ -1832,6 +1890,8 @@ namespace KerbinFauna
 			{
 				if (def == null) return;
 				string medium = node.GetValue("medium"); bool hunts = def.Stats.Diet == Diet.Predator, swarm = vis?.swarm != null;
+				if (def.Plant) { GUILayout.Label("A plant" + (worlds.Length > 0 ? " on " + worlds : "") + ", in stands of " + def.HerdMin + " to " + def.HerdMax + ", " + def.Height.ToString("0.00") + " m high." + (def.EatenBy.Count > 0 ? " Eaten by: " + string.Join(", ", Listed(node, "eatenBy").ToArray()) + "." : ""), body); return; }
+				if (Nesting) GUILayout.Label("A colony lives at each stand of " + node.GetValue("livesAt") + " and walks " + def.Trails + " trails of " + def.Stats.Range.ToString("0") + " m from there.", body);
 				GUILayout.Label("It lives " + (def.SeaFloor ? "on the sea floor" : named["medium:" + (medium ?? "land")]) + (worlds.Length > 0 ? " on " + worlds : "") + ", " + (def.Unique ? "a single one" : swarm ? "in swarms of " + SwarmSize(def).ToString("#,0") : def.HerdMax == 1 ? "alone" : "in herds of " + def.HerdMin + " to " + def.HerdMax) + ".", body);
 				GUILayout.Label((hunts ? "It hunts other animals" : "It eats plants") + (def.Stats.Activity == Activity.Day ? " by day." : def.Stats.Activity == Activity.Night ? " at night." : " day and night.") + " It runs when you come within " + def.Stats.FleeRadius.ToString("0") + " m.", body);
 				GUILayout.Label("It is " + def.Length.ToString("0.00") + " m long and weighs " + (def.Mass < 10 ? def.Mass.ToString("0.##") : def.Mass.ToString("#,0")) + " kg.", body);
@@ -1847,7 +1907,8 @@ namespace KerbinFauna
 				{ "minAltitude", "land not below" }, { "maxAltitude", "not above" }, { "minSlope", "slopes from" }, { "maxSlope", "to" }, { "maxCoast", "not farther from the sea than (m)" }, { "minLatitude", "from the equator" }, { "maxLatitude", "to" }, { "launchSites", "at the space centre:" }, { "spot", "a spot (lat, lon, m):" } };
 			static readonly Dictionary<string, string> words = new Dictionary<string, string> { { "name", "File name" }, { "title", "Name" }, { "medium", "Lives in" }, { "diet", "Eats" }, { "activity", "Awake" },
 				{ "size", "Size (m)" }, { "mass", "Weight (kg)" }, { "herdMin", "Herds from" }, { "herdMax", "to" }, { "fleeRadius", "Runs from you at (m)" }, { "flight", "Flies" }, { "author", "Model by" },
-				{ "licence", "Licence" }, { "seaFloor", "On the sea floor" }, { "unique", "One of a kind" }, { "source", "From" }, { "walkSpeed", "Walks (m/s)" }, { "runSpeed", "Runs (m/s)" }, { "flySpeed", "Flies at (m/s)" }, { "flyHeight", "Flies up to (m)" }, { "prey", "Hunts" } };
+				{ "licence", "Licence" }, { "seaFloor", "On the sea floor" }, { "unique", "One of a kind" }, { "source", "From" }, { "walkSpeed", "Walks (m/s)" }, { "runSpeed", "Runs (m/s)" }, { "flySpeed", "Flies at (m/s)" }, { "flyHeight", "Flies up to (m)" }, { "prey", "Hunts" }, { "eats", "Feeds on" }, { "eatenBy", "Eaten by" }, { "livesAt", "Lives at" }, { "trails", "Trails" }, { "groups", "Small groups round it" }, { "provinces", "Missing in some regions" }, { "scavenger", "Comes down to the dead" },
+				{ "duels", "Two measure each other" }, { "lookout", "One stands guard" }, { "young", "Share of young ones" }, { "gathering", "Great gatherings (least, most, km)" }, { "waterDepth", "In the water down to (m)" }, { "swimSpeed", "Swims (m/s)" }, { "draft", "Floats with its feet at (m)" }, { "sinks", "Walks on the bottom" } };
 			void Summary()
 			{
 				string Say(ConfigNode n, Func<string, string> word) => string.Join(", ", Enumerable.Range(0, n.values.Count).Select(i => word(n.values[i].name) + " " + n.values[i].value).ToArray());
@@ -1908,7 +1969,7 @@ namespace KerbinFauna
 					ConfigNode rest = Besides(n), keep = new ConfigNode();
 					string bin = PluginFile("Deleted/" + id + "-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)); Directory.CreateDirectory(bin);   // PluginData: KSP never loads it
 					keep.AddNode(n); keep.Save(Path.Combine(bin, Path.GetFileName(cfg)));
-					if (n.GetNode("MODEL").GetValue("glb") == null) { }   // a variant of ours: its .cfg is all it has
+					if (OwnGlb(n) == null) { }   // a variant of ours: its .cfg is all it has
 					else if (!WithGlb().Any(o => o.GetValue("name") != id && string.Equals(GlbOf(o), glb, StringComparison.OrdinalIgnoreCase))) File.Move(glb, Path.Combine(bin, Path.GetFileName(glb)));   // another may use the model
 					else File.Copy(glb, Path.Combine(bin, Path.GetFileName(glb)));
 					if (rest.CountNodes > 0) rest.Save(cfg); else File.Delete(cfg);
@@ -1953,7 +2014,7 @@ namespace KerbinFauna
 						foreach (ConfigNode n in chosen)
 						{
 							string name = n.GetValue("name"), path = name + "/" + name; ConfigNode c = n.CreateCopy();
-							if (n.GetNode("MODEL").GetValue("glb") == null) c.GetNode("MODEL").SetValue("home", id + "/" + path + ".cfg", true);   // a variant of ours: the model is Kerbin Fauna's
+							if (OwnGlb(n) == null) c.GetNode("MODEL").SetValue("home", id + "/" + path + ".cfg", true);   // a variant of ours: the model is Kerbin Fauna's
 							else
 							{
 								c.GetNode("MODEL").SetValue("glb", id + "/" + path + ".glb", true);
@@ -1988,8 +2049,8 @@ namespace KerbinFauna
 					bool on = !herding && solo == null && role == r;
 					if (GUILayout.Toggle(on, means[r], chip) && !on) next = () => Show(r);
 				}
-				if (GUILayout.Toggle(herding, vis.swarm != null ? "Watch the swarm" : "Watch the herd", chip) != herding) next = herding ? (Action)(() => Show(role)) : Gather;
-				if (herding && GUILayout.Button("Scare them")) next = Scare;
+				if (GUILayout.Toggle(herding, vis.swarm != null ? "Watch the swarm" : Rooted ? "See a stand" : "Watch the herd", chip) != herding) next = herding ? (Action)(() => Show(role)) : Gather;
+				if (herding && !Rooted && GUILayout.Button("Scare them")) next = Scare;
 				if (birds != null && CanWood && GUILayout.Toggle(trees, "Trees", chip) != trees) next = () => { trees = !trees; Gather(); };   // a new flock: one that sat in the trees would sit on air
 				GUILayout.EndHorizontal();
 				GUILayout.BeginHorizontal();
@@ -2007,7 +2068,7 @@ namespace KerbinFauna
 			{
 				string s = "\"" + solo + "\"  " + soloAt.ToString("0.0") + " s"; GUIStyle feet = null; string said = "";
 				if (Swarming) s = "A swarm of " + SwarmSize(def).ToString("#,0") + (birds != null && birds.Now != BirdFlock.Mode.Flying ? ", " + birds.Grounded.ToString("#,0") + " on the ground" : "");
-				else if (herding) s = "A herd of " + (many?.near.Length ?? 0).ToString("#,0") + (slope == 0f ? "" : " on a slope of " + slope.ToString("0") + "°");
+				else if (herding) s = (Rooted ? "A stand of " : "A herd of ") + (many?.near.Length ?? 0).ToString("#,0") + (slope == 0f ? "" : " on a slope of " + slope.ToString("0") + "°");
 				else if (solo == null)
 				{
 					double v = Speed(role);
@@ -2042,6 +2103,7 @@ namespace KerbinFauna
 			{
 				try
 				{
+					path = Path.GetFullPath(path);   // KSP's own has a ".." in it
 					string[] d = Directory.GetDirectories(path).Where(x => (File.GetAttributes(x) & FileAttributes.Hidden) == 0).ToArray();
 					files = Directory.GetFiles(path).Where(f => (soundFor == null ? new[] { ".glb" } : new[] { ".ogg", ".wav" }).Contains(Path.GetExtension(f).ToLowerInvariant())).ToArray(); dirs = d; dir = path; scroll2 = Vector2.zero; status = "";
 				}
@@ -2056,11 +2118,22 @@ namespace KerbinFauna
 				GUILayout.BeginHorizontal(); GUILayout.Label(dir, small); if (GUILayout.Button("Cancel", GUILayout.Width(80))) next = () => { browsing = false; soundFor = null; }; GUILayout.EndHorizontal();
 				GUILayout.BeginHorizontal();
 				void To(string label, string path) { if (GUILayout.Button(label) && path != null) next = () => List(path); }
-				To("Up", Directory.GetParent(dir)?.FullName); if (soundFor != null) To("Ready-made sounds", Path.Combine(GameData, "KerbinFauna/Sounds/PluginData")); To("Downloads", Downloads()); To("Desktop", Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
+				To("Up", Directory.GetParent(dir)?.FullName); if (soundFor != null) To("Ready-made sounds", ReadySounds); To("Downloads", Downloads()); To("Desktop", Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
 				foreach (string d in Directory.GetLogicalDrives()) To(d, d);
 				GUILayout.EndHorizontal();
 				scroll2 = GUILayout.BeginScrollView(scroll2);
-				foreach (string f in files) if (GUILayout.Button(Path.GetFileName(f))) next = () => { browsing = false; if (soundFor != null) TakeSound(soundFor, f); else if (swap) Swap(f); else Leave(() => Import(f)); };
+				if (soundFor != null && files.Length > 0) GUILayout.Label("\"Hear it\" plays one, its name takes it.", small);
+				foreach (string f in files)
+				{
+					GUILayout.BeginHorizontal();
+					if (soundFor != null && GUILayout.Button("Hear it", quiet, GUILayout.Width(70)))
+					{
+						string at = Path.Combine(Path.GetDirectoryName(f), Path.GetFileNameWithoutExtension(f)), kind = soundFor;
+						next = () => { FaunaWorld.ForgetClip(at); hearing = new SoundDef { File = at, Level = Sounds.Usual[kind] }; };   // read anew: it may have been changed since
+					}
+					if (GUILayout.Button(Path.GetFileName(f))) next = () => { browsing = false; if (soundFor != null) TakeSound(soundFor, f); else if (swap) Swap(f); else Leave(() => Import(f)); };
+					GUILayout.EndHorizontal();
+				}
 				if (files.Length == 0) GUILayout.Label(soundFor != null ? "No .ogg or .wav file in this folder." : "No .glb file in this folder. On Sketchfab, choose \"glb\" when you download.", small);
 				foreach (string d in dirs) if (GUILayout.Button("> " + Path.GetFileName(d), GUI.skin.label)) next = () => List(d);
 				GUILayout.EndScrollView(); GUILayout.EndArea();
@@ -2079,7 +2152,7 @@ namespace KerbinFauna
 					if (GUILayout.Button("Delete", quiet, GUILayout.Width(60))) next = () => sure = sure == id ? null : id;
 					GUILayout.EndHorizontal();
 					if (sure != id) continue;
-					GUILayout.Label("Delete " + Called(n) + (n.GetNode("MODEL").GetValue("glb") != null ? " and its model" : "") + " from GameData/" + Home(n) + "? A copy stays in GameData/KerbinFauna/PluginData/Deleted.", warn);
+					GUILayout.Label("Delete " + Called(n) + (OwnGlb(n) != null ? " and its model" : "") + " from GameData/" + Home(n) + "? A copy stays in GameData/KerbinFauna/PluginData/Deleted.", warn);
 					if (GUILayout.Button("Delete it")) next = () => Delete(n);
 				}
 				if (Made().Count == 0) GUILayout.Label("None yet. The animals you save show up here, and so do those of packs you installed.", small);

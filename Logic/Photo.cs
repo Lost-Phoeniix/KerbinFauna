@@ -17,7 +17,7 @@ namespace KerbinFauna.Logic
 	}
 
 	/// <summary>Special behaviour a photo can catch; each is a one-off subject per world, worth Photo.MomentScience.</summary>
-	public enum Moment { None, Hunt, Kill, RoostLifting, Stampede, Migration, Rare, OnlyOne }
+	public enum Moment { None, Hunt, Kill, RoostLifting, Stampede, Migration, Rare, OnlyOne, Duel, Mobbing }
 
 	/// <summary>The rules of a good wildlife photo: in the central frame, big enough, in sight, within the camera's reach.</summary>
 	public static class Photo
@@ -26,9 +26,9 @@ namespace KerbinFauna.Logic
 		public const double MinHeight = 0.15;   // the animal fills at least this much of the picture's height
 
 		/// <summary>Science of each moment on the home world's landed scale, by Moment; settings.cfg huntScience, killScience,
-		/// roostScience, stampedeScience, migrationScience (times photoScience, like the species).</summary>
-		public static readonly double[] MomentScience = { 0, 15, 20, 10, 10, 15, 20, 25 };
-		public static readonly string[] MomentTitle = { "", "a hunt", "a kill", "a roost lifting", "a stampede", "a migration", "a rare colouring", "the only one" };
+		/// roostScience, stampedeScience, migrationScience, duelScience, mobbingScience (times photoScience, like the species).</summary>
+		public static readonly double[] MomentScience = { 0, 15, 20, 10, 10, 15, 20, 25, 15, 20 };
+		public static readonly string[] MomentTitle = { "", "a hunt", "a kill", "a roost lifting", "a stampede", "a migration", "a rare colouring", "the only one", "a duel", "a hunter driven off" };
 		public const int StampedeMin = 5;   // fleeing animals in one herd
 
 		/// <summary>The moment a herd animal is caught in: a predator stalking or chasing, a predator eating its kill (Eat is only

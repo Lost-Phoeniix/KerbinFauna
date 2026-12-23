@@ -13,6 +13,8 @@ Shader "KerbinFauna/Creature"
 		_EmissionMap ("Glow map", 2D) = "white" {}
 		_Cutoff ("See-through below", Range(0, 1)) = 0.5   // with _ALPHATEST_ON: fins, feathers and fur of imported models
 		_Cull ("Cull", Float) = 2
+		[HideInInspector] _Poses ("Its movements (FaunaWorld.Poses.cs)", 2D) = "black" {}
+		[HideInInspector] _PoseSize ("Their texture: width, height, lines a pose; 0: the mesh as it is", Vector) = (0, 0, 0, 0)
 		_Tint ("Variety", Color) = (1, 1, 1, 0)   // per animal (instanced): rgb multiplies, a washes out toward light grey (Logic/Variety.cs)
 	}
 	SubShader
@@ -20,7 +22,7 @@ Shader "KerbinFauna/Creature"
 		Tags { "RenderType" = "Opaque" }
 		Cull [_Cull]
 		CGPROGRAM
-		#pragma surface surf Standard finalcolor:fog addshadow exclude_path:deferred
+		#pragma surface surf Standard vertex:pose finalcolor:fog addshadow exclude_path:deferred
 		#pragma multi_compile_instancing
 		#pragma shader_feature _EMISSION
 		#pragma multi_compile_local _ _ALPHATEST_ON
@@ -33,7 +35,18 @@ Shader "KerbinFauna/Creature"
 
 		UNITY_INSTANCING_BUFFER_START(Variety)
 			UNITY_DEFINE_INSTANCED_PROP(half4, _Tint)
+			UNITY_DEFINE_INSTANCED_PROP(float4, _Pose)   // which pose, the one it fades from, how much of that
 		UNITY_INSTANCING_BUFFER_END(Variety)
+
+		#include "Poses.cginc"
+		void pose(inout appdata_full v)
+		{
+			if (_PoseSize.x < 1) return;
+			float4 p = UNITY_ACCESS_INSTANCED_PROP(Variety, _Pose); float3 n, m;
+			float3 at = KFPose(v.texcoord3.xy, p.x, n);
+			if (p.z > 0) { at = lerp(at, KFPose(v.texcoord3.xy, p.y, m), p.z); n = lerp(n, m, p.z); }
+			v.vertex.xyz = at; v.normal = normalize(n);
+		}
 
 		struct Input { float2 uv_MainTex; float3 worldPos; };
 
@@ -57,6 +70,42 @@ Shader "KerbinFauna/Creature"
 
 		void fog(Input IN, SurfaceOutputStandard o, inout fixed4 color) { KFUnderwaterFog(IN.worldPos, color); }
 		ENDCG
+
+		// how each pixel of a far animal moved since the last picture, for temporal anti-aliasing (FaunaWorld.Motion.cs draws it): Unity knows that of
+		// renderers only, and without it they smear when they move
+		Pass
+		{
+			Name "KFMOTION"
+			Tags { "LightMode" = "KFMotion" }
+			ZTest Always ZWrite Off
+			CGPROGRAM
+			#pragma vertex vert
+			#pragma fragment frag
+			#pragma multi_compile_instancing
+			#pragma target 3.0
+			#include "UnityCG.cginc"
+			#include "Poses.cginc"
+			#include "Motion.cginc"
+			UNITY_INSTANCING_BUFFER_START(Motion)
+				UNITY_DEFINE_INSTANCED_PROP(float4x4, _Was)      // where it was then
+				UNITY_DEFINE_INSTANCED_PROP(float4, _Pose)
+				UNITY_DEFINE_INSTANCED_PROP(float4, _PoseWas)
+			UNITY_INSTANCING_BUFFER_END(Motion)
+
+			float3 At(float2 at, float4 p)
+			{
+				float3 n, a = KFPose(at, p.x, n);
+				return p.z > 0 ? lerp(a, KFPose(at, p.y, n), p.z) : a;
+			}
+
+			KFLook vert(appdata_full v)
+			{
+				UNITY_SETUP_INSTANCE_ID(v);
+				float4 at = float4(At(v.texcoord3.xy, UNITY_ACCESS_INSTANCED_PROP(Motion, _Pose)), 1), before = float4(At(v.texcoord3.xy, UNITY_ACCESS_INSTANCED_PROP(Motion, _PoseWas)), 1);
+				return KFMoved(mul(unity_ObjectToWorld, at), mul(UNITY_ACCESS_INSTANCED_PROP(Motion, _Was), before));
+			}
+			ENDCG
+		}
 	}
 	FallBack "Diffuse"
 }

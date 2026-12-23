@@ -1,0 +1,101 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using KerbinFauna.Logic;
+using UnityEngine;
+
+namespace KerbinFauna
+{
+	// Plants (diet = plant): herds that stand still. They grow wild in their own homes, and where a big herd feeds on their kind (`eats`) a stand
+	// of them is on each of its patches (Logic/Patches.cs): eaten down while the herd is there, growing back when it has moved on.
+	// Round some of them live animals of their own (`livesAt`), on trails from its foot (Logic/Trails.cs).
+	public sealed partial class FaunaWorld
+	{
+		const double StandNear = 900, GuestNear = 400;   // m from the craft: from there on they are made
+
+		// clumps, none in another; the first in the middle
+		static void Plant(LiveHerd h, int seed)
+		{
+			if (!h.sp.Plant) return;
+			var rng = new System.Random(seed); Animal[] a = h.herd.A; double apart = 0.6 * Math.Max(h.sp.Width, h.sp.Length), wide = h.sp.Stats.Spread;
+			for (int i = 0; i < a.Length; i++)
+			{
+				bool ok = false;
+				for (int k = 0; k < 20 && !ok; k++)
+				{
+					double t = 2 * Math.PI * rng.NextDouble(), r = i == 0 ? k * 0.1 * wide : wide * Math.Sqrt(rng.NextDouble()); int by = i > 1 && rng.Next(2) == 0 ? rng.Next(i) : -1;
+					a[i].X = by < 0 ? r * Math.Cos(t) : a[by].X + apart * (1.2 + 2 * rng.NextDouble()) * Math.Cos(t); a[i].Y = by < 0 ? r * Math.Sin(t) : a[by].Y + apart * (1.2 + 2 * rng.NextDouble()) * Math.Sin(t);
+					ok = h.herd.Habitable(a[i].X, a[i].Y); for (int j = 0; j < i && ok; j++) ok = !a[j].Alive || Herd.Dist(a[j].X - a[i].X, a[j].Y - a[i].Y) > apart;
+				}
+				a[i].Alive = ok; a[i].Carcass = false; a[i].Speed = 0; a[i].Z = 0; a[i].State = AnimalState.Rest; a[i].Heading = 2 * Math.PI * rng.NextDouble();
+			}
+		}
+
+		// once a second: the stands of the herds here, and those who live at a plant
+		void Stands(CelestialBody b, Vector3d eye)
+		{
+			double ut = Planetarium.GetUniversalTime(); int made = 0;
+			foreach (LiveHerd h in herds.ToArray())
+			{
+				if (h.body != b) continue;
+				if (h.sp.Eats.Count > 0)
+					for (int k = 0; k < h.herd.Lawns && made < 3; k++)
+					{
+						string key = h.key + "/food" + k; if (live.ContainsKey(key) || empty.Contains(key)) continue;
+						h.herd.Lawn(k, ut, out double x, out double y, out _); ToLatLon(h, x, y, out double lat, out double lon);
+						if ((b.GetWorldSurfacePosition(lat, lon, b.TerrainAltitude(lat, lon, true)) - eye).magnitude > StandNear) continue;
+						int seed = Catalogue.Seed(key); var rng = new System.Random(seed);
+						SpeciesDef[] kinds = catalogue.Species.Where(p => p.Plant && h.sp.Eats.Contains(Catalogue.Norm(p.Name)) && Density(b, p, lat, lon) > 0).ToArray();
+						if (kinds.Length == 0) { empty.Add(key); continue; }
+						SpeciesDef s = kinds[rng.Next(kinds.Length)]; if (!visuals.ContainsKey(s)) continue;   // its model comes
+						Spawn(b, s, key, lat, lon, rng.Next(s.HerdMin, s.HerdMax + 1), seed); made++;
+						LiveHerd q = herds[herds.Count - 1]; q.with = h.key; q.eater = h; q.patch = k;
+						var at = new List<double[]>(); for (int i = 0; i < q.herd.A.Length; i++) if (q.herd.A[i].Alive) { FromWorld(h, HerdWorld(q, q.herd.A[i].X, q.herd.A[i].Y), out double px, out double py); at.Add(new[] { px, py }); }
+						h.herd.Food[k] = at.ToArray(); h.herd.FoodRadius = Foot(s);
+					}
+				if (!h.sp.Plant || !h.herd.A[0].Alive || (AnimalWorld(h, 0) - eye).magnitude > GuestNear) continue;
+				foreach (SpeciesDef s in catalogue.Species)
+				{
+					string key = h.key + "/" + s.Name; if (s.LivesAt == null || s.LivesAt != Catalogue.Norm(h.sp.Name) || live.ContainsKey(key) || !visuals.ContainsKey(s) || made >= 3) continue;
+					Animal at = h.herd.A[0]; ToLatLon(h, at.X, at.Y, out double lat, out double lon); int seed = Catalogue.Seed(key);
+					Spawn(b, s, key, lat, lon, new System.Random(seed).Next(s.HerdMin, s.HerdMax + 1), seed); herds[herds.Count - 1].with = h.key; made++;
+				}
+			}
+		}
+
+		// m from a plant's middle to where its stem ends: what nobody walks through
+		static double Foot(SpeciesDef s) => 0.2 * Math.Min(s.Width, s.Length);
+
+		// a plant's size against its full one: wide, high
+		internal static Vector3 Grown(LiveHerd h, int i)
+		{
+			if (h.eater == null) return Vector3.one;
+			h.eater.herd.Lawn(h.patch, Planetarium.GetUniversalTime(), out _, out _, out double cover);
+			float left = (float)Herd.PlantLeft(cover, Mathf.Repeat(i * 0.618f, 1f));
+			return new Vector3(0.5f + 0.5f * left, 0.25f + 0.75f * left, 0.5f + 0.5f * left);
+		}
+
+		void Walk(float dt)
+		{
+			foreach (LiveHerd h in herds)
+			{
+				if (h.trails == null) continue;
+				h.herd.ThreatTimer -= dt; h.trails.Step(h.herd.A, dt, h.herd.Awake, h.herd.ThreatTimer > 0);
+			}
+		}
+
+		// the plants near a herd, as things it walks round
+		void PlantPosts(LiveHerd h, double cx, double cy, double radius, List<Post> to)
+		{
+			foreach (LiveHerd q in herds)
+				if (q.sp.Plant && q.body == h.body && q.sp.SeaFloor == h.sp.SeaFloor && (HerdWorld(q, 0, 0) - SpotWorld(h, cx, cy, 0)).magnitude < radius + 200)
+					for (int i = 0; i < q.herd.A.Length; i++)
+					{
+						if (!q.herd.A[i].Alive) continue;
+						FromWorld(h, HerdWorld(q, q.herd.A[i].X, q.herd.A[i].Y), out double x, out double y);
+						if (Herd.Dist(x - cx, y - cy) < radius) to.Add(new Post { X = x, Y = y, R = Foot(q.sp), Height = q.sp.Height, Tree = true });
+					}
+		}
+	}
+}

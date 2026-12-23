@@ -20,6 +20,16 @@
 - A rover or a landing craft pushes land animals aside, over 10 m/s it kills them. A parked craft is walked round.
 - Hunters and some birds find bodies and feed on them, also those a craft left behind.
 - Herds eat their feeding grounds down in turns. With Parallax Continued its grass is drawn shorter there and grows back in weeks.
+- Plants: six kinds of their own on Kerbin and Eve. Striders, quillsnouts, bulb beetles, rustrunners and lampbeetles feed on them. A stand is eaten down while the herd is there and grows back when it has moved on.
+- Hornlings, ant-like and as long as a hand, live in hollowhorns in the desert and walk their trails from there by day.
+- Animals further off move smoothly. They used to jump between a few still poses. With Scatterer's temporal anti-aliasing they no longer smear when they move.
+- Two of a herd measure each other now and then: head to head, side by side, until the smaller one gives in and trots off. Mostly at dawn and dusk.
+- Striders, mossbacks, quillsnouts, bloatbacks, knuckletoads and rustrunners have young. They keep to their mothers, lie beside them at night and chase each other at dawn and dusk.
+- One of a herd stands guard on high ground, and the others feed with fewer glances. The guard changes every few minutes.
+- A few birds of a flock fly up at a hunter that has come down low and dive at its back until it leaves.
+- Two new photo moments: a duel, and a hunter driven off.
+- The creature editor makes plants too (any `.glb` without animations), and has controls for what a grazer feeds on, living at a plant,
+  living on land and in water, great gatherings, small groups round a herd, missing in some regions and coming down to the dead.
 - Runners raise dust on dry ground, and swimmers and waders splash.
 - A few plains hold a gathering: more than a thousand striders, many herds side by side.
 - From an aircraft: land animals are there up to 5 km over the ground and further out, the giants from 10 km. Far ones are drawn a little larger than life, those too
@@ -74,6 +84,9 @@
 - Editor, fixed: it said that nothing was missing when an animal's home didn't suit it (a swimmer in grassland). Its landscapes now
   follow when you move it from land to water, and saving says so when something is still missing.
 - Editor, fixed: "Use" beside an animation could set another action than the one in the preview.
+- Editor, fixed: "It lives on" counts height, latitude and biome limits too, and says when no place on a world fits them. Limits for land
+  no longer stay behind when an animal moves into the water.
+- Editor: "Remove" for an installed pack asks first.
 
 ## 1.1.0
 

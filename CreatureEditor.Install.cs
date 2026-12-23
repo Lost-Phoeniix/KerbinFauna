@@ -168,8 +168,11 @@ namespace KerbinFauna
 				foreach (ConfigNode.Value v in list.values)
 				{
 					GUILayout.BeginHorizontal(); GUILayout.Label(v.name + ": " + v.value, small);
-					string f = v.name; if (GUILayout.Button("Remove", GUILayout.Width(80))) next = () => Uninstall(f);
+					string f = v.name; if (GUILayout.Button("Remove", GUILayout.Width(80))) next = () => sure = sure == "pack " + f ? null : "pack " + f;
 					GUILayout.EndHorizontal();
+					if (sure != "pack " + f) continue;
+					GUILayout.Label("Remove " + f + " and all its animals from GameData? A copy stays in GameData/KerbinFauna/PluginData/Deleted.", warn);
+					if (GUILayout.Button("Remove it")) next = () => { sure = null; Uninstall(f); };
 				}
 			}
 		}
