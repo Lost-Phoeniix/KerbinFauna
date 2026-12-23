@@ -13,6 +13,18 @@
 - Some kinds have small groups a few hundred metres round the big herd (`groups` in a species file).
 - Kinds no longer live everywhere in their biome: each is missing from some parts and denser in others (`provinces`). Within 60 km of the Space Center everything is still there. "Why don't I see it?" says so.
 - New homes and numbers for 38 kinds: slopes, heights and latitudes that fit each one.
+- Kerbin's animals have relatives on Duna, Eve and Laythe: 19 new kinds with homes, sizes and gravity of their own.
+- Animals of land and water: the mudknuckle rests on the beach, feeds in the sea and bolts into it, the wallowback wades in the shallows.
+- The Bandpaddle, a new swimmer.
+- Glow algae: on some nights the sea flashes blue wherever a craft, a Kerbal or a fish stirs it.
+- A rover or a landing craft pushes land animals aside, over 10 m/s it kills them. A parked craft is walked round.
+- Hunters and some birds find bodies and feed on them, also those a craft left behind.
+- Herds eat their feeding grounds down in turns. With Parallax Continued its grass is drawn shorter there and grows back in weeks.
+- Runners raise dust on dry ground, and swimmers and waders splash.
+- A few plains hold a gathering: more than a thousand striders, many herds side by side.
+- From an aircraft: land animals are there up to 5 km over the ground and further out, the giants from 10 km. Far ones are drawn a little larger than life, those too
+  small for a model as a soft dot with a shadow. A herd of small animals can still not be made out from more than about 2 km.
+- Bird models repaired: gyrewing (another model), dunewing, sailcrest, duskvane, emberkite and plumebeak. New clips for standing, landing and feeding.
 
 ## 1.2.0 "Living herds"
 

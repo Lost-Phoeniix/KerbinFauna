@@ -160,7 +160,9 @@ namespace KerbinFauna
 				if (!string.IsNullOrEmpty(e.Note)) text += "\n<size=11><i>" + e.Note + "</i></size>";
 			}
 			return new DialogGUIVerticalLayout(160f, 250f, 2f, new RectOffset(), TextAnchor.UpperLeft,
-				new DialogGUIImage(size, Vector2.zero, Color.white, Picture(s, !shot)),
+				// glow algae have no body to show: a question mark until the player's own picture of their light
+				FaunaWorld.BloomSize(s) > 0f && !(shot && HasPhoto(s)) ? (DialogGUIBase)new DialogGUILabel("<size=64><color=#777777>?</color></size>", size.x, size.y)
+					: new DialogGUIImage(size, Vector2.zero, Color.white, Picture(s, !shot)),
 				new DialogGUILabel("<size=12>" + text + "</size>", 160f, 136f));
 		}
 
@@ -174,11 +176,13 @@ namespace KerbinFauna
 			return sum * HighLogic.CurrentGame.Parameters.Career.ScienceGainMultiplier;
 		}
 
+		static bool HasPhoto(SpeciesDef s) => photos.ContainsKey(s.Name) || File.Exists(PhotoFile(s.Name));
+
 		static Texture2D Picture(SpeciesDef s, bool silhouette)
 		{
-			if (!silhouette && (photos.TryGetValue(s.Name, out Texture2D mine) || File.Exists(PhotoFile(s.Name))))   // the player's own shot
+			if (!silhouette && HasPhoto(s))   // the player's own shot
 			{
-				if (mine == null) { mine = new Texture2D(2, 2, TextureFormat.RGB24, false); if (mine.LoadImage(File.ReadAllBytes(PhotoFile(s.Name)))) photos[s.Name] = mine; else { Destroy(mine); mine = null; } }
+				if (!photos.TryGetValue(s.Name, out Texture2D mine)) { mine = new Texture2D(2, 2, TextureFormat.RGB24, false); if (mine.LoadImage(File.ReadAllBytes(PhotoFile(s.Name)))) photos[s.Name] = mine; else { Destroy(mine); mine = null; } }
 				if (mine != null) return mine;
 			}
 			if (!pictures.ContainsKey(s.Name))
@@ -195,7 +199,7 @@ namespace KerbinFauna
 		internal static List<SpeciesDef> SpeciesOn(CelestialBody b)
 		{
 			if (catalogue == null) LoadAll();
-			return disabledBodies.Contains(b.bodyName) ? new List<SpeciesDef>() : catalogue.Species.Where(s => catalogue.CanLiveOn(s, b.bodyName)).ToList();
+			return Off(b) ? new List<SpeciesDef>() : catalogue.Species.Where(s => catalogue.CanLiveOn(s, b.bodyName)).ToList();
 		}
 
 		// the Bestiary: a species is met once one of the player's craft is within MetRange of one of its animals (schools and flocks:

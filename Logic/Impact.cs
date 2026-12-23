@@ -16,6 +16,12 @@ namespace KerbinFauna.Logic
 		/// <summary>The hit's energy (J).</summary>
 		public static double Energy(double animalKg, double meetSpeed) => 0.5 * animalKg * meetSpeed * meetSpeed;
 
+		// a land animal hit by a craft: both go on at one speed (they don't bounce). It dies when that changes its own speed by more than
+		// this: a rover at 40 km/h kills a strider, and only nudges what outweighs it many times
+		public const double Deadly = 10;   // m/s
+		/// <summary>How much the animal's own speed changes when a craft (kg) runs into it, closing at this speed (m/s).</summary>
+		public static double Kick(double animalKg, double craftKg, double closing) => closing * craftKg / (craftKg + animalKg);
+
 		/// <summary>What a part survives (J): itself hitting the ground at its crash tolerance. KSP part masses are in tonnes.</summary>
 		public static double Survives(double partTonnes, double crashTolerance) => 0.5 * partTonnes * 1000 * crashTolerance * crashTolerance;
 

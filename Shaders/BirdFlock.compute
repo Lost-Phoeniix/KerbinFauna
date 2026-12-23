@@ -329,10 +329,13 @@ void Step(uint3 id : SV_DispatchThreadID)
 			if (all(c >= 0) && all(c < ALARM)) InterlockedMax(_Alarm[c.y * ALARM + c.x], _StepN);
 		}
 		bool land = _Mode > 0.5 && st.y <= 0 && fear <= 0;
-		// its own spot in the patch: a sunflower spiral (golden angle, even area per bird), so the flock lands as an even carpet
-		float sa = i * 2.3999632, sr = _LandAt.z * sqrt((i + 0.5) / _Count);
+		// its own spot in the patch: loose clumps of nine, some closer than others, spread like a sunflower's seeds (golden angle, even area;
+		// all birds spread so, they lay as an even carpet)
+		uint clump = i / 9;
+		float ca = clump * 2.3999632, cr = _LandAt.z * sqrt((clump + 0.5) / ((_Count + 8) / 9)), sa = (i % 9) * 2.3999632 + clump;
+		float sr = _LandAt.z * sqrt((i % 9 + 0.5) / _Count) * lerp(0.5, 0.9, frac(clump * 0.7548777));
 		bool toPerch = perch.w > 0.5;
-		float2 spot = toPerch ? perch.xy : _LandAt.xy + sr * float2(cos(sa), sin(sa));
+		float2 spot = toPerch ? perch.xy : _LandAt.xy + cr * float2(cos(ca), sin(ca)) + sr * float2(cos(sa), sin(sa));
 		float2 toSpot = spot - p.xy;
 		float dist = length(toSpot);
 		float2 want = fwd;

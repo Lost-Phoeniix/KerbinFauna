@@ -104,7 +104,7 @@ namespace KerbinFauna
 			yield return WaitFor(() => HighLogic.LoadedSceneIsFlight && FlightGlobals.ready && FlightGlobals.ActiveVessel != null && FaunaWorld.Instance != null, 600f, "flight");
 			yield return new WaitForSecondsRealtime(5f);
 			Note(FaunaWorld.Instance.TestCatalogue());
-			foreach (string s in scenes.Split(',').Where(x => x.Trim() != "ksc")) if (s.Trim().StartsWith("obstacles", StringComparison.Ordinal)) yield return ObstacleScene(s.Trim()); else if (new[] { "strike", "push", "ram", "behaviour" }.Contains(s.Trim())) yield return ContactScene(s.Trim()); else if (s.Trim() == "window") yield return WindowScene(); else if (s.Trim() == "sound") yield return SoundScene(); else if (s.Trim() == "kit") yield return KitFlight(); else if (s.Trim() == "habit") yield return HabitScene(); else if (s.Trim() == "foot") yield return FootScene(); else if (s.Trim() == "placement") yield return PlacementScene(); else if (s.Trim() == "habitsave") yield return HabitSaveScene(); else if (s.Trim() == "finder") yield return FinderScene(); else if (s.Trim() == "layers") yield return LayerFlight(); else if (s.Trim() == "load") yield return LoadScene(); else if (s.Trim() == "soi") yield return SoiFlight(); else if (s.Trim() != "editor" && s.Trim() != "swarms" && s.Trim() != "guide" && s.Trim() != "habitats" && s.Trim() != "text" && s.Trim() != "tour") yield return Scene(s.Trim());
+			foreach (string s in scenes.Split(',').Where(x => x.Trim() != "ksc")) if (s.Trim().StartsWith("obstacles", StringComparison.Ordinal)) yield return ObstacleScene(s.Trim()); else if (s.Trim() == "react") yield return ReactScene(); else if (s.Trim() == "sea") yield return SeaScene(); else if (s.Trim() == "lawns") yield return LawnScene(); else if (s.Trim() == "air") yield return AirScene(); else if (new[] { "strike", "push", "ram", "behaviour" }.Contains(s.Trim())) yield return ContactScene(s.Trim()); else if (s.Trim() == "window") yield return WindowScene(); else if (s.Trim() == "sound") yield return SoundScene(); else if (s.Trim() == "kit") yield return KitFlight(); else if (s.Trim() == "habit") yield return HabitScene(); else if (s.Trim() == "foot") yield return FootScene(); else if (s.Trim() == "placement") yield return PlacementScene(); else if (s.Trim() == "habitsave") yield return HabitSaveScene(); else if (s.Trim() == "finder") yield return FinderScene(); else if (s.Trim() == "layers") yield return LayerFlight(); else if (s.Trim() == "load") yield return LoadScene(); else if (s.Trim() == "soi") yield return SoiFlight(); else if (s.Trim() != "editor" && s.Trim() != "swarms" && s.Trim() != "guide" && s.Trim() != "habitats" && s.Trim() != "text" && s.Trim() != "tour") yield return Scene(s.Trim());
 			Finish();
 		}
 
@@ -739,6 +739,261 @@ namespace KerbinFauna
 			Note("  let go, its speed each second: " + string.Join(" ", sv.Where((x, i) => i % 10 == 0).Select(x => x.ToString("F2", ci)).ToArray()));
 			Check("standing by itself it moves at most " + sv.Skip(140).Max().ToString("F2", ci) + " m/s after 14 s (" + k.situation + ", " + k.evaController.fsm.currentStateName + ")", sv.Skip(140).Max() < 0.3);
 			w.TestClearPut("strider");
+		}
+
+		// animals and a craft that parks, nudges and runs them over; the body eaten; dust behind a stampede on dry ground
+		// the sea of 1.3: a worm garden by day (the pod sinks through it), glow algae at night (the pod and a school go through), the Bandpaddle,
+		// and animals of land and water at the beach: ashore, scared into the sea, afloat and under it
+		// a strider herd's patches in Parallax's grass: the one it stands on, the one it left last, one half grown
+		IEnumerator LawnScene()
+		{
+			FaunaWorld w = FaunaWorld.Instance; CelestialBody b = FlightGlobals.GetHomeBody();
+			void Check(string what, bool ok) => Note((ok ? "  ok: " : "  WRONG: ") + what);
+			Note("== lawns");
+			if (!Find(w, b, w.TestSpecies("strider"), b.GetLongitude(Planetarium.fetch.Sun.position) - 45, out double lat, out double lon)) { Note("  WRONG: no spot"); yield break; }
+			Hold(b, lat, lon, false); holdUpright = true; FaunaWorld.TestCraftVelocity = Vector3d.zero; yield return Settle(w, 6f);
+			Vector3d Pod() => FlightGlobals.ActiveVessel.GetWorldPos3D();
+			void Set(bool on) => HighLogic.CurrentGame.Parameters.CustomParams<FaunaParams>().lawns = on;
+			Set(false);   // the first spot as it was before they came
+			int before = FaunaWorld.Mown; w.TestSpawn("strider", Pod(), 190, true); yield return new WaitForSeconds(2f);
+			FaunaWorld.LiveHerd h = w.TestPutHerd("strider"); double ut = Planetarium.GetUniversalTime(); h.herd.AnchorAt(ut, out double ax, out double ay);
+			var by = Enumerable.Range(0, h.herd.Lawns).Select(k => { h.herd.Lawn(k, ut, out double x, out double y, out double c); return new { x, y, c, near = Herd.Dist(x - ax, y - ay) }; }).OrderBy(l => l.c).ToArray();
+			Note("  " + by.Length + " patches " + h.herd.LawnRadius.ToString("F0", ci) + " m in radius, grass " + string.Join(", ", by.Select(l => (100 * l.c).ToString("F0", ci) + " %").ToArray()));
+			foreach (var shot in new[] { new { name = "lawn-eaten", l = by[0] }, new { name = "lawn-grown", l = by[by.Length / 2] }, new { name = "lawn-herd", l = by.OrderBy(l => l.near).First() } })
+			{
+				double r = h.herd.LawnRadius; Vector3d edge = FaunaWorld.HerdWorld(h, shot.l.x - r, shot.l.y); double la = b.GetLatitude(edge), lo = b.GetLongitude(edge), alt = b.TerrainAltitude(la, lo);
+				Hold(b, la, lo, false); yield return Settle(w, 6f); yield return new WaitForSeconds(6f);
+				Func<Vector3d> at = () => { Vector3d p = FaunaWorld.HerdWorld(h, shot.l.x - r, shot.l.y); return b.GetWorldSurfacePosition(la, lo, alt + 0.5); };
+				Vector3d U() => (at() - b.position).normalized; Vector3d In() => Vector3d.Exclude(U(), FaunaWorld.HerdWorld(h, shot.l.x, shot.l.y) - at()).normalized;
+				if (shot.l == by[0])
+				{
+					yield return Film(shot.name + "-before", at, t => In() * -9 + Vector3d.Cross(U(), In()) * -6 + U() * 3.2, 1f);
+					yield return Film(shot.name + "-above-before", () => at() + In() * (r * 0.5), t => In() * -45 + U() * 40, 1f);
+					Set(true); yield return new WaitForSeconds(10f);
+				}
+				yield return Film(shot.name, at, t => In() * -9 + Vector3d.Cross(U(), In()) * (-6 + t) + U() * 3.2, 6f);   // over the edge, into it
+				yield return Film(shot.name + "-above", () => at() + In() * (r * 0.5), t => In() * -45 + U() * 40, 4f);
+			}
+			Check((FaunaWorld.Mown - before) + " buffers of grass written", FaunaWorld.Mown > before);
+			w.TestClearPut("strider");
+		}
+
+		// herds seen from an aircraft: from three heights the nearest big herd that lives there and one put there, and who is about
+		IEnumerator AirScene()
+		{
+			FaunaWorld w = FaunaWorld.Instance; CelestialBody b = FlightGlobals.GetHomeBody();
+			void Check(string what, bool ok) => Note((ok ? "  ok: " : "  WRONG: ") + what);
+			Note("== air");
+			if (!Find(w, b, w.TestSpecies("strider"), b.GetLongitude(Planetarium.fetch.Sun.position) - 50, out double lat, out double lon)) { Note("  WRONG: no spot"); yield break; }
+			foreach (double up in new[] { 700.0, 2000, 4000 })
+			{
+				Hold(b, lat, lon, false, up); holdUpright = true; FaunaWorld.TestCraftVelocity = Vector3d.zero; yield return Settle(w, 6f); yield return new WaitForSeconds(8f);
+				Vector3d Pod() => FlightGlobals.ActiveVessel.GetWorldPos3D();
+				Vector3d U = (Pod() - b.position).normalized, side = Vector3d.Exclude(U, (Vector3d)b.transform.up).normalized, there = Pod() + side * Math.Min(up, 2500);
+				w.TestSpawn("strider", there, 190, true); yield return new WaitForSeconds(5f);
+				FaunaWorld.LiveHerd h = w.TestPutHerd("strider");
+				Check("a put herd " + (there - Pod()).magnitude.ToString("F0", ci) + " m aside and " + (up).ToString("F0", ci) + " m under is still there", h != null);
+				List<FaunaWorld.LiveHerd> all = w.TestLive; int walkers = all.Where(x => x.sp.Stats.Medium == Medium.Land).Sum(x => x.herd.A.Length);
+				Check(up + " m up: " + all.Count + " herds, " + walkers + " land animals", walkers > (h?.herd.A.Length ?? 0));
+				if (h == null) continue;
+				Func<Vector3d> at = () => { Vector3d p = FaunaWorld.AnimalWorld(h, 0); return p; };
+				yield return Film("air-" + up.ToString("F0", ci), at, t => Pod() + side * (15 + 15 * t) - at(), 6f);
+				Note("  " + FaunaWorld.DotsDrawn + " drawn as dots");
+				w.TestClearPut("strider");
+			}
+			// The Gathering: found, seen from 1200 m off and 500 m up, under the clouds, then a low pass through it
+			SpeciesDef sp = w.TestSpecies("strider"); double[] site = null;
+			for (int k = 0; k < 40 && site == null; k++) { site = w.TestGathering(b, sp, lat, lon + 3 * (k % 2 == 0 ? -k / 2 : k / 2 + 1), b.GetLongitude(Planetarium.fetch.Sun.position)); yield return null; }
+			Check("a gathering by day" + (site == null ? "" : " at " + site[0].ToString("F2", ci) + ", " + site[1].ToString("F2", ci)), site != null); if (site == null) yield break;
+			double off = 2600 / b.Radius * 180 / Math.PI; Hold(b, site[0] - off * 0.45, site[1], false, 500); yield return Settle(w, 6f); yield return new WaitForSeconds(20f);
+			Vector3d Site() => b.GetWorldSurfacePosition(site[0], site[1], b.TerrainAltitude(site[0], site[1]));
+			List<FaunaWorld.LiveHerd> great = w.TestLive.Where(x => x.key.Contains("/gather/")).ToList(); int heads = great.Sum(x => x.herd.AliveCount);
+			Check(heads + " striders in " + great.Count + " herds, " + w.TestLive.Count + " herds in all", heads >= 700);
+			Vector3d From() => (FlightGlobals.ActiveVessel.GetWorldPos3D() - Site()) * 0.97;
+			yield return Film("gathering-far", Site, t => From() * (1 - 0.03 * t), 8f); Note("  " + FaunaWorld.DotsDrawn + " drawn as dots");
+			Hold(b, site[0] - off / 5, site[1], false, 60); yield return Settle(w, 6f); yield return Time2("gathering", "at the gathering");
+			Vector3d north = b.transform.up; Vector3d a0 = Site() - north * 500 + (Site() - b.position).normalized * 60, a1 = Site() + north * 500 + (Site() - b.position).normalized * 60;
+			FaunaWorld.TestCraftVelocity = north * 100; StartCoroutine(FlyBy(b, a0, a1, 10, 60));
+			yield return Film("gathering-pass", () => FlightGlobals.ActiveVessel.GetWorldPos3D() + north * 90 - (Site() - b.position).normalized * 45, t => north * -115 + (Site() - b.position).normalized * 65, 12f);
+			FaunaWorld.TestCraftVelocity = Vector3d.zero; yield return Time2("gathering", "while they run");
+			Check(great.Count(x => x.herd.A.Any(a => a.Alive && a.State == AnimalState.Flee)) + " of " + great.Count + " herds run from it", great.Any(x => x.herd.A.Any(a => a.Alive && a.State == AnimalState.Flee)));
+		}
+
+		IEnumerator SeaScene()
+		{
+			FaunaWorld w = FaunaWorld.Instance; CelestialBody b = FlightGlobals.GetHomeBody();
+			void Check(string what, bool ok) => Note((ok ? "  ok: " : "  WRONG: ") + what);
+			Vector3d Pod() => FlightGlobals.ActiveVessel.vesselTransform.position;   // where it is drawn: GetWorldPos3D was metres lower
+			Vector3d Up(Vector3d p) => (p - b.position).normalized;
+			Vector3d East(Vector3d p) => Vector3d.Exclude(Up(p), b.GetWorldSurfacePosition(b.GetLatitude(p), b.GetLongitude(p) + 0.01, 0) - b.GetWorldSurfacePosition(b.GetLatitude(p), b.GetLongitude(p), 0)).normalized;
+			Vector3d Off(Vector3d p, double e, double nth, double h) => East(p) * e + Vector3d.Cross(Up(p), East(p)) * nth + Up(p) * h;
+			double noon = b.GetLongitude(Planetarium.fetch.Sun.position); lowest = 0.35;
+			Func<Vector3d> Fixed(double la, double lo, double alt) => () => b.GetWorldSurfacePosition(la, lo, alt);
+
+			Note("== sea: the worm garden");
+			SpeciesDef worm = w.TestSpecies("ribbonworm");
+			if (Find(w, b, worm, noon, out double lat, out double lon, 0, (x, y) => b.TerrainAltitude(x, y, true) is double t && t > -16 && t < -8))
+			{
+				Hold(b, lat, lon, true); holdUpright = true; FaunaWorld.TestCraftVelocity = Vector3d.zero; yield return Settle(w, 8f);
+				w.TestSpawn("ribbonworm", Pod() + Off(Pod(), 40, 0, 0), 1, true); yield return new WaitForSeconds(4f);
+				FaunaWorld.LiveHerd g = w.TestPutHerd("ribbonworm");
+				if (g?.colony == null) Note("  WRONG: no colony");
+				else
+				{
+					int n = g.colony.x.Length; double cla = b.GetLatitude(FaunaWorld.HerdWorld(g, 0, 0)), clo = b.GetLongitude(FaunaWorld.HerdWorld(g, 0, 0)), floor = b.TerrainAltitude(cla, clo, true);
+					for (int i = 0; i < n; i++) g.colony.back[i] = 0;
+					Note("  " + n + " worms, " + g.colony.Up + " out of the sand, " + (-floor).ToString("F1", ci) + " m down; tide " + Math.Sin(4 * Math.PI * Planetarium.GetUniversalTime() / b.solarDayLength + clo * Math.PI / 90).ToString("F2", ci));
+					for (int i = 0; i < n; i++) g.colony.shown[i] = 1f;   // whatever the hour of the tide: the film shows them out
+					Func<Vector3d> mid = Fixed(cla, clo, floor + 0.7);
+					yield return Film("sea-garden", mid, t => Off(mid(), -5 + 0.25 * t, -4, 1.2), 10f);
+					Check(g.colony.Up + " of " + n + " out while nothing is near", g.colony.Up > n / 3);
+					// the pod comes along the floor: a gap opens round it, and closes behind it
+					Vector3d from = Pod(), to = from + (mid() - from) * 1.9; FaunaWorld.TestCraftVelocity = (to - from).normalized * 4; StartCoroutine(FlyBy(b, from, to, (to - from).magnitude / 4, 2.2));
+					int least = n; IEnumerator Watch() { for (int k = 0; k < 200; k++) { least = Math.Min(least, g.colony.Up); yield return new WaitForSeconds(0.1f); } }
+					StartCoroutine(Watch());
+					yield return Film("sea-garden-dive", mid, t => Off(mid(), 3, -13, 5), 20f);
+					Check("the pod coming through: at least " + least + " still out", least < n * 2 / 3);
+					FaunaWorld.TestCraftVelocity = Vector3d.zero; Hold(b, lat, lon, true); int low = g.colony.Up; yield return new WaitForSeconds(75f);
+					Check("75 s after it has gone: " + low + " -> " + g.colony.Up + " out", g.colony.Up > low);
+					w.TestClearPut("ribbonworm");
+				}
+			}
+			else Note("  WRONG: no place for the worms");
+
+			Note("== sea: glow algae");
+			if (Find(w, b, w.TestSpecies("glowalga"), noon + 180, out lat, out lon, 0, (x, y) => b.TerrainAltitude(x, y, true) < -15))
+			{
+				Hold(b, lat, lon, true); yield return Settle(w, 8f);
+				w.TestSpawn("glowalga", Pod(), 1, true); yield return new WaitForSeconds(2f);
+				int still = FaunaWorld.Flashes; yield return new WaitForSeconds(3f); still = FaunaWorld.Flashes - still;
+				double speed = 9, secs = 14; Vector3d from = Pod(), to = from + East(from) * speed * secs; double sla = b.GetLatitude(from), slo = b.GetLongitude(from), slo1 = b.GetLongitude(to);
+				IEnumerator Sail() { for (float t = 0; t < secs + 3; t += Time.deltaTime) { double u = Math.Min(t / secs, 1); FaunaWorld.TestCraftVelocity = u < 1 ? East(Pod()) * speed : Vector3d.zero; Hold(b, sla, slo + (slo1 - slo) * u, true); yield return null; } }
+				int before = FaunaWorld.Flashes; StartCoroutine(Sail());
+				yield return Film("sea-glow-boat", Pod, t => Off(Pod(), -14, -9, 6), 14f);
+				Check("lying still " + still + " flashes in 3 s; at " + speed + " m/s " + (FaunaWorld.Flashes - before) + " in 14 s", still == 0 && FaunaWorld.Flashes - before > 1000);
+				FaunaWorld.TestCraftVelocity = Vector3d.zero;
+				before = FaunaWorld.Flashes; Vector3d thick = (from x in Enumerable.Range(-6, 13) from y in Enumerable.Range(-6, 13) select Off(Pod(), 25 * x, 25 * y, 0)).OrderByDescending(o => w.TestBloom(Pod() + o) - (o.magnitude < 25 ? 1 : 0)).First();
+				w.TestSpawn("bandpaddle", Pod() + thick, 2, true); yield return new WaitForSeconds(2f);
+				Func<Vector3d> fish = Smooth(() => w.TestNearestAnimal("bandpaddle", Pod()));
+				FaunaWorld.LiveHerd two = w.TestPutHerd("bandpaddle"); FaunaWorld.FromWorld(two, Pod(), out double px, out double py); two.herd.Threaten(px, py, 20, 1000);
+				yield return Film("sea-glow-fish", fish, t => Off(fish(), -8, -8, 5), 12f);
+				Check("two bandpaddles bolting: " + (FaunaWorld.Flashes - before) + " flashes; algae there " + w.TestBloom(fish()).ToString("F2", ci) + "; " + w.TestSwim("bandpaddle"), FaunaWorld.Flashes > before + 200);
+				w.TestClearPut("bandpaddle"); w.TestClearPut("glowalga");
+			}
+			else Note("  WRONG: no place for the algae");
+
+			Note("== sea: Bandpaddle");
+			if (Find(w, b, w.TestSpecies("bandpaddle"), noon, out lat, out lon))
+			{
+				Hold(b, lat, lon, true); yield return Settle(w, 6f); w.TestSpawn("bandpaddle", Pod() + Off(Pod(), 80, 0, 0), 2, true); yield return new WaitForSeconds(3f);
+				Func<Vector3d> fish = Smooth(() => w.TestNearestAnimal("bandpaddle", Pod())); Note("  " + w.TestSwim("bandpaddle"));
+				yield return Film("sea-bandpaddle", fish, t => Off(fish(), 4 * Math.Cos(0.15 * t), 4 * Math.Sin(0.15 * t), 0.6), 10f); w.TestClearPut("bandpaddle");
+			}
+			else Note("  WRONG: no place for the Bandpaddle");
+
+			foreach (string kind in new[] { "mudknuckle", "wallowback" })
+			{
+				Note("== sea: " + kind); SpeciesDef sp = w.TestSpecies(kind);
+				if (!Find(w, b, sp, noon - 40, out lat, out lon)) { Note("  WRONG: no beach for it"); continue; }
+				Hold(b, lat, lon, false); yield return Settle(w, 8f);
+				foreach (string l in w.TestHerds(Pod()).Where(l => l.Contains(kind)).Take(3)) Note("  " + l);
+				Vector3d near = w.TestNearestAnimal(kind, Pod()); if (near == Pod()) { Note("  none lives at this beach, some put there"); w.TestSpawn(kind, Pod(), sp.HerdMax); yield return new WaitForSeconds(2f); near = w.TestNearestAnimal(kind, Pod()); }
+				Hold(b, b.GetLatitude(near), b.GetLongitude(near), false, 400); yield return Settle(w, 8f);
+				FaunaWorld.LiveHerd h = w.TestHerdNear(kind, Pod()); Func<Vector3d> one = Smooth(() => w.TestNearestAnimal(kind, near));
+				int Wet() => h.herd.A.Count(a => a.Alive && a.Bed < -0.5 * h.herd.S.Draft);
+				Note("  " + h.herd.A.Length + " of them, " + Wet() + " in the water");
+				yield return Film("sea-" + kind, one, t => Off(one(), 9, -9 + 0.3 * t, 3), 8f);
+				int was = Wet(); FaunaWorld.FromWorld(h, near, out double tx, out double ty); double ax = 0, ay = 0; int alive = 0; foreach (Animal a in h.herd.A) if (a.Alive) { ax += a.X; ay += a.Y; alive++; }
+				double gx = h.herd.A[0].X, gy = h.herd.A[0].Y; for (double r = 5; r < 300; r += 5) { bool up = false; for (int k = 0; k < 12 && !up; k++) { double x = ax / alive + r * Math.Cos(k * Math.PI / 6), y = ay / alive + r * Math.Sin(k * Math.PI / 6); if (h.herd.Bed != null && h.herd.Bed(x, y) > 4) { gx = x; gy = y; up = true; } } if (up) break; }
+				h.herd.Threaten(gx, gy, 30, 1000);   // from up the beach
+				Func<Vector3d> mid = Smooth(() => { double x = 0, y = 0; int n = 0; foreach (Animal a in h.herd.A) if (a.Alive) { x += a.X; y += a.Y; n++; } return FaunaWorld.SpotWorld(h, x / n, y / n, 1); });
+				int splashes = FaunaWorld.Splashes;
+				yield return Film("sea-" + kind + "-flee", mid, t => Off(mid(), 24, -24, 9), 14f);
+				if (sp.Stats.Sinks) Check("scared from the land: " + was + " -> " + Wet() + " of " + alive + " wade, deepest " + (-h.herd.A.Min(a => a.Bed)).ToString("F1", ci) + " m", h.herd.AliveCount == alive && h.herd.A.All(a => -a.Bed <= sp.Stats.WaterDepth + 0.5));
+				else Check("scared from the land: " + was + " -> " + Wet() + " of " + alive + " in the water, " + (FaunaWorld.Splashes - splashes) + " splashes, " + h.herd.A.Count(a => a.Alive && a.Bed < -0.1) + " with wet feet", h.herd.A.Count(a => a.Alive && a.Bed < -0.1) > Math.Min(was, alive / 2));   // 1 m/s: not all get there in 14 s
+				yield return Film("sea-" + kind + "-afloat", one, t => Off(one(), 7, -7, 1.6), 8f);
+			}
+			lowest = 1; holdUpright = false; holding = false;
+		}
+
+		IEnumerator ReactScene()
+		{
+			FaunaWorld w = FaunaWorld.Instance; CelestialBody b = FlightGlobals.GetHomeBody();
+			void Check(string what, bool ok) => Note((ok ? "  ok: " : "  WRONG: ") + what);
+			double hour = b.GetLongitude(Planetarium.fetch.Sun.position) - 45;
+			if (!Find(w, b, w.TestSpecies("kakty"), hour, out double lat, out double lon)) { Note("== react: WRONG: no spot"); yield break; }   // open desert: in the meadow ferns hid all of it (2026-12-23)
+			Note("== react: held on land at " + lat.ToString("F2", ci) + ", " + lon.ToString("F2", ci));
+			Hold(b, lat, lon, false); holdUpright = true; FaunaWorld.TestCraftVelocity = Vector3d.zero;
+			yield return Settle(w, 6f);
+			SpeciesStats st = w.TestSpecies("strider").Stats;
+			Vector3d Pod() => FlightGlobals.ActiveVessel.vesselTransform.position;   // where it is drawn: GetWorldPos3D was metres lower
+			Vector3d Up(Vector3d p) => (p - b.position).normalized;
+			Vector3d East(Vector3d p) => Vector3d.Exclude(Up(p), b.GetWorldSurfacePosition(b.GetLatitude(p), b.GetLongitude(p) + 0.01, 0) - b.GetWorldSurfacePosition(b.GetLatitude(p), b.GetLongitude(p), 0)).normalized;
+			Vector3d Off(Vector3d p, double e, double nth, double h) => East(p) * e + Vector3d.Cross(Up(p), East(p)) * nth + Up(p) * h;
+			FaunaWorld.LiveHerd H() => w.TestPutHerd("strider");
+
+			// a parked craft in the way of a herd that bolts
+			w.TestSpawn("strider", Pod() + Off(Pod(), 14, 0, 0), 14, true);
+			yield return WaitFor(() => H().herd.Posts != null, 20f, "the craft's posts");
+			int posts = H().herd.Posts.Posts.Count(p => p.Tree && p.Rock == -1);
+			Check("the parked pod is " + posts + " posts in their way", posts > 0);
+			double inside = 0; int looks = 0; bool watch = true;
+			IEnumerator Watch() { while (watch) { foreach (Animal a in H().herd.A) { looks++; foreach (Post p in H().herd.Posts.Posts) if (p.Rock == -1) inside = Math.Max(inside, p.R - Herd.Dist(p.X - a.X, p.Y - a.Y)); } yield return null; } }
+			IEnumerator Bolt() { yield return new WaitForSeconds(1.5f); FaunaWorld.FromWorld(H(), Pod() + Off(Pod(), 45, 0, 0), out double x, out double y); H().herd.Threaten(x, y, 10, 1000); }
+			StartCoroutine(Watch()); StartCoroutine(Bolt());
+			yield return Film("react-park", Pod, t => Off(Pod(), -10, -16, 7), 8f);
+			watch = false;
+			Check("none ran through it: a body's middle at most " + inside.ToString("F2", ci) + " m inside a post (" + looks + " looks)", inside < 0.1);
+			w.TestClearPut("strider");
+
+			// without their fear of it, or none would stand there to be hit
+			double flee = st.FleeRadius, alert = st.AlertRadius; st.FleeRadius = st.AlertRadius = 0.01;
+			IEnumerator Drive(string film, double speed, double secs)
+			{
+				Vector3d from = Pod(), to = from + East(from) * speed * secs; w.TestSpawn("strider", from + East(from) * (speed * 1.5 + 4), 5, true);
+				yield return new WaitForSeconds(1f);
+				FaunaWorld.LiveHerd h = H(); for (int i = 0; i < 5; i++) { FaunaWorld.FromWorld(h, Pod() + Off(Pod(), speed * 1.2 + 4 + 3 * i, 0.5 * (i % 2), 0), out h.herd.A[i].X, out h.herd.A[i].Y); h.herd.A[i].State = AnimalState.Graze; h.herd.A[i].Timer = 60; h.herd.A[i].Heading = 1.4 + i; }
+				yield return new WaitForSeconds(1f);
+				FaunaWorld.TestCraftVelocity = East(Pod()) * speed; StartCoroutine(FlyBy(b, Pod(), to, secs, 0.7));
+				yield return Film(film, () => Pod() + Off(Pod(), 0.4 * speed, 0, 0), t => Off(Pod(), 0, -10 - speed * 0.8, 5), (float)secs + 2f);
+				FaunaWorld.TestCraftVelocity = Vector3d.zero;
+			}
+			int bumps = FaunaWorld.Bumps, over = FaunaWorld.Runover;
+			yield return Drive("react-nudge", 4, 6);
+			Check("at 4 m/s: " + (FaunaWorld.Bumps - bumps) + " touches push them aside, " + (FaunaWorld.Runover - over) + " die", FaunaWorld.Bumps > bumps && FaunaWorld.Runover == over);
+			w.TestClearPut("strider"); over = FaunaWorld.Runover;
+			yield return Drive("react-hit", 18, 3);
+			int dead = FaunaWorld.Runover - over; FaunaWorld.LiveHerd hit = H();
+			Check("at 18 m/s: " + dead + " of 5 die, " + hit.herd.A.Count(a => a.Carcass) + " bodies, slid with it: " + string.Join(", ", hit.herd.A.Where(a => a.Carcass).Select(a => a.Speed.ToString("F1", ci) + " m/s now").ToArray()), dead > 0 && hit.herd.A.Count(a => a.Carcass) == dead);
+			st.FleeRadius = flee; st.AlertRadius = alert;
+			if (dead > 0)
+			{
+				// a hungry pair of lurchers (made day animals for this) finds a body
+				int bi = Array.FindIndex(hit.herd.A, a => a.Carcass); Vector3d Body() => FaunaWorld.AnimalWorld(hit, bi);
+				SpeciesDef l = w.TestSpecies("lurcher"); Activity was = l.Stats.Activity; l.Stats.Activity = Activity.Always;
+				w.TestSpawn("lurcher", Body() + Off(Body(), -35, 10, 0), 2, true); w.TestMakeHungry();
+				FaunaWorld.LiveHerd two = w.TestPutHerd("lurcher"); float t0 = Time.time;
+				yield return Film("react-find", Body, t => Off(Body(), 9, -9, 4), 10f);
+				while (Time.time - t0 < 120 && !two.herd.A.Any(a => a.State == AnimalState.Eat)) yield return null;
+				Check("lurchers eat at the body after " + (Time.time - t0).ToString("F0", ci) + " s", two.herd.A.Any(a => a.State == AnimalState.Eat));
+				yield return new WaitForSeconds(20f);
+				Animal old = hit.herd.A[bi]; Note("  of the body " + old.Left.ToString("P0", ci) + " left now, " + old.Goal.ToString("P0", ci) + " when they are done");
+				hit.herd.A[bi].Left = hit.herd.A[bi].Goal;
+				yield return Film("react-feed", Body, t => Off(Body(), 5, -5, 2.5), 8f);
+				l.Stats.Activity = was; w.TestClearPut("lurcher");
+			}
+			w.TestClearPut("strider");
+
+			// a stampede on dry ground
+			if (!Find(w, b, w.TestSpecies("kakty"), hour, out lat, out lon)) { Note("  WRONG: no desert"); yield break; }
+			Hold(b, lat, lon, false); yield return Settle(w, 6f);
+			int puffs = FaunaWorld.Puffs; w.TestSpawn("mossback", Pod() + Off(Pod(), 30, 0, 0), 24, true); yield return new WaitForSeconds(3f);
+			FaunaWorld.LiveHerd run = w.TestPutHerd("mossback"); FaunaWorld.FromWorld(run, Pod(), out double px, out double py); run.herd.Threaten(px, py, 25, 1000);
+			Vector3d Mid() => w.TestNearestAnimal("mossback", Pod() + Off(Pod(), 500, 0, 0));
+			yield return new WaitForSeconds(2f);
+			yield return Film("react-dust", Mid, t => Off(Mid(), 25, -38, 8), 10f);
+			Check("dust behind 24 mossbacks: " + (FaunaWorld.Puffs - puffs) + " puffs (dusty ground: " + run.dusty + ")", FaunaWorld.Puffs > puffs + 20);
+			w.TestClearPut("mossback");
 		}
 
 		IEnumerator HabitScene()
@@ -2050,7 +2305,7 @@ namespace KerbinFauna
 				case "film_dunewing": case "film_plumebeak": case "film_gyrewing": case "film_sailcrest": case "film_emberkite": case "film_duskvane":
 				{
 					// a big bird: on the ground (or as it is), then scared from the camera's side: take-off, and its flight followed
-					double back = Math.Max(near * 1.5, 6 * sp.Length);
+					double back = Math.Max(near * 1.5, 6 * sp.Length); eye = Math.Max(eye, 2.5);   // over the dry grass
 					shake = species;
 					yield return Film(id + "-ground", animal, orbit(back, eye, 3), 6f);
 					Note("    " + w.TestJitterReport());
@@ -2060,6 +2315,9 @@ namespace KerbinFauna
 					Note("    " + w.TestJitterReport());
 					Note("    " + w.TestTrace(species, one));
 					yield return Film(id + "-flight", animal, orbit(back * 2, 2, 6), 12f);
+					// and from beside it, level with it: its posture in flight is only seen so
+					Vector3d last = animal(), beside = sun * back;
+					yield return Film(id + "-side", animal, t => { Vector3d way = Vector3d.Exclude(up, one + up * (0.45 * sp.Height) - last); last = one + up * (0.45 * sp.Height); if (way.magnitude > 0.02 && way.magnitude < 5) beside = Vector3d.Lerp(beside, Vector3d.Cross(up, way).normalized * Math.Max(1.6 * sp.Width, 3 * sp.Length), 0.1); return beside; }, 8f);
 					Note("    " + w.TestJitterReport()); shake = null;
 					Note("    " + w.TestTrace(species, one));
 					break;
@@ -2529,9 +2787,9 @@ namespace KerbinFauna
 		}
 
 		internal static void TestShadows(bool sharp, bool soft) { birdShadows = sharp; swarmShadows = soft; }   // Tick hands them to BirdFlock
-		internal static double TestDensityScale { set { densityScale = value; Instance?.empty.Clear(); } }   // cells found empty are tried again
+		internal static double TestDensityScale { set { densityScale = value; Instance?.empty.Clear(); Instance?.lairs.Clear(); } }   // cells found empty are tried again
 
-		internal string TestCatalogue() => catalogue.Species.Count + " species: " + string.Join(", ", catalogue.Species.Select(s => s.Name + (visuals[s].prefab != null ? "" : " (placeholder)")).ToArray());
+		internal string TestCatalogue() => catalogue.Species.Count + " species: " + string.Join(", ", catalogue.Species.Select(s => s.Name + (!visuals.TryGetValue(s, out Visual v) ? " (not loaded: lives elsewhere)" : v.prefab != null ? "" : " (placeholder)")).ToArray());
 
 		internal static double TestRareChance = -1;   // >= 0: the chance of a rare one in new herds, for a test
 		// the rare animal of the nearest herd holding one: where it is, and what it is
@@ -2836,12 +3094,22 @@ namespace KerbinFauna
 		}
 
 		internal string[] TestSounds() => catalogue.Species.SelectMany(s => s.Sounds.Values).Select(d => d.File).Distinct().ToArray();
+		internal float TestBloom(Vector3d at) => Bloom(at);
 		internal string TestSwim(string species)
 		{
 			LiveHerd h = TestPutHerd(species); if (h == null) return species + ": no herd";
 			return species + ", near model, height over the sea, speed: " + string.Join("; ", h.herd.A.Select((a, i) => (h.near[i] != null) + " " + h.body.GetAltitude(AnimalWorld(h, i)).ToString("F2") + " " + a.Speed.ToString("F1")).ToArray());
 		}
 
+		internal LiveHerd TestHerdNear(string species, Vector3d to) => herds.Where(h => h.sp.Name == species).OrderBy(h => h.herd.A.Where(a => a.Alive).Select((a, i) => (AnimalWorld(h, i) - to).magnitude).DefaultIfEmpty(1e9).Min()).FirstOrDefault();
+		internal List<LiveHerd> TestLive => herds;
+		// the gathering of the block there, if it has one and the sun stands high enough on it to see it
+		internal double[] TestGathering(CelestialBody b, SpeciesDef s, double lat, double lon, double noon)
+		{
+			double deg = s.Gathers.BlockDeg(b.Radius); int la = (int)Math.Floor(lat / deg), lo = (int)Math.Floor((lon > 180 ? lon - 360 : lon < -180 ? lon + 360 : lon) / deg);
+			double[] at = s.Gathers.Site(Catalogue.Seed(b.bodyName + "/gather/" + la.ToString(CultureInfo.InvariantCulture) + "/" + lo.ToString(CultureInfo.InvariantCulture) + "/" + s.Name), la, lo, b.Radius, (a, o) => Density(b, s, a, o) > 0 && Province(b, s, a, o) > 0 && Slope(b, a, o) < 8);
+			return at != null && Math.Cos((at[1] - noon) * Math.PI / 180) > 0.4 ? at : null;
+		}
 		internal LiveHerd TestPutHerd(string species) => herds.Find(h => h.sp.Name == species && h.key.Contains("/put/"));
 
 		// where the nearest near model of a species is drawn

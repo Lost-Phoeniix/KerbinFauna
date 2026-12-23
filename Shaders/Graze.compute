@@ -1,0 +1,31 @@
+// Shorter grass where a herd has grazed (GrassMarks.cs): the plants of one Parallax terrain quad, their heights in the buffer Parallax draws
+// from. A height is multiplied by what the marks ask for now over what they asked for last time, so no copy of the original is needed.
+#pragma kernel Graze
+
+struct Plant { float3 pos, scale; float turn; uint index; };   // as Parallax lays them out (checked: ParallaxTrees)
+RWStructuredBuffer<Plant> _Plants;
+float4 _New[32], _Old[32];   // a mark: where (the quad's own space), radius
+float4 _NewCover[32], _OldCover[32];   // x: the height left, 1: untouched
+int _NewCount, _OldCount, _Count;
+
+float Hash(float3 p) { return frac(sin(dot(floor(p * 2.5), float3(12.99, 78.23, 37.72))) * 43758.5); }
+
+float Height(float3 p, float4 marks[32], float4 cover[32], int count)
+{
+	float h = 1, tuft = Hash(p), rag = Hash(p * 0.13 + 5) - 0.5;
+	for (int i = 0; i < count; i++)
+	{
+		float r = distance(p, marks[i].xyz) / marks[i].w + 0.3 * rag;   // a ragged edge
+		h = min(h, lerp(cover[i].x, 1, smoothstep(0.75, 1.05, r)));
+	}
+	return tuft > 0.93 ? max(h, 0.8) : h;   // here and there a tuft they left
+}
+
+[numthreads(64, 1, 1)]
+void Graze(uint3 id : SV_DispatchThreadID)
+{
+	if ((int)id.x >= _Count) return;
+	Plant p = _Plants[id.x];
+	p.scale.y *= Height(p.pos, _New, _NewCover, _NewCount) / Height(p.pos, _Old, _OldCover, _OldCount);
+	_Plants[id.x] = p;
+}

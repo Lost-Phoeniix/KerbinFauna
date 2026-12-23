@@ -38,7 +38,7 @@ namespace KerbinFauna
 			way = null; Vessel v = FlightGlobals.ActiveVessel; if (v == null) return "";
 			CelestialBody b = v.mainBody; double lat = v.latitude, lon = v.longitude;
 			if (!faunaOn || player != null && !player.enabled) return "Animals are switched off in the settings.";
-			if (disabledBodies.Contains(b.bodyName)) return "Animals are switched off on " + b.displayName.LocalizeRemoveGender() + ".";
+			if (Off(b)) return "Animals are switched off on " + b.displayName.LocalizeRemoveGender() + ".";
 			LiveHerd near = null; double best = double.MaxValue; Vector3d vp = v.GetWorldPos3D();
 			foreach (LiveHerd h in herds)
 			{
@@ -66,9 +66,9 @@ namespace KerbinFauna
 			double lo = 0, hi = 0;
 			Habitat layer = s.Habitats.FirstOrDefault(h => h.Heights(b.bodyName, out lo, out hi));
 			if (layer != null && !Catalogue.LayerWithin(s, b.bodyName, v.altitude, spawnRadius)) return "It lives in the air from " + Far(lo) + " to " + Far(hi) + " up. They are there once you are within " + Far(spawnRadius) + " of that.";
-			if (layer == null && v.heightFromTerrain > spawnRadius) return "You are too high. Animals are there once you are within " + Far(spawnRadius) + " of the ground.";
+			if (layer == null && v.heightFromTerrain > (FromAbove(s) ? spawnHeight : spawnRadius)) return "You are too high. They are there once you are within " + Far(FromAbove(s) ? spawnHeight : spawnRadius) + " of the ground.";
 			double alt = b.TerrainAltitude(lat, lon, true);
-			if (layer == null && !Stands(b, s, alt)) return s.SeaFloor ? "It walks on the sea floor, at least 2 m under water." : s.Stats.Medium != Medium.Water ? "This is open water, and it lives on land." : "It needs water at least " + Math.Round(s.Stats.SwimDepth + s.Stats.DepthRange + 2) + " m deep.";
+			if (layer == null && !Stands(b, s, alt)) return s.SeaFloor ? "It walks on the sea floor, at least 2 m under water." : s.Stats.WaterDepth > 0 ? "It lives at the waterline: go to a beach." : s.Stats.Medium != Medium.Water ? "This is open water, and it lives on land." : "It needs water at least " + Math.Round(s.Stats.SwimDepth + s.Stats.DepthRange + 2) + " m deep.";
 			string why = catalogue.Why(s, b.bodyName, ScienceUtil.GetExperimentBiome(b, lat, lon), alt, lat, s.Stats.Medium != Medium.Water && InClearing(b, lat, lon), () => Slope(b, lat, lon), d => SeaWithin(b, lat, lon, d));
 			if (why != null) return "Not where you are. " + why;
 			double part = Province(b, s, lat, lon);
@@ -112,7 +112,7 @@ namespace KerbinFauna
 				if (f == null) bad += " " + n.GetValue("name"); else edited[n.GetValue("name")] = f;
 			}
 			for (int i = herds.Count - 1; i >= 0; i--) Despawn(i);
-			ForgetSwarms(); empty.Clear(); waiting.Clear(); cellTimer = 0;
+			ForgetSwarms(); empty.Clear(); lairs.Clear(); waiting.Clear(); cellTimer = 0;
 			foreach (Visual v in visuals.Values) while (v.pool.Count > 0) { NearModel m = v.pool.Pop(); if (m.go != null) Destroy(m.go); }
 			LoadAll(); KerbNetMarks(); frameBody = null;   // the models of this world load again in the background
 			return "Read again: " + catalogue.Species.Count + " kinds of animals." + (bad.Length > 0 ? " No .cfg of its own beside the model:" + bad + "." : "") + (catalogue.Warnings.Count > 0 ? "\n" + string.Join("\n", catalogue.Warnings.Take(5).ToArray()) : "");
@@ -174,7 +174,7 @@ namespace KerbinFauna
 				Vector3d ahead = Vector3d.Exclude(up, FlightCamera.fetch.mainCamera.transform.forward).normalized, to = vp + ahead * (40 + 4 * who.Length);
 				for (int k = 0; k < 10 && Built(b, to); k++) to += ahead * 40;
 				if (v.heightFromTerrain > spawnRadius) { said = "Land first: you are too high."; return; }
-				if (!Stands(b, who, b.TerrainAltitude(b.GetLatitude(to), b.GetLongitude(to), true))) { said = who.SeaFloor ? "It needs the sea floor there." : who.Stats.Medium == Medium.Water ? "It needs deep water there." : "There is only water there."; return; }
+				if (!Stands(b, who, b.TerrainAltitude(b.GetLatitude(to), b.GetLongitude(to), true))) { said = who.SeaFloor ? "It needs the sea floor there." : who.Stats.WaterDepth > 0 ? "It needs a beach: the water is too deep there." : who.Stats.Medium == Medium.Water ? "It needs deep water there." : "There is only water there."; return; }
 				FaunaWorld.Instance.SpawnAt(b, who, "/put/", to, Math.Max(who.HerdMin, Math.Min(who.HerdMax, 5))); asked = 0f;
 				said = "Some are ahead of you now, until you leave. Photos of them bring no science.";
 			}
@@ -183,7 +183,7 @@ namespace KerbinFauna
 			internal void LiveHere(ConfigNode n)
 			{
 				Vessel v = FlightGlobals.ActiveVessel; CultureInfo ci = CultureInfo.InvariantCulture; n = n.CreateCopy();
-				if (!Stands(v.mainBody, who, v.mainBody.TerrainAltitude(v.latitude, v.longitude, true))) { said = who.SeaFloor ? "It needs the sea floor." : who.Stats.Medium == Medium.Water ? "It needs deep water." : "It can't live on water."; return; }
+				if (!Stands(v.mainBody, who, v.mainBody.TerrainAltitude(v.latitude, v.longitude, true))) { said = who.SeaFloor ? "It needs the sea floor." : who.Stats.WaterDepth > 0 ? "It needs a beach." : who.Stats.Medium == Medium.Water ? "It needs deep water." : "It can't live on water."; return; }
 				ConfigNode h = n.AddNode("HABITAT"); h.AddValue("body", v.mainBody.bodyName); h.AddValue("spot", v.latitude.ToString("F4", ci) + ", " + v.longitude.ToString("F4", ci) + ", " + radius.ToString("0", ci));
 				if (!File.Exists(Path.ChangeExtension(GlbOf(n), ".cfg"))) { said = "Its .cfg isn't beside its model: add the spot there yourself."; return; }
 				Keep(n); own = null;   // a second spot goes on top of this one

@@ -175,6 +175,12 @@ FAUNA_SPECIES
     regrowTime = 129600          // s until an eaten animal's place in the herd is filled again
     groups = 0                   // optional: small groups (2 to 8 animals) 200 to 700 m round each herd
     provinces = false            // true: missing from about two fifths of its biomes (a hunter from a quarter) and denser in the rest; edges some 8 km wide
+    gathering = 1500, 2500, 40   // optional, land animals: a few places with thousands of them, as many herds side by side: least and most animals, about one place in every 40 x 40 km
+    scavenger = false            // true: a flier that comes down to bodies and eats at them, once the hunters have gone
+    waterDepth = 0               // over 0: an animal of land and water. It rests on the beach, feeds in the sea down to this depth (m) and flees into it
+    swimSpeed = 1.5              // with waterDepth: m/s in the water
+    draft = 1.2                  // with waterDepth: how deep it floats (m from the surface to its feet; left out: 0.8 of its height)
+    sinks = false                // with waterDepth: true: it never floats, it walks on the bottom
     colourVariation = 1          // how much its animals differ in shade: 0 all alike, 1 the usual (7 % brighter or darker, 4 % warmer or cooler), up to 4
     rareChance = 0.1             // optional: share of its herds with one in the rare colouring; left out: the game setting's
     pushesCraft = false          // true: a land animal shoves a craft it walks into, a charging one can break a part (none of ours do)
@@ -436,6 +442,14 @@ put `KerbinFaunaExample.dll` and `ClapclapCircle.cfg` (rename it from `.cfg.txt`
 |---|---|
 | Movement | Velocity along the heading only. Speed changes at most `accel`. The turn rate is a physical quantity: it builds up and dies down at most `yawAccel` (no flipping from a left to a right turn), never exceeds `pivotRate`, and speed × turn rate stays within `lateralAccel`, so a fast animal must slow down or turn in a wide arc. It eases onto a new heading without swinging past it. |
 | Grazing | Walks to spots within `spread` of its grazing area; the area wanders smoothly with universal time (at most `rangeSpeed`, within `range`), the same whether anyone watches. |
+| Feeding grounds | A herd of 20 or more grazers has ten patches in its range and feeds on them in a round, half a day to four days each, until the grass is down to 0.3; it grows back in weeks. All of it follows from the time. With Parallax Continued its grass really gets shorter there (a switch in the difficulty settings; Parallax's files stay untouched). |
+| Gatherings | `gathering`: a few places where thousands stand together, many herds side by side, seen from 8 km off. They come on top of `maxAnimals`. |
+| Weak ones | One in twelve in a grazing herd of 10 or more runs at half its speed. Hunters too slow for the herd take those. |
+| Bodies | About one bigger herd in ten has a recent dead one. Fliers with `scavenger = true` find a body within 2.5 km and eat at it when no land hunter is near. |
+| Land and water | `waterDepth`: by turns on the beach and in the sea, wading until the water carries it. A land hunter does not get one that floats. |
+| Craft and animals | A rover or a landing craft pushes the land animals it touches aside; over 10 m/s it kills them. The bodies are eaten like any other. A parked craft is walked round. |
+| From the air | Land animals are there up to `spawnHeight` over the ground and out to `highRadius` when flying high, the largest kinds from 10 km. Far ones are drawn up to 2.5 times life size, as the eye sees finer than a screen shows. One too small on screen for its model is a soft dot with its shadow. |
+| Glow algae | `bloom` in a `MODEL` (m, the radius of the bloom; no model file needed): at night the water flashes blue where a craft, a Kerbal or a swimmer stirs it. |
 | Day and night | From the real sun angle at the herd: day animals gather close together and lie down at night, night animals by day. |
 | Vigilance | Grazers feed head-down and look up now and then (`vigilance`); in a herd each looks up less but someone usually is ("many eyes"). A herd with every head down notices threats at 3/4 of the distance, a lying herd at 0.6. A threat within `alertRadius` makes the herd stop and face it, the nearest first and the rest one after the other, and they keep watching while it stays; within `fleeRadius` they bolt after a startle delay (longer lying down). |
 | Alarm | Animals that didn't see the threat themselves bolt when the alarm reaches them from the first to see it (25 m/s through the herd). |

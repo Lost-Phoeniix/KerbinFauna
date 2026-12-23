@@ -152,8 +152,7 @@ namespace KerbinFauna
 				an[i] = new Vector4(0, 0, 0, 1);
 				if (down)
 				{
-					float sa = i * 2.3999632f, sr = LandRadius * Mathf.Sqrt((i + 0.5f) / count);   // its spot (BirdFlock.compute), or its branch
-					Vector2 s = LandAt + sr * new Vector2(Mathf.Cos(sa), Mathf.Sin(sa));
+					Vector2 s = LandAt + Spot(i, count, LandRadius);   // or its branch
 					p[i] = perchData[i].w > 0.5f ? new Vector4(perchData[i].x, perchData[i].y, perchData[i].z, 2) : new Vector4(s.x, s.y, GroundHeight(s.x, s.y), 2);
 					float a = (float)(rng.NextDouble() * 2 * Math.PI);
 					v[i] = new Vector4(Mathf.Cos(a) * 1e-4f, Mathf.Sin(a) * 1e-4f, 0, (float)rng.NextDouble());
@@ -456,6 +455,15 @@ namespace KerbinFauna
 		float binW;       // the width histogram's step (m): a fortieth of the last width, so the 90 % mark falls inside its 64 bins
 		Vector3 drift;    // how fast the centre moved between the last two summaries (m/s)
 		public float Width { get; private set; }   // the radius across the ground round the centre holding 90 % of the flying birds (m)
+
+		// where bird i of a flock lands in the patch (BirdFlock.compute): loose clumps of nine
+		public static Vector2 Spot(int i, int count, float radius)
+		{
+			int clump = i / 9;
+			float ca = clump * 2.3999632f, cr = radius * Mathf.Sqrt((clump + 0.5f) / ((count + 8) / 9)), sa = (i % 9) * 2.3999632f + clump;
+			float sr = radius * Mathf.Sqrt((i % 9 + 0.5f) / count) * Mathf.Lerp(0.5f, 0.9f, Mathf.Repeat(clump * 0.7548777f, 1f));
+			return cr * new Vector2(Mathf.Cos(ca), Mathf.Sin(ca)) + sr * new Vector2(Mathf.Cos(sa), Mathf.Sin(sa));
+		}
 
 		Vector3 SummaryOnGpu()   // the sums are offsets from where the centre should be now: floats summed far from the origin lose their metres
 		{

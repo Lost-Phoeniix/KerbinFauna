@@ -23,6 +23,16 @@ namespace KerbinFauna
 			{
 				if (h.school != null || h.flock != null || h.body != FlightGlobals.currentMainBody || Put(h)) continue;   // schools: under water, not photographed; flocks below
 				Herd hd = h.herd;
+				if (h.colony != null)
+				{
+					for (int i = 0; i < h.colony.x.Length; i++) if (h.colony.shown[i] > 0.6f) { Vector3d w = HerdWorld(h, h.colony.x[i], h.colony.y[i]); w += (w - h.body.position).normalized * (h.colony.ground[i] + h.sp.Height / 2); if ((w - eye).sqrMagnitude <= r2) into.Add(new Subject { sp = h.sp, at = w, size = h.sp.Height, alert = false, moment = Moment.None }); }
+					continue;
+				}
+				if (h.bloom > 0f)   // its light is the picture
+				{
+					if (Time.time - glowSeen < 1f && (glowAt - HerdWorld(h, 0, 0)).magnitude < h.bloom && (glowAt - eye).sqrMagnitude <= r2) into.Add(new Subject { sp = h.sp, at = glowAt, size = 4, alert = false, moment = Moment.None });
+					continue;
+				}
 				Vector3d o = HerdWorld(h, 0, 0);
 				Vector3d up = (o - h.body.position).normalized;
 				Vector3d d = o - eye;   // o is at sea level: measure along the ground, the eye may stand far above it

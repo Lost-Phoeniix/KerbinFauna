@@ -58,6 +58,7 @@ namespace KerbinFauna.Logic
 			if (coupleTimer > 0) return;
 			coupleTimer = 0.5;
 			foreach (Member m in Members) Circle(m);
+			foreach (Member m in Members) if (m.Species.Scavenger) Scavenge(m);
 			// prey watch predators: a chase is seen at the full distances, a stalker late, an idle one only watched
 			foreach (Member p in Members)
 			{
@@ -76,6 +77,32 @@ namespace KerbinFauna.Logic
 					}
 				}
 			}
+		}
+
+		const double SeesBody = 2500, Peck = 1e-4;   // m: a soaring bird sees one from so far; what it takes in half a second, of its own weight
+
+		// the nearest body on land no hunter is eating at: the flock goes there and eats
+		void Scavenge(Member m)
+		{
+			Member at = null; int which = -1; double best = SeesBody;
+			foreach (Member q in Members)
+			{
+				if (q.Species.Stats.Medium != Medium.Land || q.Species.SeaFloor) continue;
+				for (int i = 0; i < q.Herd.A.Length; i++)
+				{
+					Animal a = q.Herd.A[i];
+					if (!a.Carcass || a.Goal < 2 * Herd.Bones || a.Timer > Herd.Lies || a.Speed > 0 || a.Z != 0) continue;
+					double d = Herd.Dist(a.X + q.OffsetX - m.X - m.OffsetX, a.Y + q.OffsetY - m.Y - m.OffsetY);
+					if (d < best) { best = d; at = q; which = i; }
+				}
+			}
+			if (at == null) return;
+			ref Animal b = ref at.Herd.A[which]; double x = b.X + at.OffsetX, y = b.Y + at.OffsetY;
+			foreach (Member p in Members)   // the killers eat first
+				if (p.Species.Stats.Diet == Diet.Predator && p.Species.Stats.Medium == Medium.Land)
+					foreach (Animal a in p.Herd.A) if (a.Alive && a.State != AnimalState.Rest && Herd.Dist(a.X + p.OffsetX - x, a.Y + p.OffsetY - y) < 1.5 * m.Species.Stats.FleeRadius) return;
+			if (!m.Herd.Carrion(x - m.OffsetX, y - m.OffsetY)) return;
+			b.Goal -= m.Herd.AliveCount * m.Species.Mass * Peck / at.Species.Mass; b.Left = Math.Min(b.Left, Math.Max(b.Goal, b.Left - 0.001));
 		}
 
 		static void Circle(Member m)
@@ -109,9 +136,12 @@ namespace KerbinFauna.Logic
 		public static bool Feared(SpeciesDef predator, SpeciesDef prey) =>
 			predator.Stats.Medium == Medium.Land && prey.Stats.Medium != Medium.Water && prey.SeaFloor == predator.SeaFloor && !prey.Unique && Catalogue.Eats(predator, prey);
 
+		/// <summary>Too fast for it, all but the old and lame ones of a herd (Animal.Weak): those it hunts.</summary>
+		public static bool HuntsWeak(SpeciesDef predator, SpeciesDef prey) => Feared(predator, prey) && Herd.Lame * prey.Stats.RunSpeed <= 0.9 * predator.Stats.RunSpeed;
+
 		/// <summary>A land predator takes only prey on the ground; a water predator only swimmers; a flying one both birds and land animals.</summary>
 		public static bool Reachable(SpeciesStats pred, SpeciesStats prey, in Animal a) =>
-			pred.Medium == Medium.Water ? prey.Medium == Medium.Water : prey.Medium != Medium.Water && (pred.Medium == Medium.Air || !Herd.Airborne(a));
+			pred.Medium == Medium.Water ? prey.Medium == Medium.Water : prey.Medium != Medium.Water && !Herd.Afloat(prey, a) && (pred.Medium == Medium.Air || !Herd.Airborne(a));
 
 		/// <summary>A threat in the shared frame (a craft, another mod's creature); `scale` shrinks the distances (a craft they are used to).</summary>
 		public void Threaten(double x, double y, double seconds, double radius = 0, double scale = 1, bool alertOnly = false, double up = 0)
@@ -125,8 +155,8 @@ namespace KerbinFauna.Logic
 		public static double Closes(SpeciesStats p, SpeciesStats q, in Animal a)
 		{
 			if (p.Medium == Medium.Water) return double.MaxValue;
-			double slower = Math.Max(0, q.RunSpeed - a.Speed);
-			return 0.8 * p.Endurance * (p.RunSpeed - q.RunSpeed) + (a.State == AnimalState.Flee ? 0 : 0.7 * q.RunSpeed)
+			double top = q.RunSpeed * (a.Weak ? Herd.Lame : 1), slower = Math.Max(0, top - a.Speed);
+			return 0.8 * p.Endurance * (p.RunSpeed - top) + (a.State == AnimalState.Flee ? 0 : 0.7 * top)
 				+ slower * slower / (2 * q.Accel) - p.RunSpeed * p.RunSpeed / (2 * p.Accel) + p.BodyLength;
 		}
 
@@ -134,19 +164,34 @@ namespace KerbinFauna.Logic
 		{
 			px = py = pz = vx = vy = 0; id = -1; charge = false;
 			double sx = x + p.OffsetX, sy = y + p.OffsetY, best = radius;
+			// a body lying there before anything it has to run down
+			if (p.Species.Stats.Medium == Medium.Land)
+				foreach (Member q in Members)
+				{
+					if (q.Species.Stats.Medium == Medium.Water || q.Species.SeaFloor != p.Species.SeaFloor || !Catalogue.Eats(p.Species, q.Species)) continue;
+					for (int i = 0; i < q.Herd.A.Length; i++)
+					{
+						Animal a = q.Herd.A[i];
+						double ax = a.X + q.OffsetX, ay = a.Y + q.OffsetY, d = Herd.Dist(ax - sx, ay - sy);
+						if (!a.Carcass || a.Goal < 2 * Herd.Bones || a.Timer > Herd.Lies || a.Speed > 0 || a.Z > 0 || d >= best || !p.Herd.Habitable(ax - p.OffsetX, ay - p.OffsetY)) continue;
+						best = d; px = ax - p.OffsetX; py = ay - p.OffsetY; id = ((long)q.Serial << 32) | (uint)i; charge = d < 3 * p.Species.Stats.BodyLength;
+					}
+				}
+			if (id >= 0) return true;
 			foreach (Member q in Members)
 			{
-				if (Herd.Dist(q.X + q.OffsetX - sx, q.Y + q.OffsetY - sy) - q.Reach - 20 > best || !Hunts(p.Species, q.Species)) continue;   // 20 m: what anything moves in half a second
+				bool any = Hunts(p.Species, q.Species);
+				if (Herd.Dist(q.X + q.OffsetX - sx, q.Y + q.OffsetY - sy) - q.Reach - 20 > best || !any && !HuntsWeak(p.Species, q.Species)) continue;   // 20 m: what anything moves in half a second
 				for (int i = 0; i < q.Herd.A.Length; i++)
 				{
 					Animal a = q.Herd.A[i];
-					if (!a.Alive || !Reachable(p.Species.Stats, q.Species.Stats, a)) continue;
+					if (!a.Alive || !any && !a.Weak || !Reachable(p.Species.Stats, q.Species.Stats, a)) continue;
 					double ax = a.X + q.OffsetX, ay = a.Y + q.OffsetY, d = Herd.Dist(ax - sx, ay - sy);
 					if (d >= best) continue;
 					best = d; px = ax - p.OffsetX; py = ay - p.OffsetY; pz = a.Z; id = ((long)q.Serial << 32) | (uint)i;
 					// from its chase radius, or twice that once spotted (now or never), but never from further than it can win from
-					SpeciesStats s = p.Species.Stats;
-					charge = d < Math.Min(Closes(s, q.Species.Stats, a), a.State == AnimalState.Alert || a.State == AnimalState.Flee ? 2 * s.ChaseRadius : s.ChaseRadius);
+					SpeciesStats s = p.Herd.S;
+					charge = d < Math.Min(Closes(s, q.Herd.S, a), a.State == AnimalState.Alert || a.State == AnimalState.Flee ? 2 * s.ChaseRadius : s.ChaseRadius);
 					vx = Math.Cos(a.Heading) * a.Speed; vy = Math.Sin(a.Heading) * a.Speed;
 				}
 			}
@@ -162,15 +207,29 @@ namespace KerbinFauna.Logic
 			int serial = (int)(id >> 32), i = (int)(id & 0xFFFFFFFF);
 			foreach (Member q in Members)
 			{
-				if (q.Serial != serial || i >= q.Herd.A.Length || !q.Herd.A[i].Alive) continue;
+				if (q.Serial != serial || i >= q.Herd.A.Length || !q.Herd.A[i].Alive && !q.Herd.A[i].Carcass) continue;
+				if (q.Herd.A[i].Carcass) { p.Herd.Eaten += Feed(p, q, i); return true; }
 				if (ConfirmCatch != null && !ConfirmCatch(p, ci, q, i)) return false;
 				q.Herd.Kill(i);
 				q.Herd.Threaten(q.Herd.A[i].X, q.Herd.A[i].Y, 30);   // the rest bolt
 				Killed?.Invoke(q, i, p.Species);
 				p.Herd.Eaten += q.Species.Mass;
+				if (q.Herd.A[i].Carcass) Feed(p, q, i);
 				return true;
 			}
 			return false;
+		}
+
+		// what the group will eat of the body (kg), a sixth of their own weight, or their `meal`: it goes down over their eating time
+		// shortcut: also if they are chased off it before; upgrade if anyone sees a body shrink alone
+		static double Feed(Member p, Member q, int i)
+		{
+			SpeciesStats s = p.Species.Stats; int mouths = 0;
+			foreach (Animal a in p.Herd.A) if (a.Alive) mouths++;
+			ref Animal b = ref q.Herd.A[i];
+			double kg = q.Species.Mass, take = Math.Min(b.Goal * kg, s.Meal > 0 ? s.Meal : mouths * p.Species.Mass / 6);
+			b.Goal -= take / kg; b.Bite = (b.Left - b.Goal) / Math.Max(s.EatTime, 1);
+			return take;
 		}
 	}
 }

@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -150,14 +151,15 @@ namespace KerbinFauna
 			cs.SetFloat("_Sep", Sep); cs.SetFloat("_Align", Align); cs.SetFloat("_Coh", Coh);
 			cs.SetVector("_Centre", Centre); cs.SetVector("_Heading", Heading);
 			cs.SetInt("_GroupCount", GroupCount); cs.SetFloat("_SeeGroups", SeeGroups);
+			if (work != null && work.IsCompleted) Take();
 			sinceSummary += dt;
 			// a request whose answer never came (KSP 2026-12-05: positions 43 s old while hunted) must not stop the readbacks for good
 			if (summaryPending && Time.realtimeSinceStartup - requestedAt > 2f) { summaryPending = false; ReadbacksLost++; }
-			if (sinceSummary >= SummaryEvery && !summaryPending)
+			if (sinceSummary >= SummaryEvery && !summaryPending && work == null)
 			{
 				sinceSummary = 0; summaryPending = true; requestedAt = Time.realtimeSinceStartup;
-				AsyncGPUReadback.Request(vel, r => { if (!r.hasError) velCache = r.GetData<Vector4>().ToArray(); });
-				AsyncGPUReadback.Request(pos, r => { summaryPending = false; if (!pos.IsValid()) return; if (r.hasError) ReadbackErrors++; else { Readbacks++; Summarise(r.GetData<Vector4>().ToArray(), velCache); } });
+				AsyncGPUReadback.Request(vel, r => { if (!r.hasError) Copy(r, ref velBack); });
+				AsyncGPUReadback.Request(pos, r => { summaryPending = false; if (!pos.IsValid()) return; if (r.hasError) ReadbackErrors++; else { Readbacks++; Copy(r, ref posBack); work = Task.Factory.StartNew(() => Tally(posBack, velBack)); } });
 			}
 			cs.SetBuffer(kCount, "_Pos", pos);
 			cs.SetBuffer(kScatter, "_PosR", pos); cs.SetBuffer(kScatter, "_VelR", vel); cs.SetBuffer(kScatter, "_PosNext", posNext); cs.SetBuffer(kScatter, "_VelNext", velNext);
@@ -209,7 +211,17 @@ namespace KerbinFauna
 		}
 		public void DrawnNow(out int near, out int far) { int[] n = DrawnNow(); near = far = 0; if (n.Length == 0) return; far = n[n.Length - 1]; near = 0; for (int k = 0; k < n.Length - 1; k++) near += n[k]; }
 
-		float sinceSummary, requestedAt; bool summaryPending; Vector4[] velCache;
+		float sinceSummary, requestedAt; bool summaryPending;
+		// 20,000 fish take 2.6 ms to count and twice 320 KB: counted beside the frame, in two pairs of arrays that swap (Last keeps the finished one)
+		Vector4[] posBack, velBack; Task<Counted> work;
+		struct Counted { public Vector3 centre, heading; public bool any, moving; }
+		static void Copy(AsyncGPUReadbackRequest r, ref Vector4[] to) { var d = r.GetData<Vector4>(); if (to == null || to.Length != d.Length) to = new Vector4[d.Length]; d.CopyTo(to); }
+		void Take()
+		{
+			Task<Counted> done = work; work = null;
+			if (done.IsFaulted) { ReadbackErrors++; Debug.LogException(done.Exception); return; }
+			Vector4[] p = Last, v = LastVel; Set(posBack, velBack, done.Result); posBack = p; velBack = v;
+		}
 		public int Readbacks, ReadbackErrors, ReadbacksLost;   // for the tests
 
 		// the school's centre and mean heading from positions (and velocities), for the fish to keep sight of it
@@ -258,6 +270,10 @@ namespace KerbinFauna
 				found.Add(new Vector4(total.x / total.w, total.y / total.w, total.z / total.w, total.w));
 			}
 			found.Sort((a, b) => b.w.CompareTo(a.w));
+		}
+
+		void SetGroups()
+		{
 			GroupCount = Mathf.Min(found.Count, MaxGroups);
 			for (int g = 0; g < GroupCount; g++) Groups[g] = found[g];
 			groupBuf.SetData(Groups, 0, 0, MaxGroups);
@@ -270,15 +286,29 @@ namespace KerbinFauna
 
 		public void Summarise(Vector4[] p, Vector4[] v)
 		{
+			if (work != null) { work.Wait(); work = null; }
+			Set(p, v, Tally(p, v));
+		}
+
+		void Set(Vector4[] p, Vector4[] v, Counted c)
+		{
 			Last = p; LastVel = v; LastTime = Time.time;
+			SetGroups();
+			if (c.any) Centre = c.centre;
+			if (c.moving) Heading = c.heading;
+		}
+
+		Counted Tally(Vector4[] p, Vector4[] v)   // on any thread: touches nothing of Unity's
+		{
 			FindGroups(p);
 			Vector3 c = Vector3.zero; int n = 0;
 			foreach (Vector4 q in p) if (q.w > 0.5f) { c += (Vector3)q; n++; }
-			if (n > 0) Centre = c / n;
-			if (v == null) return;
+			var r = new Counted { any = n > 0, centre = n > 0 ? c / n : c, moving = v != null };
+			if (v == null) return r;
 			Vector3 h = Vector3.zero;
 			for (int i = 0; i < v.Length; i++) if (p[i].w > 0.5f && ((Vector3)v[i]).sqrMagnitude > 1e-8f) h += ((Vector3)v[i]).normalized;
-			Heading = h.sqrMagnitude > 1e-8f ? h.normalized : Vector3.zero;
+			r.heading = h.sqrMagnitude > 1e-8f ? h.normalized : Vector3.zero;
+			return r;
 		}
 
 		public void Kill(int i) { pos.SetData(new[] { new Vector4(0, 0, -1e6f, 0) }, 0, i, 1); }

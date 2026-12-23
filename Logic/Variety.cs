@@ -60,5 +60,11 @@ namespace KerbinFauna.Logic
 				default: return new[] { 0.65f, 0.85f, 1.3f, 0f };
 			}
 		}
+
+		/// <summary>How much larger than life a far land animal is drawn, by its true size in pixels: the eye sees three times finer than the
+		/// screen shows, so a herd that would be plain to a pilot is lost in the grass (the "smart scaling" of flight simulators). At most
+		/// 2.5 times, nothing at 8 pixels or nearer than 150 m; its size on screen still only falls with distance.</summary>
+		public static double Loom(double pixels, double metres) =>
+			Math.Max(1, Math.Min(Math.Min(2.5, 0.5 + metres / 300), Math.Pow(8 / Math.Max(pixels, 1e-3), 0.6)));
 	}
 }

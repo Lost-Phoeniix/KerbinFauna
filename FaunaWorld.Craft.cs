@@ -11,7 +11,7 @@ namespace KerbinFauna
 {
 	public sealed partial class FaunaWorld
 	{
-		internal static int Strikes, Shoves, Rams, Broken, Touches;   // since the scene started (the in-game tests read them)
+		internal static int Strikes, Shoves, Rams, Broken, Touches, Bumps, Runover;   // since the scene started (the in-game tests read them)
 		// a steady shove, applied every physics step while the animal leans on the part (renewed each frame it still does)
 		struct Lean { public Part part; public Vector3d force, at; public float until; }
 		readonly List<Lean> leans = new List<Lean>();
@@ -37,7 +37,7 @@ namespace KerbinFauna
 		internal void KillAnimal(LiveHerd h, int i)
 		{
 			if (!h.herd.A[i].Alive) return;
-			h.herd.A[i].Alive = false;
+			h.herd.Kill(i, h.sp.Stats.Medium == Medium.Air && h.flock == null);
 			RecordDeath(h, i);
 		}
 
@@ -196,6 +196,13 @@ namespace KerbinFauna
 		// centre: where that spot is in the world now. R 0: nothing, only a place to stop
 		internal static IEnumerable<Post> PostsRound(LiveHerd h, Func<Vector3d> centre, double radius)
 		{
+			foreach (Vessel v in FlightGlobals.VesselsLoaded.ToArray())
+				if (v != null && !v.isEVA && v.LandedOrSplashed && VelocityOf(v).magnitude < 0.3)
+					foreach (Post p in CraftPosts(h, v, centre, radius)) yield return p;
+			foreach (LiveHerd o in Instance.herds.ToArray())
+				if (o.nests != null && o.body == h.body)
+					for (int i = 0; i < o.nests.Length; i++)
+						if (o.herd.A[i].Alive && (AnimalWorld(o, i) - centre()).magnitude < radius + 2) { FromWorld(h, AnimalWorld(o, i), out double x, out double y); yield return new Post { X = x, Y = y, R = 0.8 * o.nests[i].size, Height = 1.5, Rock = -1, Tree = true }; }
 			foreach (ParallaxTrees.Round r in ParallaxTrees.InTheWay(centre(), (float)radius, (float)h.sp.Height, at => OverGround(h.body, centre() + (Vector3d)at)))
 			{
 				FromWorld(h, centre() + (Vector3d)r.at, out double x, out double y);
@@ -203,10 +210,28 @@ namespace KerbinFauna
 			}
 		}
 
+		// a parked craft: a grid of round posts where a body as tall as this animal's would touch it. What hangs higher is not in its way
+		static IEnumerable<Post> CraftPosts(LiveHerd h, Vessel v, Func<Vector3d> centre, double radius)
+		{
+			double wide = v.vesselSize.magnitude * 0.5, tall = h.sp.Height, step = Math.Max(Math.Max(0.4, 0.5 * h.sp.Width), wide / 40);
+			if ((v.CoMD - centre()).magnitude > radius + wide) yield break;
+			int n = (int)Math.Ceiling(wide / step);
+			for (int ix = -n; ix <= n && v != null; ix++)
+				for (int iy = -n; iy <= n && v != null; iy++)
+				{
+					Vector3d c = v.CoMD, up = (c - h.body.position).normalized, east = Vector3d.Cross(h.body.transform.up, up).normalized, north = Vector3d.Cross(up, east);
+					Vector3d at = c + east * (ix * step) + north * (iy * step); at -= up * OverGround(h.body, at);
+					float r = (float)Math.Min(0.6 * step, 0.4 * tall);
+					if (!Physics.CheckCapsule(at + up * (0.15 * tall + r), at + up * Math.Max(tall - r, 0.15 * tall + r), r, 1, QueryTriggerInteraction.Ignore)) { yield return new Post(); continue; }   // layer 0: parts
+					FromWorld(h, at, out double x, out double y);
+					yield return new Post { X = x, Y = y, R = 0.7 * step, Height = tall, Rock = -1, Tree = true };
+				}
+		}
+
 		void Contacts(float dt)
 		{
 			if (partColliders.Count > 4000) partColliders.Clear();   // parts of craft long gone
-			bool strikes = FaunaParams.Strikes(), pushes = FaunaParams.Pushes(), rams = FaunaParams.Rams();
+			bool strikes = FaunaParams.Strikes(), pushes = FaunaParams.Pushes(), rams = FaunaParams.Rams(), hits = FaunaParams.CraftHit();
 			foreach (LiveHerd h in AllFlocks()) h.flock.TrackAll = false;
 			foreach (Vessel v in FlightGlobals.VesselsLoaded)
 			{
@@ -216,10 +241,10 @@ namespace KerbinFauna
 				if (strikes && sv.magnitude > Impact.StrikeSpeed) foreach (LiveHerd h in AllFlocks()) FlockStrikes(h, v, c, vr, sv, dt);   // a flock put here by hand strikes too
 				foreach (LiveHerd h in herds)
 				{
-					if (h.body != v.mainBody || h.school != null || h.flock != null) continue;
+					if (h.body != v.mainBody || h.school != null || h.flock != null || h.Rooted) continue;
 					Medium m = h.sp.Stats.Medium;
-					bool strike = strikes && m == Medium.Air, push = pushes && m == Medium.Land && h.sp.PushesCraft;
-					if (!strike && !push && h.behaviour == null) continue;
+					bool strike = strikes && m == Medium.Air, push = pushes && m == Medium.Land && h.sp.PushesCraft, hit = hits && !push && m == Medium.Land && !v.isEVA && sv.magnitude > 1;
+					if (!strike && !push && !hit && h.behaviour == null) continue;
 					if ((HerdWorld(h, 0, 0) - c).magnitude > h.herd.S.Range + h.herd.S.Spread + vr + 2000) continue;   // the whole herd far off (the centre at sea level: generous)
 					Vector3d up = (c - h.body.position).normalized;
 					for (int i = 0; i < h.herd.A.Length; i++)
@@ -230,9 +255,9 @@ namespace KerbinFauna
 						double r = 0.5 * Math.Max(h.sp.Length, h.sp.Height) * k;
 						Vector3d p = AnimalWorld(h, i) + up * (h.sp.Height * 0.5 * k);
 						Vector3d meet = AnimalVelocity(h, i) - sv;
-						double reach = vr + r + (strike ? meet.magnitude * dt : 0);
+						double reach = vr + r + (strike || hit ? meet.magnitude * dt : 0);
 						if ((p - c).sqrMagnitude > reach * reach) continue;
-						Part part = strike && a.Z > 1 ? Swept(v, p, r, meet, dt, out Vector3d at) : Touching(v, p, r, out at);
+						Part part = strike && a.Z > 1 || hit ? Swept(v, p, r, meet, dt, out Vector3d at) : Touching(v, p, r, out at);
 						if (part == null) continue;
 						if (h.behaviour != null) { Touches++; try { h.behaviour.Touch(h.view, i, part, meet); } catch (Exception e) { BehaviourFailed(h, "Touch", e); } }
 						double kg = h.sp.Mass * k * k * k;
@@ -242,10 +267,46 @@ namespace KerbinFauna
 							KillAnimal(h, i);
 						}
 						else if (push) Shove(h, i, part, at, p, meet, kg);
+						else if (hit) RunInto(h, i, v, part, at, p, c, sv, kg, k, dt);
 					}
 				}
 				if (rams && (v.Splashed || v.altitude < 0)) RamFrom(v, c);
 			}
+		}
+
+		// a moving craft runs into a land animal: both go on at one speed. Nudged it is pushed aside and its herd bolts; a hard hit kills it
+		// and its body slides on with the craft's speed
+		void RunInto(LiveHerd h, int i, Vessel v, Part part, Vector3d at, Vector3d p, Vector3d c, Vector3d sv, double kg, double k, float dt)
+		{
+			ref Animal a = ref h.herd.A[i];
+			Vector3d up = (p - h.body.position).normalized;
+			FromWorld(h, at, out double tx, out double ty);
+			// its body is a capsule, not the ball it was looked for with: past its flank by more than half its width is a miss
+			double ux = Math.Cos(a.Heading), uy = Math.Sin(a.Heading), ends = Math.Max(0, 0.5 * (h.sp.Length - h.sp.Width) * k), along = Math.Max(-ends, Math.Min(ends, (tx - a.X) * ux + (ty - a.Y) * uy));
+			double ox = a.X + along * ux - tx, oy = a.Y + along * uy - ty, gap = 0.5 * h.sp.Width * k - Herd.Dist(ox, oy);
+			if (gap < -0.1) return;
+			Vector3d n = (p - at).magnitude > 0.05 ? (p - at).normalized : sv.normalized, meet = sv - AnimalVelocity(h, i);
+			double closing = Vector3d.Dot(meet, n), craft = Math.Max(v.totalMass * 1000, 1);
+			if (closing <= 0) return;
+			double kick = Impact.Kick(kg, craft, closing);
+			if (FaunaApi.Hit(part, kg * craft / (kg + craft), -closing * n, at)) Broken++;
+			if (kick > Impact.Deadly)
+			{
+				Runover++;
+				FromWorld(h, p + sv.normalized, out double fx, out double fy); FromWorld(h, p, out double px, out double py);
+				a.Heading = Math.Atan2(fy - py, fx - px); a.Speed = Vector3d.Exclude(up, sv).magnitude * craft / (kg + craft);
+				KillAnimal(h, i);
+			}
+			else
+			{
+				// aside: away from what touches it, or from the craft's middle if that is right on top of it
+				Bumps++;
+				if (Herd.Dist(ox, oy) < 0.05) { FromWorld(h, c, out double cx, out double cy); ox = a.X - cx; oy = a.Y - cy; }
+				double d = Math.Max(Herd.Dist(ox, oy), 1e-6), by = Math.Max(0, gap) + kick * dt;
+				by = Math.Min(by, (kick + 1) * dt * 2);
+				a.X += ox / d * by; a.Y += oy / d * by;
+			}
+			if (a.State != AnimalState.Flee || !a.Alive) h.herd.Threaten(tx, ty, 8, h.sp.Stats.FleeRadius);
 		}
 
 		// a heavy animal walking into a craft: it leans on it with what its feet hold, a charge also gives its momentum once; it can't

@@ -83,6 +83,8 @@ namespace KerbinFauna.Logic
 		public string Behaviour;   // its own behaviour's class (a pack's code), or null
 		public double ColourVariation = 1, RareChance = -1;   // its shade differences (times the usual); its herds' chance of a rare one (-1: the game's)
 		public bool PushesCraft, RamsBoats;   // a pack's creature may shove craft it walks into / ram boats; none of ours do
+		public bool Scavenger;  // a flier that comes down to the dead
+		public Gathering Gathers;   // key gathering: thousands of them in a few places
 		public bool Unique;     // one of a kind: one animal at each spot (one per world), never hunted
 		public bool SeaFloor;   // a walker (medium land) whose ground is the sea bed: lives under water, hears under water
 	}
@@ -98,11 +100,11 @@ namespace KerbinFauna.Logic
 
 		static readonly HashSet<string> SpeciesKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
 		{
-			"name", "title", "diet", "prey", "activity", "size", "mass", "science", "regrowTime", "herdMin", "herdMax", "groups", "provinces", "colour",
+			"name", "title", "diet", "prey", "activity", "size", "mass", "science", "regrowTime", "herdMin", "herdMax", "groups", "provinces", "scavenger", "gathering", "colour",
 			"walkSpeed", "runSpeed", "trotSpeed", "stalkSpeed", "accel", "lateralAccel", "pivotRate", "fleeRadius", "alertRadius",
 			"calmAfter", "spread", "range", "rangeSpeed", "endurance", "recovery", "huntRadius", "chaseRadius", "hungerTime", "eatTime", "meal",
 			"yawAccel", "vigilance", "cohesion", "escapeUphill", "alertNoise", "fleeNoise",
-			"medium", "flight", "flySpeed", "minFlySpeed", "climbRate", "flyHeight", "flightInterval", "swimDepth", "depthRange",
+			"medium", "flight", "flySpeed", "minFlySpeed", "climbRate", "flyHeight", "flightInterval", "swimDepth", "depthRange", "waterDepth", "swimSpeed", "draft", "sinks",
 			"behaviour",   // a class in a pack's DLL (FaunaBehaviour) that moves it in its own way
 			"colourVariation", "rareChance",   // how much its animals differ in shade (1 the usual); its own chance of a rare colouring (0 to 1)
 			"pushesCraft", "ramsBoats", "seaFloor", "unique",   // true: a land animal leans on and charges craft in its way / a swimmer may ram a boat
@@ -110,7 +112,7 @@ namespace KerbinFauna.Logic
 		};
 		static readonly HashSet<string> HabitatKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
 		{ "tags", "body", "biomes", "density", "minAltitude", "maxAltitude", "minLatitude", "maxLatitude", "minSlope", "maxSlope", "maxCoast", "launchSites", "spot", "minHeight", "maxHeight", "minPressure", "maxPressure" };
-		static readonly HashSet<string> ModelKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "mu", "glb", "home", "bundle", "asset", "scale", "rotation", "offset", "tint", "lods", "triangles", "hide", "feet", "ik", "school", "schoolPixels", "flock", "flockPixels", "migrationFlock", "migrationSeason", "migrationHeight", "migrationEvery", "migrationSpacing" };   // school: a swimmer drawn as a GPU school of that many fish (FishSchool); schoolPixels: its levels of detail; flock: a flier drawn as a GPU flock of that many birds (BirdFlock); flockPixels: its levels of detail; migration*: swarms of it flying to the equator in its season (Logic/Migration.cs, FaunaWorld.Migration.cs)
+		static readonly HashSet<string> ModelKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "mu", "glb", "home", "bundle", "asset", "scale", "rotation", "offset", "tint", "lods", "triangles", "hide", "feet", "headBone", "ik", "school", "schoolPixels", "flock", "flockPixels", "colony", "buried", "bloom", "nest", "migrationFlock", "migrationSeason", "migrationHeight", "migrationEvery", "migrationSpacing" };   // school: a swimmer drawn as a GPU school of that many fish (FishSchool); schoolPixels: its levels of detail; flock: a flier drawn as a GPU flock of that many birds (BirdFlock); flockPixels: its levels of detail; migration*: swarms of it flying to the equator in its season (Logic/Migration.cs, FaunaWorld.Migration.cs)
 		static readonly HashSet<string> AnimationKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
 		{ "idle", "walk", "run", "graze", "rest", "alert", "eat", "fly", "glide", "takeoff", "land", "swim", "stalk", "die", "walkSpeed", "runSpeed", "runPlay", "measure" };
 		static readonly HashSet<string> ClipKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "name", "from", "start", "end" };
@@ -157,8 +159,9 @@ namespace KerbinFauna.Logic
 			if (size != null && size.Length == 3) { s.Width = size[0]; s.Height = size[1]; s.Length = size[2]; }
 			else if (n.Get("size") != null) Warn(n, s.Name + ": size needs width, height, length");
 			t.BodyLength = s.Length; t.BodyWidth = s.Width;
-			D(n, "mass", ref s.Mass); D(n, "science", ref s.Science); D(n, "regrowTime", ref s.RegrowTime);
-			if (s.Science < 0) { Warn(n, s.Name + ": science below 0, worked out instead"); s.Science = 0; } I(n, "herdMin", ref s.HerdMin); I(n, "herdMax", ref s.HerdMax); I(n, "groups", ref s.Groups); bool.TryParse(n.Get("provinces") ?? "", out s.Provinces);
+			D(n, "mass", ref s.Mass); t.Mass = s.Mass; D(n, "science", ref s.Science); D(n, "regrowTime", ref s.RegrowTime);
+			if (s.Science < 0) { Warn(n, s.Name + ": science below 0, worked out instead"); s.Science = 0; } I(n, "herdMin", ref s.HerdMin); I(n, "herdMax", ref s.HerdMax); I(n, "groups", ref s.Groups); bool.TryParse(n.Get("provinces") ?? "", out s.Provinces); bool.TryParse(n.Get("scavenger") ?? "", out s.Scavenger);
+			if (n.Get("gathering") != null && (s.Gathers = Gathering.Parse(n.Get("gathering"))) == null) Warn(n, s.Name + ": gathering needs the least and the most animals (5000 at most) and the km from one to the next; ignored");
 			s.Colour = n.Get("colour") ?? s.Colour; s.Behaviour = n.Get("behaviour");
 			D(n, "colourVariation", ref s.ColourVariation); D(n, "rareChance", ref s.RareChance);
 			if (s.ColourVariation < 0) { Warn(n, s.Name + ": colourVariation below 0, 0 used"); s.ColourVariation = 0; }
@@ -177,6 +180,13 @@ namespace KerbinFauna.Logic
 			D(n, "alertNoise", ref t.AlertNoise); D(n, "fleeNoise", ref t.FleeNoise);
 			D(n, "flySpeed", ref t.FlySpeed); D(n, "minFlySpeed", ref t.MinFlySpeed); D(n, "climbRate", ref t.ClimbRate); D(n, "flyHeight", ref t.FlyHeight); D(n, "flightInterval", ref t.FlightInterval);
 			D(n, "swimDepth", ref t.SwimDepth); D(n, "depthRange", ref t.DepthRange);
+			t.Draft = 0.8 * s.Height; D(n, "waterDepth", ref t.WaterDepth); D(n, "swimSpeed", ref t.SwimSpeed); D(n, "draft", ref t.Draft); bool.TryParse(n.Get("sinks") ?? "", out t.Sinks);
+			if (t.WaterDepth > 0)
+			{
+				if (t.Medium != Medium.Land || s.SeaFloor) { Warn(n, s.Name + ": waterDepth is for animals of land and water (medium = land, no seaFloor); ignored"); t.WaterDepth = 0; }
+				if (t.SwimSpeed <= 0 || t.Draft <= 0) { Warn(n, s.Name + ": swimSpeed and draft must be > 0"); t.SwimSpeed = Math.Max(t.SwimSpeed, 0.1); t.Draft = Math.Max(t.Draft, 0.05); }
+				if (n.Get("climbRate") == null) t.ClimbRate = 0.8;
+			}
 			if (t.YawAccel <= 0 || t.PivotRate <= 0) Warn(n, s.Name + ": yawAccel and pivotRate must be > 0");
 			if (t.Medium == Medium.Air && (t.MinFlySpeed <= 0 || t.FlySpeed < t.MinFlySpeed || t.ClimbRate <= 0)) Warn(n, s.Name + ": a flier needs 0 < minFlySpeed <= flySpeed and climbRate > 0");
 			D(n, "huntRadius", ref t.HuntRadius); D(n, "chaseRadius", ref t.ChaseRadius); D(n, "hungerTime", ref t.HungerTime); D(n, "eatTime", ref t.EatTime); D(n, "meal", ref t.Meal);
@@ -202,7 +212,7 @@ namespace KerbinFauna.Logic
 						if (a.Name != "ANIMATION") { Warn(n, s.Name + " MODEL: unknown node '" + a.Name + "'"); continue; }
 						foreach (var kv in a.Values) if (!AnimationKeys.Contains(kv.Key)) Warn(n, s.Name + " ANIMATION: unknown key '" + kv.Key + "'");
 					}
-					if (c.Get("mu") == null && c.Get("glb") == null && (c.Get("bundle") == null || c.Get("asset") == null)) Warn(n, s.Name + " MODEL: needs glb, or mu, or bundle and asset");
+					if (c.Get("bloom") == null && c.Get("mu") == null && c.Get("glb") == null && (c.Get("bundle") == null || c.Get("asset") == null)) Warn(n, s.Name + " MODEL: needs glb, or mu, or bundle and asset");
 					continue;
 				}
 				if (c.Name == "SOUND")
@@ -256,6 +266,9 @@ namespace KerbinFauna.Logic
 			}
 			return false;
 		}
+
+		/// <summary>Dry, loose ground there: runners raise dust. A world without a table of places: all of it.</summary>
+		public bool Dusty(string body, string biome) => !biomeTags.TryGetValue(body, out var map) || map.TryGetValue(Norm(biome), out var tags) && (tags.Contains("desert") || tags.Contains("badland"));
 
 		// what keeps a habitat from being this place, the nearest miss last
 		enum Miss { World, Place, Latitude, Low, High, Flat, Steep, Inland, LaunchSite, None }
