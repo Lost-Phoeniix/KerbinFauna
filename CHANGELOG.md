@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.2.0 "Living herds" (in work)
+## 1.2.0 "Living herds"
 
 - A variant's colour shows on fish schools and bird flocks too.
 - Bird strikes go by each bird's own size and weight.
