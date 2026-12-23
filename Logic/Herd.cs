@@ -485,7 +485,7 @@ namespace KerbinFauna.Logic
 						a.UpX = g > 0.05 ? gx / g : 0; a.UpY = g > 0.05 ? gy / g : 0;
 					}
 					double refuge = S.EscapeUphill;
-					if (Amphibious) { if (check) { Shoreline(); bool deep = a.Bed < -0.6 * S.WaterDepth; a.UpX = deep ? 0 : seaX; a.UpY = deep ? 0 : seaY; } refuge = 1.5; }   // into the sea
+					if (Amphibious) { if (check) ToSea(ref a, dx, dy); refuge = 1.5; }   // into the sea
 					// uphill unless that leads back towards the threat
 					if (a.UpX * dx + a.UpY * dy > -0.3) { dx += refuge * a.UpX; dy += refuge * a.UpY; }
 					// run with the ones round it (their heading: in a big herd the far side may be fleeing another way), a little towards the

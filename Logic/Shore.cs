@@ -41,6 +41,25 @@ namespace KerbinFauna.Logic
 			lineX = lineY = 0;
 		}
 
+		// the way to the nearest water from where it stands, not back past the threat (awayX, awayY: straight away from it); none when it is deep enough.
+		// One way for the whole herd ran them along the sand at a winding coast (KSP 2026-12-23)
+		void ToSea(ref Animal a, double awayX, double awayY)
+		{
+			if (a.Bed < -0.6 * S.WaterDepth) { a.UpX = a.UpY = 0; return; }
+			if ((a.UpX != 0 || a.UpY != 0) && rng.Next(8) > 0) return;   // the heights are dear: now and then is enough
+			a.UpX = a.UpY = 0;
+			for (double r = 5; r <= 80; r *= 2)
+			{
+				double least = Math.Min(a.Bed, 0) - 0.5 * S.Draft;
+				for (int k = 0; k < 16; k++)
+				{
+					double c = Math.Cos(k * Math.PI / 8), s = Math.Sin(k * Math.PI / 8); if (c * awayX + s * awayY < (r > 20 ? 0.4 : 0.2)) continue;   // a far one only if it leads away
+					double bed = Bed(a.X + r * c, a.Y + r * s); if (bed < least && bed > -S.WaterDepth) { least = bed; a.UpX = c; a.UpY = s; }
+				}
+				if (a.UpX != 0 || a.UpY != 0) return;
+			}
+		}
+
 		// a spot in the water or on the beach for animal i
 		bool ShoreSpot(int i, bool wet, out double x, out double y)
 		{
