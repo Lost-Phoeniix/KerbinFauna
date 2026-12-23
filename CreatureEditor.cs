@@ -712,7 +712,7 @@ namespace KerbinFauna
 			// the coarser levels beside the model, in the frames far animals are drawn with
 			void Row(float speed, float dt)
 			{
-				string clip = Clip(one, 0, vis, c => vis.Far(1, c) != null, out float play);
+				string clip = Clip(one, 0, vis, null, 1, out float play);
 				if (clip != null && vis.Far(1, clip) != null) one.phase[0] = Mathf.Repeat(one.phase[0] + dt * play / Mathf.Max(vis.Far(1, clip).flips[clip].length, 0.05f), 1f);
 				for (int l = 1; l < vis.levels.Count; l++)
 				{

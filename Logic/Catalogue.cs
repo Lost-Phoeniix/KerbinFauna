@@ -155,7 +155,7 @@ namespace KerbinFauna.Logic
 			double[] size = Vec(n.Get("size"));
 			if (size != null && size.Length == 3) { s.Width = size[0]; s.Height = size[1]; s.Length = size[2]; }
 			else if (n.Get("size") != null) Warn(n, s.Name + ": size needs width, height, length");
-			t.BodyLength = s.Length;
+			t.BodyLength = s.Length; t.BodyWidth = s.Width;
 			D(n, "mass", ref s.Mass); D(n, "science", ref s.Science); D(n, "regrowTime", ref s.RegrowTime);
 			if (s.Science < 0) { Warn(n, s.Name + ": science below 0, worked out instead"); s.Science = 0; } I(n, "herdMin", ref s.HerdMin); I(n, "herdMax", ref s.HerdMax);
 			s.Colour = n.Get("colour") ?? s.Colour; s.Behaviour = n.Get("behaviour");

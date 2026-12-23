@@ -11,7 +11,8 @@ namespace KerbinFauna
 	static class DrawnGround
 	{
 		// samples by outcome (read by the in-game test): hit, hit only by searching the whole quad, no PQS, no built quad, no hit
-		public static int Hits, Rescued, NoPqs, NoQuad, Missed;
+		public static int Hits, Reused, Rescued, NoPqs, NoQuad, Missed;
+		static PQ last; static Vector3[] lastVerts; static int lastCell; static bool lastUpper;
 		public static string LastMiss = "", LastHit = "";
 
 		// altitude above sea level and the ground normal (world) at lat/lon; false when no built quad covers it (use TerrainAltitude)
@@ -24,6 +25,17 @@ namespace KerbinFauna
 			Transform frame = Frame(pqs);
 			if (frame == null) { NoPqs++; return false; }
 			Vector3d dir = ((Vector3d)frame.InverseTransformDirection((Vector3)(surf - b.position).normalized)).normalized;
+			// the last triangle hit, while it is still what is drawn: they are tens of metres wide, a herd's animals share one
+			if (last != null && last.sphereRoot == pqs && last.isBuilt && last.isActive && !last.isSubdivided && last.verts == lastVerts)
+			{
+				Vector3[] w = last.verts; int S = PQS.cacheSideVertCount, i = lastCell;
+				if (Ray(-last.positionPlanet, dir, lastUpper ? w[i + 1] : w[i], w[i + S], lastUpper ? w[i + S + 1] : w[i + 1], out double h, out Vector3d n) && h > 0)
+				{
+					Hits++; Reused++;
+					alt = h - pqs.radius; normal = ((Vector3d)frame.TransformDirection((Vector3)n)).normalized;
+					return true;
+				}
+			}
 			PQ q = Nearest(pqs.quads, dir);   // the cube face
 			if (q == null) { NoQuad++; return false; }
 			Vector3d onFace = dir / Vector3d.Dot(dir, q.positionPlanePosition);   // the point on that face of the unit cube
@@ -124,8 +136,10 @@ namespace KerbinFauna
 					{
 						if (x < 0 || y < 0 || x > S - 2 || y > S - 2 || Mathf.Max(Mathf.Abs(x - cx), Mathf.Abs(y - cy)) != r) continue;   // ring r round the estimate
 						int i = x + y * S;
-						if (Ray(o, u, v[i], v[i + S], v[i + 1], out double h, out Vector3d n) || Ray(o, u, v[i + 1], v[i + S], v[i + S + 1], out h, out n))
+						bool lower = Ray(o, u, v[i], v[i + S], v[i + 1], out double h, out Vector3d n);
+						if (lower || Ray(o, u, v[i + 1], v[i + S], v[i + S + 1], out h, out n))
 						{
+							last = q; lastVerts = v; lastCell = i; lastUpper = !lower;
 							if (r <= 1) Hits++; else Rescued++;
 							if (Hits % 400 == 1)
 							{

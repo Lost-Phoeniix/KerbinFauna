@@ -108,12 +108,35 @@ namespace KerbinFauna
 			public System.Threading.Tasks.Task<Obstacles> postsSorting;   // the look-up's second half, off the main thread
 			public float postsTime = float.NegativeInfinity; public double postsX, postsY;   // when and where its trees and rocks were last looked up (Obstruct)
 			public Herd herd => member.Herd;
+			public int[] keep;          // the last frame each was among the nearest (UpdateNear)
+		}
+
+		// where a herd's animals stand in the world, without a sine for each: the body's middle, up, east and north at the herd's spot.
+		// Right to r³/R² (3 mm 1 km out on Kerbin); further out than a centimetre's worth: the exact way
+		struct Axes
+		{
+			Vector3d o, up, east, north; double R, tan, far;
+			public Axes(LiveHerd h)
+			{
+				o = h.body.position; R = h.body.Radius; up = (HerdWorld(h, 0, 0) - o).normalized; tan = Math.Tan(h.lat0 * Math.PI / 180);
+				east = (HerdWorld(h, 10, 0) - HerdWorld(h, -10, 0)).normalized; north = Vector3d.Cross(up, east); if (Vector3d.Dot(north, HerdWorld(h, 0, 10) - HerdWorld(h, 0, -10)) < 0) north = -north;
+				far = Math.Pow(0.01 * R * R / (1 + tan * tan), 1 / 3.0);
+			}
+			public Vector3d At(LiveHerd h, int i)
+			{
+				double x = h.herd.A[i].X, y = h.herd.A[i].Y;
+				if (x * x + y * y > far * far) return AnimalWorld(h, i);
+				x /= R; y /= R;
+				return o + (R + Altitude(h, i)) * (up * (1 - (x * x + y * y) / 2) + east * (x * (1 - y * tan)) + north * (y + x * x * tan / 2));
+			}
+			internal static double Check(LiveHerd h) { var a = new Axes(h); double w = 0; for (int i = 0; i < h.herd.A.Length; i++) w = Math.Max(w, (a.At(h, i) - AnimalWorld(h, i)).magnitude); return w; }   // for the in-game test: m off the exact way
 		}
 
 		readonly Ecosystem eco = new Ecosystem();
 		readonly List<LiveHerd> herds = new List<LiveHerd>();
 		readonly Dictionary<string, LiveHerd> live = new Dictionary<string, LiveHerd>();
 		readonly HashSet<string> empty = new HashSet<string>();
+		readonly Dictionary<string, int> waiting = new Dictionary<string, int>();   // cells with a herd (this many) but no room for it: biome, slope and sea worked out again each second cost 9 ms
 		static readonly Matrix4x4[] batch = new Matrix4x4[1023];
 		readonly Plane[] frustum = new Plane[6];
 		readonly List<KeyValuePair<double, KeyValuePair<LiveHerd, int>>> nearCandidates = new List<KeyValuePair<double, KeyValuePair<LiveHerd, int>>>();
@@ -722,13 +745,16 @@ namespace KerbinFauna
 				if (verts * k > budget) { clips.Remove(c); skipped.Add(c); } else budget -= verts * k;
 			}
 			if (skipped.Count > 0) Debug.Log("[KerbinFauna] " + s.Name + ": too heavy for far-tier animation of " + string.Join(", ", skipped.ToArray()) + " (" + verts + " vertices); far animals keep the idle pose there");
+			// feeding on the spot, from what is left: never at the cost of a gait
+			int feed = v.graze != null && pa[v.graze] != null && !clips.Contains(v.graze) && verts > 0 ? Math.Min(most, budget / verts) : 0;
+			if (feed > 0) clips.Add(v.graze);
 			var bones = new Dictionary<string, Transform>();
 			foreach (Transform t in probe.GetComponentsInChildren<Transform>(true)) if (!bones.ContainsKey(t.name)) bones[t.name] = t;
 			foreach (string c in clips)
 			{
 				AnimationState st = pa[c];
 				bool held = c == v.rest && v.restHold >= 0f || c == v.die;   // one frame: the lying pose
-				int n = held ? 1 : all > 0 ? all : c == v.glide ? 1 : 4;
+				int n = held ? 1 : c == v.graze && feed > 0 ? feed : all > 0 ? all : c == v.glide ? 1 : 4;
 				var f = new Flip { length = st.length, frames = new List<DrawPart>[n], draw = new List<Drawn>[n] };
 				foreach (AnimationState o in pa) { o.enabled = false; o.weight = 0f; }
 				st.enabled = true; st.weight = 1f;
@@ -909,7 +935,7 @@ namespace KerbinFauna
 				LiveHerd h = herds[i];
 				if (h.body != b || (b.GetWorldSurfacePosition(h.lat0, h.lon0, double.IsNaN(h.floor) && !h.herd.Aloft ? ground : v.altitude) - vp).magnitude > despawnRadius || Math.Abs(v.altitude - h.floor) > despawnRadius) Despawn(i);   // in a layer: across at the craft's height, and up or down to its floor
 			}
-			if (frameBody != b) { empty.Clear(); frameBody = b; bodySince = Time.time; Want(b, v, true); }
+			if (frameBody != b) { empty.Clear(); waiting.Clear(); frameBody = b; bodySince = Time.time; Want(b, v, true); }
 			// the worlds ahead on the craft's path (an encounter on the map): their animals load long before arrival
 			ahead.Clear();
 			for (Orbit o = v.orbit?.nextPatch; o != null && o.activePatch; o = o.nextPatch) if (o.referenceBody != null && o.referenceBody != b && ahead.Add(o.referenceBody.bodyName)) Want(o.referenceBody, null, false);
@@ -980,6 +1006,10 @@ namespace KerbinFauna
 		void TrySpawn(CelestialBody b, SpeciesDef s, string key, int la, int lo, double cellDeg)
 		{
 			if (!visuals.ContainsKey(s)) return;   // its model is still in the queue: later (not empty)
+			int alive = 0, most = (int)(maxAnimals * Detailed);
+			foreach (LiveHerd o in herds) alive += o.herd.AliveCount;
+			bool Full(int n) => n > most ? alive >= most : alive + n > most;   // a herd made bigger than that (the editor) comes whole
+			if (waiting.TryGetValue(key, out int waits)) { if (Full(waits)) return; waiting.Remove(key); }
 			int seed = Catalogue.Seed(key);
 			var rng = new System.Random(seed);
 			double lat = (la + rng.NextDouble()) * cellDeg, lon = (lo + rng.NextDouble()) * cellDeg;
@@ -991,10 +1021,7 @@ namespace KerbinFauna
 			double bot = 0, top = 0;
 			bool outOfLayer = layer != null && layer.Heights(b.bodyName, out bot, out top) && (v?.altitude < bot - spawnRadius || v?.altitude > top + spawnRadius);
 			if (v != null && (layer != null && !b.hasSolidSurface ? outOfLayer : (layer == null || outOfLayer) && v.heightFromTerrain > spawnRadius)) return;   // over ground a layer flier also rests below   // out of reach of where it lives: maybe later (not empty)
-			int alive = 0;
-			foreach (LiveHerd o in herds) alive += o.herd.AliveCount;
-			int most = (int)(maxAnimals * Detailed);
-			if (count > most ? alive >= most : alive + count > most) return;   // full: try again next second. A herd made bigger than that (the editor) comes whole
+			if (Full(count)) { waiting[key] = count; return; }   // try again next second
 			Spawn(b, s, key, lat, lon, count, seed, layer);
 		}
 
@@ -1028,7 +1055,7 @@ namespace KerbinFauna
 			Project(b, lat, lon, out double ox, out double oy);
 			h.member = eco.Add(herd, s, h, ox, oy);
 			h.ground = new double[count]; h.sampledX = new double[count]; h.sampledY = new double[count]; h.slopeX = new double[count]; h.slopeY = new double[count]; h.sampledT = new double[count]; h.shownAlt = new float[count]; h.near = new NearModel[count]; h.phase = new float[count];
-			for (int i = 0; i < count; i++) Sample(h, i);
+			for (int i = 0; i < count; i++) { Sample(h, i); h.phase[i] = Mathf.Repeat(i * 0.618f, 1f); }
 			h.lift = new float[count];
 			for (int i = 0; i < count; i++) h.shownAlt[i] = (float)h.ground[i];
 			if (Planetarium.fetch != null && Planetarium.fetch.Sun != null) Daylight(h);   // a herd met at night starts asleep, not awake for half a second
@@ -1392,7 +1419,7 @@ namespace KerbinFauna
 				CelestialBody b = h.body;
 				Vector3d o = HerdWorld(h, 0, 0);
 				Vector3 east = ((Vector3)(HerdWorld(h, 1, 0) - o)).normalized, north = ((Vector3)(HerdWorld(h, 0, 1) - o)).normalized;
-				Visual vis = visuals[h.sp];
+				Visual vis = visuals[h.sp]; var axes = new Axes(h); double nearest = double.MaxValue;
 				h.grow = Mathf.Min(1, h.grow + dt / 4);
 				float size = (float)Math.Max(h.sp.Length, h.sp.Height), reach = size * 0.6f + (Shadows ? (float)h.sp.Height * 3f : 0f);   // + its shadow
 				for (int i = 0; i < h.herd.A.Length; i++)
@@ -1406,8 +1433,8 @@ namespace KerbinFauna
 					if (h.herd.Posts != null || h.lift[i] > 0) h.lift[i] = Mathf.MoveTowards(h.lift[i], (float)(h.herd.Posts?.Lift(a) ?? 0), 4 * dt);
 					double g = GroundNow(h, i) + h.lift[i], lag = h.sp.Stats.Medium == Medium.Air ? Math.Min(1, a.Z / 10) : 0;
 					h.shownAlt[i] = lag > 0 ? (float)(h.shownAlt[i] + (g - h.shownAlt[i]) * Math.Min(1, dt / lag)) : (float)g;
-					Vector3d p = AnimalWorld(h, i);
-					double d = (p - camPos).magnitude;
+					Vector3d p = axes.At(h, i);
+					double d = (p - camPos).magnitude; nearest = Math.Min(nearest, d);
 					// culling: out of the view (with its shadow) or too small to see, nothing more is worked out for it this frame
 					bool seen = cam == null || (d - reach < fogFar && size / Math.Max(d, 1e-3) >= minAngle && GeometryUtility.TestPlanesAABB(frustum, new Bounds((Vector3)p, Vector3.one * (2f * reach))));
 					if (h.near[i] != null)
@@ -1429,6 +1456,10 @@ namespace KerbinFauna
 					if (h.near[i] != null) { Detail(vis, h.near[i], share); Pose(h, i, (Vector3)p, rot); continue; }
 					FarOne(h, i, vis, Lods.Pick(share, vis.levels.Count - 1), Matrix4x4.TRS((Vector3)p, rot, Vector3.one * Mathf.Max(h.grow, 0.01f) * SizeOf(h, i)) * vis.fix, dt);
 				}
+				// a calm herd beyond 500 m is stepped 20 times a second, beyond 1200 m 10 times: at a walk that is under a third of a pixel a step.
+				// Through a long lens it is near
+				nearest *= cam != null ? Math.Tan(cam.fieldOfView * Math.PI / 360) / 0.577 : 0;
+				h.member.Every = h.behaviour != null || nearest < 500 ? 0 : nearest < 1200 ? 0.05 : 0.1;
 			}
 			UpdateNear();
 			foreach (Visual v in visuals.Values) DrawFar(v, Shadows ? ShadowCastingMode.On : ShadowCastingMode.Off, drawLayer);
@@ -1439,11 +1470,12 @@ namespace KerbinFauna
 		{
 			var at = new Drawn { at = m, tint = h.tint != null ? h.tint[i] : new Vector4(1, 1, 1, 0) };
 			float speed = 0f;
-			string clip = vis.flips.Count > 0 || vis.levels.Count > 1 ? Clip(h, i, vis, c => vis.Far(level, c) != null, out speed) : null;
+			string clip = vis.flips.Count > 0 || vis.levels.Count > 1 ? Clip(h, i, vis, null, level, out speed) : null;
 			if (h.herd.A[i].Carcass && vis.die != null && vis.Far(level, vis.die) is Level dead) dead.flips[vis.die].draw[0].Add(at);
 			else if (clip != null && speed > 0f && vis.Far(level, clip) is Level lv)   // standing: the idle pose
 			{
 				Flip flip = lv.flips[clip];
+				if (clip == vis.graze) speed *= 0.9f + 0.2f * Mathf.Repeat(i * 0.618f, 1f);   // each at its own pace, as close up
 				h.phase[i] = Mathf.Repeat(h.phase[i] + dt * speed / SizeOf(h, i) / Mathf.Max(flip.length, 0.05f), 1f);   // a bigger one's longer strides: fewer a second
 				flip.draw[(int)(h.phase[i] * flip.frames.Length) % flip.frames.Length].Add(at);
 			}
@@ -1992,14 +2024,14 @@ namespace KerbinFauna
 		void UpdateNear()
 		{
 			nearCandidates.Sort((p, q) => p.Key.CompareTo(q.Key));
-			var keep = new HashSet<KeyValuePair<LiveHerd, int>>();
-			for (int k = 0; k < nearCandidates.Count && k < nearMax * Detailed; k++) keep.Add(nearCandidates[k].Value);
+			int keep = Math.Min(nearCandidates.Count, (int)Math.Ceiling(nearMax * Detailed));
+			for (int k = 0; k < keep; k++) { LiveHerd h = nearCandidates[k].Value.Key; (h.keep ?? (h.keep = new int[h.near.Length]))[nearCandidates[k].Value.Value] = Time.frameCount; }
 			foreach (LiveHerd h in herds)
 				for (int i = 0; i < h.near.Length; i++)
-					if (h.near[i] != null && !keep.Contains(new KeyValuePair<LiveHerd, int>(h, i))) Release(h, i);
-			foreach (var hi in keep)
+					if (h.near[i] != null && (h.keep == null || h.keep[i] != Time.frameCount)) Release(h, i);
+			for (int k = 0; k < keep; k++)
 			{
-				LiveHerd h = hi.Key; int i = hi.Value;
+				LiveHerd h = nearCandidates[k].Value.Key; int i = nearCandidates[k].Value.Value;
 				if (h.near[i] != null) continue;
 				Visual vis = visuals[h.sp];
 				NearModel m = vis.pool.Count > 0 ? vis.pool.Pop() : MakeNear(vis);
@@ -2071,13 +2103,15 @@ namespace KerbinFauna
 				m.anim[last].time = last == vis.die ? Mathf.Min((float)dead.Timer, m.anim[last].length * 0.999f) : 0f;
 				return;
 			}
-			string clip = Clip(h, i, vis, c => m.anim[c] != null, out float speed);
+			string clip = Clip(h, i, vis, m.anim, 0, out float speed);
 			if (clip == null) return;
 			Ground(m, vis, p, rot, clip, m.clip == null, k);
 			// standing about, each keeps its own time: its own start in the clip and 0.9 to 1.1 of its pace (a herd dipped its heads in step)
 			bool own = clip != vis.rest && clip != vis.walk && (clip == vis.idle || clip == vis.graze || clip == vis.eat);
 			float beat = own ? Mathf.Repeat(k * 97f + i * 0.618f, 1f) : 0f;
-			if (m.clip != clip) { if (clip == vis.rest) m.anim[clip].normalizedTime = 0f; else if (own) m.anim[clip].normalizedTime = beat; m.anim.CrossFade(clip, 0.3f); m.clip = clip; }
+			// come near it goes on where the far one was in the clip, and the other way round
+			if (m.clip != clip) { if (clip == vis.rest) m.anim[clip].normalizedTime = 0f; else if (m.clip == null) m.anim[clip].normalizedTime = h.phase[i]; else if (own) m.anim[clip].normalizedTime = beat; m.anim.CrossFade(clip, 0.3f); m.clip = clip; }
+			else h.phase[i] = Mathf.Repeat(m.anim[clip].normalizedTime, 1f);
 			m.anim[clip].speed = own ? speed * (0.9f + 0.2f * beat) : speed / k;   // a bigger one's longer strides: fewer a second for the same speed
 			if (clip == vis.rest && vis.restHold >= 0f && m.anim[clip].normalizedTime >= vis.restHold) { m.anim[clip].speed = 0f; m.anim[clip].normalizedTime = vis.restHold; }   // lain down: stays down
 			if (speed == 0f && clip == vis.walk) m.anim[clip].normalizedTime = vis.standPhase;   // standing on the walk clip: its level-feet pose
@@ -2096,9 +2130,10 @@ namespace KerbinFauna
 			t.SetPositionAndRotation(at + tilt * (t.position - at) + rot * Vector3.up * m.lift.x * k, tilt * t.rotation);
 		}
 
-		// which clip an animal plays and how fast (near models and the far flipbooks alike); has: the model has that clip
-		static string Clip(LiveHerd h, int i, Visual vis, Func<string, bool> has, out float speed)
+		// which clip an animal plays and how fast: a near model's, of those it has, or (null) of those the far tier has at that level
+		static string Clip(LiveHerd h, int i, Visual vis, Animation near, int level, out float speed)
 		{
+			bool has(string c) => near != null ? near[c] != null : vis.Far(level, c) != null;
 			Animal a = h.herd.A[i];
 			string clip; speed = 1f;
 			if ((Herd.Airborne(a) || a.Z > 0 && a.VZ > 0.1) && vis.fly != null)   // leaving the ground it flaps from the first centimetre (it floated up standing)

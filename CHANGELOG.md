@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.0 (not released)
+
+- Grazing animals stay in one spot longer and move on a few steps at a time. They used to walk about three quarters of the time.
+- Animals far off graze too, each at its own pace. They used to stand like statues.
+- Something that stays near is stared at once. After that the animals feed again and look up at it in turns, until it comes nearer.
+- Hunters stand next to each other at a kill, no longer inside one another, and don't all stop eating at the same moment.
+- Calm animals turn slowly.
+- Less work each frame: herds far off are worked out less often, the ground under a herd is looked up once, and a full scene no longer
+  stutters every second.
+
 ## 1.2.0 "Living herds"
 
 - A variant's colour shows on fish schools and bird flocks too.

@@ -14,6 +14,9 @@ namespace KerbinFauna.Logic
 			public object Tag;                // game side data
 			public double OffsetX, OffsetY;   // herd frame -> shared frame
 			public bool OwnsMotion;           // its own behaviour (a pack's code) moves it: the herd's step is left out
+			public double Every;              // s between its steps while nothing much happens (0: every frame), for herds far from the eye
+			internal double Owed;             // s it hasn't been stepped
+			internal double X, Y, Reach = double.PositiveInfinity;   // its animals lie within Reach of here (its own frame), at most half a second ago
 			internal int Serial;
 		}
 
@@ -28,7 +31,7 @@ namespace KerbinFauna.Logic
 
 		public Member Add(Herd h, SpeciesDef s, object tag, double offX, double offY)
 		{
-			var m = new Member { Herd = h, Species = s, Tag = tag, OffsetX = offX, OffsetY = offY, Serial = ++serials };
+			var m = new Member { Herd = h, Species = s, Tag = tag, OffsetX = offX, OffsetY = offY, Serial = ++serials }; m.Owed = m.Serial % 5 * 0.02;   // far herds take turns
 			if (s.Stats.Diet == Diet.Predator)
 			{
 				h.FindPrey = (double x, double y, double r, out double px, out double py, out double pz, out double vx, out double vy, out long id, out bool charge) => FindPrey(m, x, y, r, out px, out py, out pz, out vx, out vy, out id, out charge);
@@ -42,29 +45,52 @@ namespace KerbinFauna.Logic
 
 		public void Step(double dt, double time)
 		{
-			foreach (Member m in Members) if (!m.OwnsMotion) m.Herd.Step(dt, time);
+			foreach (Member m in Members)
+			{
+				if (m.OwnsMotion) continue;
+				if (m.Every <= 0) m.Owed = 0;   // just come near: what it was owed is a tenth of a second at most
+				m.Owed += dt;
+				if (m.Every > 0 && !m.Herd.Busy && m.Owed < m.Every) continue;
+				for (; m.Owed > 1e-9; m.Owed -= Math.Min(m.Owed, 0.1)) m.Herd.Step(Math.Min(m.Owed, 0.1), time - Math.Max(0, m.Owed - 0.1));
+				m.Owed = 0;
+			}
 			coupleTimer -= dt;
 			if (coupleTimer > 0) return;
 			coupleTimer = 0.5;
+			foreach (Member m in Members) Circle(m);
 			// prey watch predators: a chase is seen at the full distances, a stalker late, an idle one only watched
 			foreach (Member p in Members)
 			{
 				if (p.Species.Stats.Diet != Diet.Predator) continue;
 				foreach (Member q in Members)
 				{
-					if (!Hunts(p.Species, q.Species) && !Feared(p.Species, q.Species)) continue;
+					if (Gap(p, q) > Math.Max(q.Species.Stats.AlertRadius, q.Species.Stats.FleeRadius) || !Hunts(p.Species, q.Species) && !Feared(p.Species, q.Species)) continue;
 					foreach (Animal a in p.Herd.A)
 					{
 						if (!a.Alive || a.State == AnimalState.Rest) continue;   // one asleep alarms nobody (a herd stared at it all day)
 						double x = a.X + p.OffsetX - q.OffsetX, y = a.Y + p.OffsetY - q.OffsetY;
-						if (p.Species.Stats.Medium == Medium.Air && Herd.Airborne(a)) { if (a.State == AnimalState.Chase) q.Herd.Threaten(x, y, 8, 0, 0.75); }   // soaring it scares nothing; a stoop from above is seen a little late (offline: a quarter of the dives on dunewings end in a kill, as raptors')
-						else if (a.State == AnimalState.Chase) q.Herd.Threaten(x, y, 8);
-						else if (a.State == AnimalState.Stalk) q.Herd.Threaten(x, y, 8, 0, StalkSeenMin + rng.NextDouble() * (StalkSeenMax - StalkSeenMin));
+						if (p.Species.Stats.Medium == Medium.Air && Herd.Airborne(a)) { if (a.State == AnimalState.Chase) q.Herd.Threaten(x, y, 8, 0, 0.75, hold: true); }   // soaring it scares nothing; a stoop from above is seen a little late (offline: a quarter of the dives on dunewings end in a kill, as raptors')
+						else if (a.State == AnimalState.Chase) q.Herd.Threaten(x, y, 8, hold: true);
+						else if (a.State == AnimalState.Stalk) q.Herd.Threaten(x, y, 8, 0, StalkSeenMin + rng.NextDouble() * (StalkSeenMax - StalkSeenMin), hold: true);
 						else q.Herd.Threaten(x, y, 5, 0, 0.5, true);
 					}
 				}
 			}
 		}
+
+		static void Circle(Member m)
+		{
+			double x = 0, y = 0, r = 0; int n = 0;
+			foreach (Animal a in m.Herd.A) if (a.Alive) { x += a.X; y += a.Y; n++; }
+			if (n == 0) { m.Reach = double.NegativeInfinity; return; }
+			m.X = x / n; m.Y = y / n;
+			foreach (Animal a in m.Herd.A) if (a.Alive) r = Math.Max(r, (a.X - m.X) * (a.X - m.X) + (a.Y - m.Y) * (a.Y - m.Y));
+			m.Reach = Math.Sqrt(r);
+		}
+
+		// m between the two herds' nearest animals, at least
+		static double Gap(Member p, Member q) => Herd.Dist(p.X + p.OffsetX - q.X - q.OffsetX, p.Y + p.OffsetY - q.Y - q.OffsetY) - p.Reach - q.Reach;
+
 		/// <summary>A sound of `level` dB at 1 m from (x, y) in the shared frame, heard in air or under water.</summary>
 		public void Hear(double x, double y, double level, bool underwater, double up = 0)
 		{
@@ -110,7 +136,7 @@ namespace KerbinFauna.Logic
 			double sx = x + p.OffsetX, sy = y + p.OffsetY, best = radius;
 			foreach (Member q in Members)
 			{
-				if (!Hunts(p.Species, q.Species)) continue;
+				if (Herd.Dist(q.X + q.OffsetX - sx, q.Y + q.OffsetY - sy) - q.Reach - 20 > best || !Hunts(p.Species, q.Species)) continue;   // 20 m: what anything moves in half a second
 				for (int i = 0; i < q.Herd.A.Length; i++)
 				{
 					Animal a = q.Herd.A[i];

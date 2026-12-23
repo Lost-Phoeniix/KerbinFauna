@@ -3094,7 +3094,7 @@ namespace KerbinFauna
 					}
 					else
 					{
-						string c = vis.flips.Count > 0 ? Clip(h, i, vis, x => vis.flips.ContainsKey(x), out float sp) : null;
+						string c = vis.flips.Count > 0 ? Clip(h, i, vis, null, 0, out float sp) : null;
 						if (c != null && vis.flips.ContainsKey(c)) farFlip++; else { farStill++; bad.Add(h.sp.Name + " far"); }
 					}
 				}
