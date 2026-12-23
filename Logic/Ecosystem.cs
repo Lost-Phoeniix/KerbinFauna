@@ -52,10 +52,10 @@ namespace KerbinFauna.Logic
 				if (p.Species.Stats.Diet != Diet.Predator) continue;
 				foreach (Member q in Members)
 				{
-					if (!Hunts(p.Species, q.Species)) continue;
+					if (!Hunts(p.Species, q.Species) && !Feared(p.Species, q.Species)) continue;
 					foreach (Animal a in p.Herd.A)
 					{
-						if (!a.Alive) continue;
+						if (!a.Alive || a.State == AnimalState.Rest) continue;   // one asleep alarms nobody (a herd stared at it all day)
 						double x = a.X + p.OffsetX - q.OffsetX, y = a.Y + p.OffsetY - q.OffsetY;
 						if (p.Species.Stats.Medium == Medium.Air && Herd.Airborne(a)) { if (a.State == AnimalState.Chase) q.Herd.Threaten(x, y, 8, 0, 0.75); }   // soaring it scares nothing; a stoop from above is seen a little late (offline: a quarter of the dives on dunewings end in a kill, as raptors')
 						else if (a.State == AnimalState.Chase) q.Herd.Threaten(x, y, 8);
@@ -66,10 +66,10 @@ namespace KerbinFauna.Logic
 			}
 		}
 		/// <summary>A sound of `level` dB at 1 m from (x, y) in the shared frame, heard in air or under water.</summary>
-		public void Hear(double x, double y, double level, bool underwater)
+		public void Hear(double x, double y, double level, bool underwater, double up = 0)
 		{
 			foreach (Member m in Members)
-				if ((m.Species.Stats.Medium == Medium.Water || m.Species.SeaFloor) == underwater) m.Herd.Hear(x - m.OffsetX, y - m.OffsetY, level, underwater ? Noise.WaterAbsorb : Noise.AirAbsorb);
+				if ((m.Species.Stats.Medium == Medium.Water || m.Species.SeaFloor) == underwater) m.Herd.Hear(x - m.OffsetX, y - m.OffsetY, level, underwater ? Noise.WaterAbsorb : Noise.AirAbsorb, up);
 		}
 
 		/// <summary>Prey on its list that a land predator can run down: its top speed (measured from the clips in game) at least 1.1 times
@@ -79,14 +79,18 @@ namespace KerbinFauna.Logic
 		public static bool Hunts(SpeciesDef predator, SpeciesDef prey) =>
 			!prey.Unique && Catalogue.Eats(predator, prey) && (predator.Stats.Medium == Medium.Air ? prey.Stats.Medium != Medium.Water && !prey.SeaFloor && prey.Mass <= predator.Mass : predator.Stats.Medium == Medium.Water || prey.SeaFloor == predator.SeaFloor && prey.Stats.RunSpeed <= 0.9 * predator.Stats.RunSpeed);   // a walker on the sea bed and one on land never meet
 
+		/// <summary>A land predator that eats this prey but can't run it down: it never hunts it, yet the prey watches it.</summary>
+		public static bool Feared(SpeciesDef predator, SpeciesDef prey) =>
+			predator.Stats.Medium == Medium.Land && prey.Stats.Medium != Medium.Water && prey.SeaFloor == predator.SeaFloor && !prey.Unique && Catalogue.Eats(predator, prey);
+
 		/// <summary>A land predator takes only prey on the ground; a water predator only swimmers; a flying one both birds and land animals.</summary>
 		public static bool Reachable(SpeciesStats pred, SpeciesStats prey, in Animal a) =>
 			pred.Medium == Medium.Water ? prey.Medium == Medium.Water : prey.Medium != Medium.Water && (pred.Medium == Medium.Air || !Herd.Airborne(a));
 
 		/// <summary>A threat in the shared frame (a craft, another mod's creature); `scale` shrinks the distances (a craft they are used to).</summary>
-		public void Threaten(double x, double y, double seconds, double radius = 0, double scale = 1)
+		public void Threaten(double x, double y, double seconds, double radius = 0, double scale = 1, bool alertOnly = false, double up = 0)
 		{
-			foreach (Member m in Members) m.Herd.Threaten(x - m.OffsetX, y - m.OffsetY, seconds, radius, scale);
+			foreach (Member m in Members) m.Herd.Threaten(x - m.OffsetX, y - m.OffsetY, seconds, radius, scale, alertOnly, up);
 		}
 
 		/// <summary>The lead (m) a land predator starting from a creep can make up on this prey before it is spent: its extra speed over the

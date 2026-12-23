@@ -14,6 +14,8 @@ Copy-Item -Recurse "$PSScriptRoot\GameData\*" $dst
 # In a fresh clone, put the fauna.bundle of a release zip next to this script.
 $bundle = "$PSScriptRoot\..\..\work\kk\fauna-bundle\fauna.bundle", "$PSScriptRoot\fauna.bundle" | Where-Object { Test-Path $_ } | Select-Object -First 1
 if ($bundle) { Copy-Item $bundle "$dst\fauna.bundle" } elseif ($Zip) { throw 'no fauna.bundle: a release needs the models' } else { Write-Warning 'no fauna.bundle: placeholders only' }
+# measured with another bundle, every model would be measured again at a player's first start
+if ($Zip -and -not (Select-String -Quiet -SimpleMatch "// bundle $((Get-FileHash $bundle -Algorithm SHA1).Hash)" "$PSScriptRoot\GameData\measured.txt")) { throw 'GameData\measured.txt was made with another fauna.bundle: see its first lines' }
 # KSP Retooled's (Unity 6) builds of it, by work\kk\fauna-tools\build-fauna-bundle6.ps1; FaunaWorld.ForThisUnity picks one there
 $six = Get-ChildItem "$PSScriptRoot\..\..\work\kk\fauna-bundle6\fauna-unity6-*.bundle" -ErrorAction SilentlyContinue
 if ($six) { Copy-Item $six.FullName $dst }

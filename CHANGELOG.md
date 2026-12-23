@@ -23,6 +23,17 @@
 - Animals have sounds: they call now and then (more at dawn and dusk), give alarm when they flee, and up close you hear steps and
   wingbeats. They get quieter with distance and in thin air, and nothing is heard in a vacuum. "Animal sounds" in the difficulty
   settings turns them off; their volume follows KSP's Ambience setting.
+- Animals notice a Kerbal on foot: walking, they look up from a quarter of the distance at which they notice a craft, and run from an
+  eighth of the distance at which they flee from one; running, from twice that. They let one who stands still be.
+- Animals watch hunters that are too slow to catch them, too (striders ignored a gloamer walking through the herd). A sleeping hunter
+  alarms nobody.
+- A plane's height counts: high above, it no longer scares the animals below as if it were on the ground.
+- A herd no longer moves in step: heads go up one after the other, and each animal grazes at its own pace and shows when it looks round.
+- Birds stay at the same height when they change between flapping and gliding (they jumped by up to 1.1 m), and lifting off a
+  hillside they level out as they climb instead of snapping upright. The flitter's beak is shut.
+- Fixed: the first start after an install measured every animal again (1.1.0 shipped old measurements).
+- With Parallax, "The Cold Ocean" and "Cold Shores" have animals.
+- Fixed: two alert animals side by side pushed each other along; migrating flocks far below the camera were made and dropped all the time.
 - For creators: give your animal sounds on the editor's new Sounds page or with a `SOUND` node, from your own `.ogg` or `.wav` or from
   435 ready-made ones that come with the mod, free to use and pass on. They go into animal packs too.
 - For creators: `maxCoast` keeps a creature near the sea; `seaFloor = true` makes a walker live on the sea bed; `unique = true`

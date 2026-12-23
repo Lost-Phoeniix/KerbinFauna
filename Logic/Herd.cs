@@ -41,6 +41,7 @@ namespace KerbinFauna.Logic
 		public double TargetX, TargetY, Timer, Stamina;
 		public double Scan;                            // s left of a head-up look while grazing
 		public double UpX, UpY;                        // uphill direction (unit, or 0 on flat ground), refreshed once a second in flight
+		public double Notice;                          // s until it notices what alarms the others (0: nothing)
 		public double Detour;                          // flee heading along an edge; 9 = way is open, 10 = trapped
 		public double Lane;                            // -1..1: this one's place in the flock's height band / the school's depth band
 		public double Lunge;                           // swimmer's strike: s left of it (> 0), or s left to recover from a miss (< 0)
@@ -175,26 +176,29 @@ namespace KerbinFauna.Logic
 		}
 
 		/// <summary>A sound of `level` dB (at 1 m) from (x, y): loud enough where the nearest animal is, they look up, or bolt.</summary>
-		public void Hear(double x, double y, double level, double absorb)
+		public void Hear(double x, double y, double level, double absorb, double up = 0)
 		{
 			double near = double.MaxValue;
-			foreach (var a in A) if (a.Alive) near = Math.Min(near, Dist(a.X - x, a.Y - y));
+			foreach (var a in A) if (a.Alive) near = Math.Min(near, Away(a, x, y, up));
 			if (near == double.MaxValue) return;
 			double heard = Noise.At(level, near, absorb);
-			if (heard >= S.FleeNoise) Threaten(x, y, 8, near + 1);
-			else if (heard >= S.AlertNoise) Threaten(x, y, 5, near + 1, 1, true);
+			if (heard >= S.FleeNoise) Threaten(x, y, 8, near + 1, 1, false, up);
+			else if (heard >= S.AlertNoise) Threaten(x, y, 5, near + 1, 1, true, up);
 		}
+
+		// m from an animal to a threat `up` m over the ground (0: on it, the animals' own height left out)
+		static double Away(in Animal a, double x, double y, double up) => up > 0 ? Dist(Dist(a.X - x, a.Y - y), up - a.Z) : Dist(a.X - x, a.Y - y);
 
 		/// <summary>A threat at (x, y). Within the flee distance the herd bolts (fliers take off); within the alert distance they stop
 		/// and watch it. A lying herd notices late, a grazing herd with every head down a little late. `scale` shrinks both distances
-		/// (a stalking predator is noticed late); `alertOnly` never makes them run.</summary>
-		public void Threaten(double x, double y, double seconds, double radius = 0, double scale = 1, bool alertOnly = false)
+		/// (a stalking predator is noticed late); `alertOnly` never makes them run; `up`: m over the ground.</summary>
+		public void Threaten(double x, double y, double seconds, double radius = 0, double scale = 1, bool alertOnly = false, double up = 0)
 		{
 			bool asleep = true;
 			foreach (var a in A) if (a.Alive && a.State != AnimalState.Rest) asleep = false;
 			scale *= asleep ? 0.6 : Watchful() ? 1 : 0.75;
 			double near = double.MaxValue; int first = -1;
-			for (int i = 0; i < A.Length; i++) if (A[i].Alive && Dist(A[i].X - x, A[i].Y - y) < near) { near = Dist(A[i].X - x, A[i].Y - y); first = i; }
+			for (int i = 0; i < A.Length; i++) if (A[i].Alive && Away(A[i], x, y, up) < near) { near = Away(A[i], x, y, up); first = i; }
 			if (first < 0) return;
 			bool fleeing = false;
 			foreach (var a in A) if (a.Alive && a.State == AnimalState.Flee) fleeing = true;
@@ -209,7 +213,7 @@ namespace KerbinFauna.Logic
 					// one that hasn't seen the threat itself reacts when the bolt reaches it from the first to see it
 					double react = A[i].State == AnimalState.Rest ? 1 + rng.NextDouble() : 0.2 + rng.NextDouble() * 0.5;
 					if (Airborne(A[i])) react = 0;   // already flying: just veers off
-					if (Dist(A[i].X - x, A[i].Y - y) >= flee) react += Dist(A[i].X - A[first].X, A[i].Y - A[first].Y) / AlarmSpeed;
+					if (Away(A[i], x, y, up) >= flee) react += Dist(A[i].X - A[first].X, A[i].Y - A[first].Y) / AlarmSpeed;
 					A[i].Timer = react; A[i].State = AnimalState.Flee; A[i].Detour = 9; A[i].Settle = false;
 				}
 			}
@@ -220,8 +224,8 @@ namespace KerbinFauna.Logic
 				{
 					AnimalState st = A[i].State;
 					if (!A[i].Alive || Airborne(A[i]) || (st != AnimalState.Graze && st != AnimalState.Walk && st != AnimalState.Rest && st != AnimalState.Alert)) continue;
-					A[i].Timer = st != AnimalState.Alert ? 4 + rng.NextDouble() * 6 : Math.Max(A[i].Timer, 2);   // keeps watching while it is there
-					A[i].State = AnimalState.Alert; A[i].Settle = false;
+					if (st == AnimalState.Alert) A[i].Timer = Math.Max(A[i].Timer, 2);   // keeps watching while it is there
+					else if (A[i].Notice <= 0) A[i].Notice = 0.2 + rng.NextDouble() * 0.5 + Dist(A[i].X - A[first].X, A[i].Y - A[first].Y) / AlarmSpeed;   // it runs through the herd like a bolt
 				}
 			}
 		}
@@ -351,6 +355,7 @@ namespace KerbinFauna.Logic
 			ref Animal a = ref A[i];
 			double dx = 0, dy = 0, want = 0, z = CruiseZ(a);
 			a.Timer -= dt;
+			if (a.Notice > 0 && (a.Notice -= dt) <= 0 && (a.State == AnimalState.Graze || a.State == AnimalState.Walk || a.State == AnimalState.Rest)) { a.State = AnimalState.Alert; a.Timer = 4 + rng.NextDouble() * 6; a.Settle = false; }
 			if (a.State != AnimalState.Chase) a.Lunge = 0;   // a strike ends with the chase
 			if (S.Medium == Medium.Air && (a.State == AnimalState.Fly || a.State == AnimalState.Land || a.State == AnimalState.Flee || a.State == AnimalState.Stalk || a.State == AnimalState.Chase))
 			{
@@ -784,6 +789,7 @@ namespace KerbinFauna.Logic
 			if (px == 0 && py == 0) return;
 			double len = Dist(dx, dy);
 			if (len > 1e-6) { dx /= len; dy /= len; }
+			if (A[i].State == AnimalState.Alert) dx = dy = 0;   // straight apart, then it faces the threat again (two side by side walked at it together)
 			dx += px * 2; dy += py * 2;
 			want = Math.Max(want, S.WalkSpeed * 0.6);
 		}

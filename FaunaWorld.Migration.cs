@@ -93,7 +93,8 @@ namespace KerbinFauna
 			{
 				Migration.Step(ref g.lat, ref g.lon, w.bearing, w.sp.Stats.FlySpeed * dt, b.Radius);
 				double d = (b.GetWorldSurfacePosition(g.lat, g.lon, b.GetAltitude(eye)) - eye).magnitude;
-				if (d < Migration.MakeAt) Make(w, g);
+				// at the height it will fly: judged by the ground distance alone, one far below the camera was made and dropped every other frame
+				if (d < Migration.MakeAt && (b.GetWorldSurfacePosition(g.lat, g.lon, Math.Max(0, b.TerrainAltitude(g.lat, g.lon)) + w.def.Height) - eye).magnitude < Migration.MakeAt) Make(w, g);
 				return d < Migration.ForgetAt;
 			}
 			Matrix4x4 toWorld = SchoolFrame(g.frame);

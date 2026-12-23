@@ -1278,15 +1278,25 @@ namespace KerbinFauna
 				if (v == null || v.mainBody != frameBody) continue;
 				Project(v.mainBody, v.latitude, v.longitude, out double x, out double y);
 				double level = VesselNoise(v), used = FaunaScenario.Tame.Scale(v.id);   // a base they are used to scares them from nearer only
+				double up = v.LandedOrSplashed ? 0 : Math.Max(0, v.radarAltitude);
 				// heard: engines, rotors and wheels, in air (not in vacuum) or, from a splashed craft, under water
 				if (hearing && (player == null || player.hearing))
 				{
-					if (level > 0 && v.staticPressurekPa / 101.325 > Noise.VacuumAtm) eco.Hear(x, y, level + FaunaScenario.Tame.Quieter(v.id), false);
+					if (level > 0 && v.staticPressurekPa / 101.325 > Noise.VacuumAtm) eco.Hear(x, y, level + FaunaScenario.Tame.Quieter(v.id), false, up);
 					if (level > 0 && (v.Splashed || v.altitude < 0)) eco.Hear(x, y, level + FaunaScenario.Tame.Quieter(v.id), true);
 				}
-				// seen: a moving craft (a still one, or a sneaking kerbal, does not scare them)
-				bool moving = VelocityOf(v).magnitude > vesselFleeSpeed || !(v.Landed || v.Splashed);
-				if (moving && v.altitude > -2) eco.Threaten(x, y, 8, 0, used);
+				// seen: a moving craft (a still one does not scare them)
+				double speed = VelocityOf(v).magnitude;
+				bool moving = speed > vesselFleeSpeed || !(v.Landed || v.Splashed);
+				if (v.isEVA && v.evaController != null && !v.evaController.JetpackDeployed && up < 5)
+				{
+					// a kerbal on foot, jumping or not: walking they look up from a quarter of the alert distance and run from an eighth of
+					// the flee distance, running from twice that; one standing still they let be
+					moving = speed > 0.3;
+					double foot = speed > 1.5 ? 2 : 1;
+					if (moving && v.altitude > -2) { eco.Threaten(x, y, 8, 0, 0.12 * foot * used); eco.Threaten(x, y, 5, 0, 0.25 * foot * used, true); }
+				}
+				else if (moving && v.altitude > -2) eco.Threaten(x, y, 8, 0, used, false, up);
 				FaunaScenario.Tame.See(v.id, !moving && level <= 0, Planetarium.GetUniversalTime(), v.mainBody.bodyName, v.latitude, v.longitude, v.mainBody.Radius);
 			}
 		}
@@ -1908,9 +1918,10 @@ namespace KerbinFauna
 		{
 			Animal a = h.herd.A[i];
 			Vector3 up = (Vector3)(p - h.body.position).normalized;
-			// on the ground the body lies in the ground's plane, so every foot touches it, uphill and down
-			if (h.sp.Stats.Medium == Medium.Land || !Herd.Airborne(a) && h.sp.Stats.Medium == Medium.Air)
-				up = (up - east * (float)h.slopeX[i] - north * (float)h.slopeY[i]).normalized;
+			// on the ground the body lies in the ground's plane, so every foot touches it, uphill and down; a flier levels out over its first
+			// half wingspan of height (switched at once, it snapped by the whole slope lifting off a hillside: 41 deg, 2026-12-23)
+			float lean = h.sp.Stats.Medium == Medium.Land ? 1 : h.sp.Stats.Medium == Medium.Air ? Mathf.Clamp01(1 - 2 * (float)a.Z / Mathf.Max((float)h.sp.Width, 0.1f)) : 0;
+			up = (up - (east * (float)h.slopeX[i] + north * (float)h.slopeY[i]) * lean).normalized;
 			Vector3 fwd = Vector3.ProjectOnPlane(east * (float)Math.Cos(a.Heading) + north * (float)Math.Sin(a.Heading), up).normalized;
 			// pitch with the climb, bank into the turn (tan bank = sideways acceleration / g)
 			double pitch = h.sp.Stats.Medium == Medium.Land ? 0 : Math.Max(a.State == AnimalState.Chase ? -60 : -35, Math.Min(35, Math.Atan2(a.VZ, Math.Max(a.Speed, Math.Max(0.5, h.sp.Stats.MinFlySpeed))) * Mathf.Rad2Deg));   // at most 35 deg, as the flock; speed floored at stall: lifting off slow, each small change of climb swung the body up to 22 deg in a frame
@@ -2063,8 +2074,11 @@ namespace KerbinFauna
 			string clip = Clip(h, i, vis, c => m.anim[c] != null, out float speed);
 			if (clip == null) return;
 			Ground(m, vis, p, rot, clip, m.clip == null, k);
-			if (m.clip != clip) { if (clip == vis.rest) m.anim[clip].normalizedTime = 0f; m.anim.CrossFade(clip, 0.3f); m.clip = clip; }
-			m.anim[clip].speed = speed / k;   // a bigger one's longer strides: fewer a second for the same speed
+			// standing about, each keeps its own time: its own start in the clip and 0.9 to 1.1 of its pace (a herd dipped its heads in step)
+			bool own = clip != vis.rest && clip != vis.walk && (clip == vis.idle || clip == vis.graze || clip == vis.eat);
+			float beat = own ? Mathf.Repeat(k * 97f + i * 0.618f, 1f) : 0f;
+			if (m.clip != clip) { if (clip == vis.rest) m.anim[clip].normalizedTime = 0f; else if (own) m.anim[clip].normalizedTime = beat; m.anim.CrossFade(clip, 0.3f); m.clip = clip; }
+			m.anim[clip].speed = own ? speed * (0.9f + 0.2f * beat) : speed / k;   // a bigger one's longer strides: fewer a second for the same speed
 			if (clip == vis.rest && vis.restHold >= 0f && m.anim[clip].normalizedTime >= vis.restHold) { m.anim[clip].speed = 0f; m.anim[clip].normalizedTime = vis.restHold; }   // lain down: stays down
 			if (speed == 0f && clip == vis.walk) m.anim[clip].normalizedTime = vis.standPhase;   // standing on the walk clip: its level-feet pose
 		}
@@ -2124,7 +2138,7 @@ namespace KerbinFauna
 					case AnimalState.Rest: clip = vis.rest ?? vis.idle; break;
 					case AnimalState.Alert: clip = vis.alert ?? vis.idle; break;
 					case AnimalState.Eat: clip = vis.eat ?? vis.graze ?? vis.idle; break;
-					case AnimalState.Graze: clip = vis.graze ?? vis.idle; break;
+					case AnimalState.Graze: clip = a.Scan > 0 ? vis.idle ?? vis.graze : vis.graze ?? vis.idle; break;   // its look round, head up
 					default: clip = vis.idle; break;
 				}
 			// a clip the model lacks: idle, else the walk held still while standing (a few models have only a walk)

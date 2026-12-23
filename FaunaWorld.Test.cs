@@ -104,7 +104,7 @@ namespace KerbinFauna
 			yield return WaitFor(() => HighLogic.LoadedSceneIsFlight && FlightGlobals.ready && FlightGlobals.ActiveVessel != null && FaunaWorld.Instance != null, 600f, "flight");
 			yield return new WaitForSecondsRealtime(5f);
 			Note(FaunaWorld.Instance.TestCatalogue());
-			foreach (string s in scenes.Split(',').Where(x => x.Trim() != "ksc")) if (s.Trim().StartsWith("obstacles", StringComparison.Ordinal)) yield return ObstacleScene(s.Trim()); else if (new[] { "strike", "push", "ram", "behaviour" }.Contains(s.Trim())) yield return ContactScene(s.Trim()); else if (s.Trim() == "window") yield return WindowScene(); else if (s.Trim() == "sound") yield return SoundScene(); else if (s.Trim() == "kit") yield return KitFlight(); else if (s.Trim() == "habit") yield return HabitScene(); else if (s.Trim() == "placement") yield return PlacementScene(); else if (s.Trim() == "habitsave") yield return HabitSaveScene(); else if (s.Trim() == "finder") yield return FinderScene(); else if (s.Trim() == "layers") yield return LayerFlight(); else if (s.Trim() == "load") yield return LoadScene(); else if (s.Trim() == "soi") yield return SoiFlight(); else if (s.Trim() != "editor" && s.Trim() != "swarms" && s.Trim() != "guide" && s.Trim() != "habitats" && s.Trim() != "text" && s.Trim() != "tour") yield return Scene(s.Trim());
+			foreach (string s in scenes.Split(',').Where(x => x.Trim() != "ksc")) if (s.Trim().StartsWith("obstacles", StringComparison.Ordinal)) yield return ObstacleScene(s.Trim()); else if (new[] { "strike", "push", "ram", "behaviour" }.Contains(s.Trim())) yield return ContactScene(s.Trim()); else if (s.Trim() == "window") yield return WindowScene(); else if (s.Trim() == "sound") yield return SoundScene(); else if (s.Trim() == "kit") yield return KitFlight(); else if (s.Trim() == "habit") yield return HabitScene(); else if (s.Trim() == "foot") yield return FootScene(); else if (s.Trim() == "placement") yield return PlacementScene(); else if (s.Trim() == "habitsave") yield return HabitSaveScene(); else if (s.Trim() == "finder") yield return FinderScene(); else if (s.Trim() == "layers") yield return LayerFlight(); else if (s.Trim() == "load") yield return LoadScene(); else if (s.Trim() == "soi") yield return SoiFlight(); else if (s.Trim() != "editor" && s.Trim() != "swarms" && s.Trim() != "guide" && s.Trim() != "habitats" && s.Trim() != "text" && s.Trim() != "tour") yield return Scene(s.Trim());
 			Finish();
 		}
 
@@ -697,6 +697,50 @@ namespace KerbinFauna
 		// animals get used to a base (Logic/Habituation.cs): the pod held still on land, 5 mossbacks at half their flee distance (57 m) each round;
 		// the pod "moves" for 3 s (its speed reading only, it stays held). New: they bolt. After 10 Kerbin days of time warp: they stay.
 		// Calm again after that scare, half of it is gone: at 62.5 % of the distances (72 m) they bolt again
+		// a kerbal on foot: standing still the striders let it be, walking 45 m off they look up, walking up to them they run
+		IEnumerator FootScene()
+		{
+			FaunaWorld w = FaunaWorld.Instance; CelestialBody b = FlightGlobals.GetHomeBody();
+			void Check(string what, bool ok) => Note((ok ? "  ok: " : "  WRONG: ") + what);
+			if (!Find(w, b, w.TestSpecies("strider"), b.GetLongitude(Planetarium.fetch.Sun.position) - 45, out double lat, out double lon)) { Note("== foot: WRONG: no spot"); yield break; }
+			Note("== foot: held on land at " + lat.ToString("F2", ci) + ", " + lon.ToString("F2", ci));
+			Vessel pod = FlightGlobals.ActiveVessel;
+			Hold(b, lat, lon, false); holdUpright = true; FaunaWorld.TestCraftVelocity = Vector3d.zero;
+			yield return Settle(w, 6f);
+			FlightEVA.fetch.spawnEVA(pod.GetVesselCrew()[0], pod.rootPart, pod.rootPart.airlock, true);
+			yield return WaitFor(() => FlightGlobals.ActiveVessel != null && FlightGlobals.ActiveVessel.isEVA, 30f, "EVA");
+			Vessel k = FlightGlobals.ActiveVessel;
+			Vector3d Up(Vector3d p) => (p - b.position).normalized;
+			Vector3d East(Vector3d p) => Vector3d.Exclude(Up(p), b.GetWorldSurfacePosition(b.GetLatitude(p), b.GetLongitude(p) + 0.01, 0) - b.GetWorldSurfacePosition(b.GetLatitude(p), b.GetLongitude(p), 0)).normalized;
+			Hold(b, lat, lon, false); yield return new WaitForSeconds(2f);
+			w.TestSpawn("strider", k.GetWorldPos3D() + East(k.GetWorldPos3D()) * 60, 12, true);
+			yield return new WaitForSeconds(4f);
+			Vector3d Near() => w.TestNearestAnimal("strider", k.GetWorldPos3D());
+			Vector3d K() => k.GetWorldPos3D();
+			// the camera `m` metres behind the kerbal, seen from the point halfway to the nearest strider
+			Vector3d Behind(double m) { Vector3d d = Vector3d.Exclude(Up(K()), K() - Near()); return d * 0.5 + d.normalized * m + Vector3d.Cross(Up(K()), d.normalized) * 2 + Up(K()) * 2.5; }
+			Vector3d Off(double back, double deg, double hgt) { Vector3d u = Up(K()), e = East(K()); return QuaternionD.AngleAxis(deg, u) * -e * back + u * hgt; }
+			int alert = 0, fled = 0;
+			IEnumerator Watch(double speed, float s) { alert = fled = 0; FaunaWorld.TestCraftVelocity = East(k.GetWorldPos3D()) * speed; for (float t = 0; t < s; t += 0.1f) { alert = Math.Max(alert, w.TestIn("strider", AnimalState.Alert)); fled = Math.Max(fled, w.TestIn("strider", AnimalState.Flee)); yield return new WaitForSeconds(0.1f); } }
+			void To(double d) { Vector3d n = Near(), at = n + Vector3d.Exclude(Up(n), k.GetWorldPos3D() - n).normalized * d; Hold(b, b.GetLatitude(at), b.GetLongitude(at), false); }
+			yield return Film("foot-graze", Near, t => Off(9, t * 4, 3), 10f);   // heads and steps out of time with each other
+			To(40); yield return Watch(0, 6f);
+			Check("standing still 40 m off: " + alert + " looked up, " + fled + " fled", alert == 0 && fled == 0);
+			To(25); StartCoroutine(Watch(0.8, 7f));
+			yield return Film("foot-walk", () => K() + (Near() - K()) * 0.5, t => Behind(5), 8f);
+			Check("walking 25 m off: " + alert + " of 12 looked up, " + fled + " fled", alert >= 6 && fled == 0);
+			FaunaWorld.TestCraftVelocity = Vector3d.zero; yield return new WaitForSeconds(12f);
+			To(9); StartCoroutine(Watch(0.8, 7f));
+			yield return Film("foot-close", () => K() + (Near() - K()) * 0.5, t => Behind(5), 8f);
+			Check("walking 9 m off: " + fled + " of 12 fled", fled >= 10);
+			// let go, with KSP's own reading of its speed: one that stands is no threat
+			holding = false; FaunaWorld.TestCraftVelocity = null;
+			var sv = new List<double>(); for (int i = 0; i < 240; i++) { sv.Add(k.srf_velocity.magnitude); yield return new WaitForSeconds(0.1f); }
+			Note("  let go, its speed each second: " + string.Join(" ", sv.Where((x, i) => i % 10 == 0).Select(x => x.ToString("F2", ci)).ToArray()));
+			Check("standing by itself it moves at most " + sv.Skip(140).Max().ToString("F2", ci) + " m/s after 14 s (" + k.situation + ", " + k.evaController.fsm.currentStateName + ")", sv.Skip(140).Max() < 0.3);
+			w.TestClearPut("strider");
+		}
+
 		IEnumerator HabitScene()
 		{
 			FaunaWorld w = FaunaWorld.Instance; CelestialBody b = FlightGlobals.GetHomeBody();
@@ -2809,7 +2853,8 @@ namespace KerbinFauna
 		}
 
 		internal SpeciesDef TestSpecies(string name) => catalogue.Species.Find(s => s.Name == name);
-		internal int TestFled(string species) => herds.Where(h => h.sp.Name == species && h.key.Contains("/put/")).Sum(h => h.herd.A.Count(a => a.Alive && a.State == AnimalState.Flee));
+		internal int TestFled(string species) => TestIn(species, AnimalState.Flee);
+		internal int TestIn(string species, AnimalState st) => herds.Where(h => h.sp.Name == species && h.key.Contains("/put/")).Sum(h => h.herd.A.Count(a => a.Alive && a.State == st));
 		internal void TestClearPut(string species) { for (int i = herds.Count - 1; i >= 0; i--) if (herds[i].sp.Name == species && herds[i].key.Contains("/put/")) Despawn(i); }
 		internal bool TestAnySpecies(Predicate<SpeciesDef> p) => catalogue.Species.Exists(p);
 
