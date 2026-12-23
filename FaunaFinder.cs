@@ -223,6 +223,7 @@ namespace KerbinFauna
 					GUILayout.BeginHorizontal();
 					GUI.enabled = way != null; if (GUILayout.Button("Show me the way")) shown = 120f; GUI.enabled = true;
 					if (FaunaParams.DebugPut() && GUILayout.Button("Put some here")) next = PutHere;   // a debug setting: it skips where they live
+					if (FaunaParams.DebugPut() && Migrations(who) != null && GUILayout.Button("Send a migration past")) next = () => said = FaunaWorld.Instance.SendMigration(who) ? "Look up: they come from 400 m off." : "They fly to the equator, and here they have arrived.";
 					GUILayout.EndHorizontal();
 					ConfigNode n = (own ?? (own = WithGlb())).FirstOrDefault(x => x.GetValue("name") == who.Name);
 					if (n != null)

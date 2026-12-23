@@ -89,13 +89,14 @@ namespace KerbinFauna
 			if (scenes.Contains("guide")) yield return GuideScene(f.GetValue("glb").Split(';').Select(g => g.Split('=').Last()).ToArray());
 			if (scenes == "editor" || scenes == "swarms" || scenes == "guide" || scenes == "habitats" || scenes == "text" || scenes == "tour") { Finish(); yield break; }
 			const string save = "kf_test";
-			Game game = GamePersistence.CreateNewGame(save, scenes.Contains("photo") || scenes.Contains("bestiary") || scenes.Contains("moments") ? Game.Modes.SCIENCE_SANDBOX : Game.Modes.SANDBOX, new GameParameters(), "Squad/Flags/default", GameScenes.SPACECENTER, EditorFacility.VAB);   // photo: R&D for the science
+			Game game = GamePersistence.CreateNewGame(save, scenes.Contains("window") || scenes.Contains("photo") || scenes.Contains("bestiary") || scenes.Contains("moments") ? Game.Modes.SCIENCE_SANDBOX : Game.Modes.SANDBOX, new GameParameters(), "Squad/Flags/default", GameScenes.SPACECENTER, EditorFacility.VAB);   // photo: R&D for the science
 			HighLogic.CurrentGame = game;
 			HighLogic.SaveFolder = save;
 			GamePersistence.SaveGame(game, "persistent", save, SaveMode.OVERWRITE);
 			game.Start();
 			yield return WaitFor(() => HighLogic.LoadedScene == GameScenes.SPACECENTER, 600f, "space center");
 			yield return new WaitForSecondsRealtime(3f);
+			if (scenes.Contains("ksc")) { yield return KscScene(); if (scenes == "ksc") { Finish(); yield break; } }
 			string craft = Path.Combine(KSPUtil.ApplicationRootPath, "Ships/VAB/Kerbal 1.craft");
 			if (scenes.Contains("photo") || scenes.Contains("moments") || scenes.Contains("variety")) craft = PhotoCraft(craft);
 			else if (new[] { "strike", "push", "ram", "behaviour" }.Any(scenes.Contains)) craft = ContactCraft(craft);
@@ -103,7 +104,7 @@ namespace KerbinFauna
 			yield return WaitFor(() => HighLogic.LoadedSceneIsFlight && FlightGlobals.ready && FlightGlobals.ActiveVessel != null && FaunaWorld.Instance != null, 600f, "flight");
 			yield return new WaitForSecondsRealtime(5f);
 			Note(FaunaWorld.Instance.TestCatalogue());
-			foreach (string s in scenes.Split(',')) if (s.Trim().StartsWith("obstacles", StringComparison.Ordinal)) yield return ObstacleScene(s.Trim()); else if (new[] { "strike", "push", "ram", "behaviour" }.Contains(s.Trim())) yield return ContactScene(s.Trim()); else if (s.Trim() == "kit") yield return KitFlight(); else if (s.Trim() == "habit") yield return HabitScene(); else if (s.Trim() == "placement") yield return PlacementScene(); else if (s.Trim() == "habitsave") yield return HabitSaveScene(); else if (s.Trim() == "finder") yield return FinderScene(); else if (s.Trim() == "layers") yield return LayerFlight(); else if (s.Trim() == "load") yield return LoadScene(); else if (s.Trim() == "soi") yield return SoiFlight(); else if (s.Trim() != "editor" && s.Trim() != "swarms" && s.Trim() != "guide" && s.Trim() != "habitats" && s.Trim() != "text" && s.Trim() != "tour") yield return Scene(s.Trim());
+			foreach (string s in scenes.Split(',').Where(x => x.Trim() != "ksc")) if (s.Trim().StartsWith("obstacles", StringComparison.Ordinal)) yield return ObstacleScene(s.Trim()); else if (new[] { "strike", "push", "ram", "behaviour" }.Contains(s.Trim())) yield return ContactScene(s.Trim()); else if (s.Trim() == "window") yield return WindowScene(); else if (s.Trim() == "sound") yield return SoundScene(); else if (s.Trim() == "kit") yield return KitFlight(); else if (s.Trim() == "habit") yield return HabitScene(); else if (s.Trim() == "placement") yield return PlacementScene(); else if (s.Trim() == "habitsave") yield return HabitSaveScene(); else if (s.Trim() == "finder") yield return FinderScene(); else if (s.Trim() == "layers") yield return LayerFlight(); else if (s.Trim() == "load") yield return LoadScene(); else if (s.Trim() == "soi") yield return SoiFlight(); else if (s.Trim() != "editor" && s.Trim() != "swarms" && s.Trim() != "guide" && s.Trim() != "habitats" && s.Trim() != "text" && s.Trim() != "tour") yield return Scene(s.Trim());
 			Finish();
 		}
 
@@ -451,13 +452,15 @@ namespace KerbinFauna
 			return path;
 		}
 
-		// obstacles[@body]: land animals and Parallax's trees and rocks. The rounds they walk round are marked in red at the real trunks and rocks
+		// obstacles[@body[:species]]: land animals and Parallax's trees and rocks. The rounds they walk round are marked in red at the real trunks and rocks
 		// (picture), then a herd bolts through them twice, first as before (no obstacles), then with them: filmed, bodies in trunks counted
 		IEnumerator ObstacleScene(string id)
 		{
 			FaunaWorld w = FaunaWorld.Instance; int e = id.IndexOf('@');
-			CelestialBody b = e > 0 ? FlightGlobals.GetBodyByName(id.Substring(e + 1)) : FlightGlobals.GetHomeBody();
-			string film = "obstacles-" + b.bodyName, kind = e > 0 ? "strider" : "mossback";
+			string[] what4 = id.Substring(e + 1).Split(':');   // obstacles@Tylo:colossus
+			bool wood = e > 0 && what4[0] == "wood"; if (wood) e = 0;   // obstacles@wood:colossus: the oak wood by KSC, another animal
+			CelestialBody b = e > 0 ? FlightGlobals.GetBodyByName(what4[0]) : FlightGlobals.GetHomeBody();
+			string film = "obstacles-" + b.bodyName, kind = (e > 0 || wood) && what4.Length > 1 ? what4[1] : e > 0 ? "strider" : "mossback";
 			void Check(string what, bool ok) => Note((ok ? "  ok: " : "  WRONG: ") + what);
 			double lat = -0.220, lon = -74.808;   // the oak wood by KSC
 			if (e > 0) { lat = 5; lon = b.GetLongitude(Planetarium.fetch.Sun.position) - 35; }
@@ -475,9 +478,10 @@ namespace KerbinFauna
 			Vector3d Spot() => b.GetWorldSurfacePosition(lat, lon, b.TerrainAltitude(lat, lon, true));
 			Vector3d Up() => (Spot() - b.position).normalized;
 			Vector3d Sun() => Vector3d.Exclude(Up(), Planetarium.fetch.Sun.position - Spot()).normalized;
+			List<ParallaxTrees.Round> There(Vector3d c, float radius, double height) => ParallaxTrees.InTheWay(c, radius, (float)height, at => FaunaWorld.OverGround(b, c + (Vector3d)at)).Where(r => r.radius > 0).Select(r => { r.at += (Vector3)c; return r; }).ToList();
 			// the herd is sent straight at one: the nearest tree, the widest slab
 			SpeciesDef sp = w.TestSpecies(kind);
-			List<ParallaxTrees.Round> there = ParallaxTrees.InTheWay(Spot(), 200, (float)sp.Height, at => FaunaWorld.OverGround(b, at)).Where(r => (r.at - (Vector3)Spot()).magnitude > 12).ToList();
+			List<ParallaxTrees.Round> there = There(Spot(), 200, sp.Height).Where(r => (r.at - (Vector3)Spot()).magnitude > 12).ToList();
 			Check("trees or rocks there", there.Count > 0);
 			if (there.Count == 0) yield break;
 			ParallaxTrees.Round aim = e > 0 ? there.OrderByDescending(r => r.radius).First() : there.OrderBy(r => (r.at - (Vector3)Spot()).magnitude).First();
@@ -493,14 +497,14 @@ namespace KerbinFauna
 				yield return new WaitForSeconds(4f);
 				FaunaWorld.LiveHerd h = w.TestPutHerd(kind);
 				FaunaWorld.FromWorld(h, Spot(), out double sx, out double sy);
-				List<Post> all = FaunaWorld.PostsRound(h, Aimed(), 200);
+				List<Post> all = FaunaWorld.PostsRound(h, Aimed, 200).Where(p => p.R > 0).ToList();
 				if (!on) File.WriteAllLines(Path.Combine(outDir, film + "-rocks.csv"), all.Select(p => p.X.ToString("F2", ci) + "," + p.Y.ToString("F2", ci) + "," + p.R.ToString("F2", ci) + "," + p.Height.ToString("F2", ci)).ToArray());   // real ground for tests/ObstacleTests
 				if (!on)
 				{
 					Note("  " + ParallaxTrees.Seen + "; in the way of a " + kind + " within 200 m: " + all.Count + (all.Count > 0 ? ", radius " + all.Min(p => p.R).ToString("F2", ci) + " to " + all.Max(p => p.R).ToString("F2", ci) + " m, up to " + all.Max(p => p.Height).ToString("F1", ci) + " m tall" : ""));
 					// the nearest marked: a red drum as wide as the round, half a metre up
 					var marks = new List<GameObject>(); Material red = new Material(Shader.Find("Unlit/Color") ?? Shader.Find("KSP/Unlit")) { color = Color.red };
-					List<ParallaxTrees.Round> near = ParallaxTrees.InTheWay(Aimed(), 60, (float)h.sp.Height, at => FaunaWorld.OverGround(b, at)).OrderBy(r => (r.at - (Vector3)Aimed()).magnitude).Take(60).ToList();
+					List<ParallaxTrees.Round> near = There(Aimed(), 60, h.sp.Height).OrderBy(r => (r.at - (Vector3)Aimed()).magnitude).Take(60).ToList();
 					foreach (ParallaxTrees.Round r in near)
 					{
 						GameObject g = GameObject.CreatePrimitive(PrimitiveType.Cylinder); Destroy(g.GetComponent<Collider>());
@@ -516,7 +520,7 @@ namespace KerbinFauna
 				double wide = Math.Min(h.sp.Width, h.sp.Length) / 2, ends = h.sp.Length / 2 - wide, deepest = 0; bool watch = true; var through = new HashSet<int>(); int left = 0, frames = 0; float highest = 0;
 				// the rocks' real shapes too, not the rounds the herd knows: a collider each, felt for from above at its chest, middle and rump
 				var shapes = new GameObject("KF test rocks"); shapes.transform.SetParent(b.transform, false); const int layer = 31;
-				ParallaxTrees.Visit(Aimed(), 90, true, 0.15f * (float)h.sp.Height, (mesh, m, r) =>
+				ParallaxTrees.Visit(Aimed(), 90, true, 0.15f * (float)h.sp.Height, (mesh, m, r, _) =>
 				{
 					var g = new GameObject("rock") { layer = layer }; g.transform.position = m.MultiplyPoint3x4(Vector3.zero); g.transform.rotation = m.rotation; g.transform.localScale = m.lossyScale;
 					g.transform.SetParent(shapes.transform, true); g.AddComponent<MeshCollider>().sharedMesh = mesh;
@@ -752,8 +756,8 @@ namespace KerbinFauna
 			IEnumerator Picture(string what) { yield return new WaitForSecondsRealtime(0.8f); ScreenCapture.CaptureScreenshot(Path.Combine(outDir, "tour-" + n++.ToString("00") + "-" + what + ".png")); yield return new WaitForSecondsRealtime(0.4f); }
 			e.Open(); yield return Picture("start"); e.TestOpen("ours", "install"); yield return new WaitForSecondsRealtime(2f); e.scroll.y = 500f; yield return Picture("start-open");
 			e.TrySample(); if (e.node == null) throw new Exception("no sample: " + e.status);
-			string[] pages = { "model", "animations", "performance", "behaviour", "home", "save", "text" };
-			foreach (int k in new[] { 0, 1, 3, 4, 5, 2, 6 })
+			string[] pages = { "model", "animations", "performance", "behaviour", "home", "save", "text", "sounds" };
+			foreach (int k in new[] { 0, 1, 3, 4, 5, 2, 6, 7 })
 			{
 				e.Go(k); yield return null; yield return null; if (k == 4) yield return WaitFor(() => !e.mapping, 120f, "the map");
 				yield return Picture(pages[k]);
@@ -770,6 +774,9 @@ namespace KerbinFauna
 			ConfigNode home = e.node.GetNode("HABITAT"); e.node.SetValue("medium", "water", true); home.SetValue("tags", "grassland", true); e.Rebuild();
 			Check("a swimmer at home in grassland: still missing " + e.Missing(), e.Missing().Contains("home in the sea"));
 			e.Go(3); yield return Picture("missing-home"); e.Go(4); yield return Picture("missing-home-page");
+			// sounds: chosen, heard, saved beside the animal, in its pack, gone with it (run with -With ../fauna-example/SoundTest)
+			string tone = Path.Combine(KSPUtil.ApplicationRootPath, "GameData/SoundTest/"), kept = Path.Combine(KSPUtil.ApplicationRootPath, "GameData/KFTour/Tourist/"); bool tones = File.Exists(tone + "call.wav");
+			if (tones) { e.TakeSound("call", tone + "call.wav"); e.TakeSound("footstep", tone + "step.wav"); e.Rebuild(); e.Go(7); yield return Picture("sounds-chosen"); Check("heard, and nothing wrong: " + e.TestHeard + " \"" + e.status + "\"", e.TestHeard && e.status == ""); }
 			e.folder = "KFTour"; e.node.SetValue("title", "Tourist", true); e.Rebuild(); e.Go(5); yield return Picture("save-missing");
 			e.Save("KFTour/Tourist/Tourist.glb"); e.Rebuild(); Check("saved without a home, it says so: " + e.status, e.status.Contains("isn't finished") && !e.SaidGood);
 			e.node.SetValue("medium", "land", true); e.Rebuild(); e.TestLives("water"); Check("switched to water, its home moves to the " + e.node.GetNode("HABITAT").GetValue("tags"), e.node.GetNode("HABITAT").GetValue("tags") == "ocean" && !e.Missing().Contains("home"));
@@ -778,9 +785,16 @@ namespace KerbinFauna
 			e.node.SetValue("unique", "true", true); e.Rebuild(); e.Go(4); Check("one of a kind without a spot: still missing " + e.Missing(), e.Missing().Contains("spot")); yield return Picture("one-of-a-kind"); e.node.RemoveValue("unique"); e.Rebuild();
 			e.Leave(e.Close); Check("asks before unsaved work goes", e.leaving != null); yield return Picture("leaving"); e.leaving = null;
 			e.Go(5); yield return Picture("save-changes"); e.Save("KFTour/Tourist/Tourist.glb"); e.Rebuild(); yield return Picture("saved"); Check("saved: " + e.status, e.SaidGood);
+			if (tones)
+			{
+				ConfigNode q = e.node.GetNode("SOUND"); Check("the sounds beside it: " + q.GetValue("call"), q.GetValue("call").StartsWith("KFTour/Tourist/call,", StringComparison.Ordinal) && File.Exists(kept + "call.wav") && File.Exists(kept + "step.wav"));
+				string was = e.packName; e.packName = "KFTourPack"; string zip = e.Pack(e.Made().Where(x => x.GetValue("name") == "Tourist").ToList()); e.packName = was;
+				using (var z = Ionic.Zip.ZipFile.Read(zip)) { var s = new MemoryStream(); z["GameData/KFTourPack/Tourist/Tourist.cfg"].Extract(s); Check("and in the pack, by its own path", z.ContainsEntry("GameData/KFTourPack/Tourist/call.wav") && System.Text.Encoding.UTF8.GetString(s.ToArray()).Contains("KFTourPack/Tourist/call,")); }
+				File.Delete(zip); File.Delete(Path.ChangeExtension(zip, ".netkan"));
+			}
 			e.node.SetValue("title", "Second", true); e.Rebuild(); e.Go(5); yield return Picture("save-second"); e.node.SetValue("title", "Tourist", true); e.Rebuild();
-			e.choosing = true; yield return Picture("my-animals"); e.choosing = false; e.List(Path.Combine(KSPUtil.ApplicationRootPath, "GameData/KerbinFauna/Sample")); e.browsing = true; yield return Picture("model-files"); e.browsing = false;
-			e.Delete(e.Made().Find(x => x.GetValue("name") == "Tourist")); yield return Picture("deleted"); Check("deleted: " + e.status, e.node == null);
+			e.choosing = true; yield return Picture("my-animals"); e.choosing = false; e.List(Path.Combine(KSPUtil.ApplicationRootPath, "GameData/KerbinFauna/Sample")); e.browsing = true; yield return Picture("model-files"); e.soundFor = "call"; e.List(Path.Combine(KSPUtil.ApplicationRootPath, "GameData/KerbinFauna/Sounds/PluginData/Birds")); yield return Picture("sound-files"); e.browsing = false; e.soundFor = null;
+			e.Delete(e.Made().Find(x => x.GetValue("name") == "Tourist")); yield return Picture("deleted"); Check("deleted: " + e.status, e.node == null && !File.Exists(kept + "call.wav"));
 			e.TrySample(1); if (e.node == null) throw new Exception("no bird: " + e.status); yield return new WaitForSecondsRealtime(1f);
 			e.Go(3); e.TestOpen("more"); yield return Picture("bird-behaviour"); e.Go(4); e.looking = "Kerbin"; yield return null; yield return null; yield return WaitFor(() => !e.mapping, 120f, "the map"); yield return Picture("bird-home");
 			e.TrySample(2); if (e.node == null) throw new Exception("no fish: " + e.status); yield return new WaitForSecondsRealtime(1f); e.Go(1); yield return Picture("fish-animations"); Check("nothing missing for the fish: \"" + e.Missing() + "\"", e.Missing() == "");
@@ -1019,7 +1033,7 @@ namespace KerbinFauna
 				case "film_gloamer": target = "gloamer"; lonCentre = sunLon - 50; break;
 				case "film_flock": target = "flitter"; lonCentre = sunLon - 50; break;
 				case "film_perch": case "film_roost": case "diag_stray": target = "flitter"; break;   // the oak wood by KSC (the trees probe found it), whatever the hour there
-				case "film_migration": target = "flitter"; lonCentre = sunLon - 50; minLat = 10; break;   // off the equator: there they have arrived
+				case string migrant when migrant.StartsWith("film_migration"): target = id.Contains(":") ? id.Substring(15) : "flitter"; lonCentre = sunLon - 50; minLat = 10; break;   // off the equator: there they have arrived
 				case "film_dunewing": target = "dunewing"; lonCentre = sunLon - 50; break;
 				case "film_plumebeak": target = "plumebeak"; lonCentre = sunLon - 50; break;
 				case "film_gyrewing": target = "gyrewing"; lonCentre = sunLon - 50; break;
@@ -1104,7 +1118,7 @@ namespace KerbinFauna
 			FaunaWorld.TestOn = true;
 			yield return new WaitForSecondsRealtime(2f);
 			Note("  motion: " + w.TestMotion());
-			if (id == "film_migration") { yield return MigrationFilm(id, w, kerbin, v); yield break; }
+			if (id.StartsWith("film_migration")) { yield return MigrationFilm(id.Replace(':', '-'), target, w, kerbin, v); yield break; }
 			if (id == "film_roost") { yield return RoostFilm(id, w, kerbin, v); yield break; }
 			if (id == "diag_stray") { yield return DiagStray(id, w, kerbin, v); yield break; }
 			if (id == "ksc") { Note("  nearest land animal " + w.TestNearestAnimal(kerbin.GetWorldSurfacePosition(lat, lon, kerbin.TerrainAltitude(lat, lon, true))).ToString("F0", ci) + " m from the space centre (cleared: " + SpaceCenter.Instance.AreaRadius.ToString("F0", ci) + " m)"); yield return SettingsPage(w, v); yield break; }
@@ -1508,7 +1522,178 @@ namespace KerbinFauna
 				+ (FieldCameraView.LastSpecies != null ? ", " + (s.HeightFrac * 100).ToString("F0", ci) + " % of the frame at " + s.Distance.ToString("F0", ci) + " m" : ""));
 		}
 
-		bool filming, holdUpright;
+		bool filming, holdUpright; Quaternion? holdTurn;
+
+		// what the player hears, as a .wav
+		sealed class Ears : MonoBehaviour
+		{
+			readonly List<float> heard = new List<float>(); int ways = 2; public bool on;
+			void OnAudioFilterRead(float[] data, int channels) { if (on) lock (heard) { ways = channels; heard.AddRange(data); } }
+			public double Stop(string file)   // writes it; the loudest tenth of a second (0 to 1)
+			{
+				on = false; float[] d; lock (heard) { d = heard.ToArray(); heard.Clear(); }
+				int rate = AudioSettings.outputSampleRate, part = rate / 10 * ways; double most = 0;
+				for (int i = 0; i + part <= d.Length; i += part) { double e = 0; for (int k = i; k < i + part; k++) e += d[k] * d[k]; most = Math.Max(most, Math.Sqrt(e / part)); }
+				using (var w = new BinaryWriter(File.Create(file)))
+				{
+					w.Write("RIFF".ToCharArray()); w.Write(36 + d.Length * 2); w.Write("WAVEfmt ".ToCharArray()); w.Write(16); w.Write((short)1); w.Write((short)ways); w.Write(rate); w.Write(rate * ways * 2); w.Write((short)(ways * 2)); w.Write((short)16);
+					w.Write("data".ToCharArray()); w.Write(d.Length * 2); foreach (float x in d) w.Write((short)(Mathf.Clamp(x, -1, 1) * 32767));
+				}
+				return most;
+			}
+		}
+
+		// sounds (test pack fauna-example/SoundTest): a herd walks and calls beside the craft, is scared, then birds; then nothing near
+		IEnumerator SoundScene()
+		{
+			FaunaWorld w = FaunaWorld.Instance; CelestialBody b = FlightGlobals.GetHomeBody(); Vessel v = FlightGlobals.ActiveVessel;
+			void Check(string what, bool ok) => Note((ok ? "  ok: " : "  WRONG: ") + what);
+			string Counts() => string.Join(", ", FaunaWorld.Played.Select(p => p.Key + " " + p.Value).ToArray());
+			double lat = 5, lon = b.GetLongitude(Planetarium.fetch.Sun.position) - 40;
+			for (int k = 0; k < 200 && b.TerrainAltitude(lat, lon) < 100; k++) lon -= 0.5;
+			Note("== sound: at " + lat.ToString("F2", ci) + ", " + lon.ToString("F2", ci));
+			Check("the test pack is there (run.ps1 -With ../fauna-example/SoundTest)", w.TestSpecies("sound_strider") != null && w.TestSpecies("sound_strider").Sounds.Count == 3);
+			if (w.TestSpecies("sound_strider") == null) yield break;
+			Hold(b, lat, lon, false); holdUpright = true;
+			yield return Settle(w, 10f);
+			GameSettings.AMBIENCE_VOLUME = 1f; GameSettings.MASTER_VOLUME = 1f; AudioListener.volume = 1f;
+			Ears ears = FlightCamera.fetch.AudioListenerGameObject.AddComponent<Ears>();
+			int Got(string kind) => FaunaWorld.Played.TryGetValue(kind, out int n) ? n : 0;
+			Vector3d Beside(double m) { Vector3d up = (v.GetWorldPos3D() - b.position).normalized; return v.GetWorldPos3D() + Vector3d.Exclude(up, FlightCamera.fetch.mainCamera.transform.forward).normalized * m; }
+			FaunaWorld.Played.Clear(); FaunaWorld.TestCalls = 10; ears.on = true;
+			yield return new WaitForSeconds(4f);
+			double quiet = ears.Stop(Path.Combine(outDir, "sound-0-nobody.wav"));
+			w.TestSpawn("sound_strider", Beside(15), 10, true); ears.on = true;
+			yield return new WaitForSeconds(20f);
+			double calm = ears.Stop(Path.Combine(outDir, "sound-1-herd.wav"));
+			Check("a calm herd calls and steps: " + Counts() + "; loudest " + calm.ToString("F3", ci) + ", before " + quiet.ToString("F3", ci), Got("call") > 0 && Got("footstep") > 0 && Got("alarm") == 0 && calm > quiet);
+			ears.on = true; w.Threaten(b, Beside(5), 60, 8);
+			yield return new WaitForSeconds(8f);
+			double flight = ears.Stop(Path.Combine(outDir, "sound-2-alarm.wav"));
+			Check("scared: one alarm and running steps: " + Counts() + "; loudest " + flight.ToString("F3", ci) + ", voices now " + FaunaWorld.TestVoices, Got("alarm") == 1);
+			w.TestSpawn("sound_bird", Beside(4), 12, true); yield return new WaitForSeconds(3f); ears.on = true; w.Threaten(b, Beside(4), 60, 8);
+			yield return new WaitForSeconds(10f);
+			ears.Stop(Path.Combine(outDir, "sound-3-birds.wav"));
+			Check("birds beat their wings: " + Counts(), Got("wings") > 0);
+			FlightDriver.SetPause(true); yield return new WaitForSecondsRealtime(1f);
+			Check("silent in the pause menu: " + FaunaWorld.TestVoices + " voices", FaunaWorld.TestVoices == 0);
+			FlightDriver.SetPause(false);
+			// a swimmer at the surface off the coast
+			double sea = lon; for (int k = 0; k < 400 && b.TerrainAltitude(lat, sea, true) > -30; k++) sea -= 0.5;
+			Hold(b, lat, sea, true); yield return Settle(w, 6f);
+			w.TestSpawn("sound_swimmer", Beside(12), 6, true); ears.on = true; yield return new WaitForSeconds(15f);
+			ears.Stop(Path.Combine(outDir, "sound-4-splash.wav")); Note("    " + w.TestSwim("sound_swimmer"));
+			Check("swimmers at the surface splash: " + Counts(), Got("splash") > 0);
+			// the mod's own animals: every file read, then a grassland evening of them
+			string[] files = w.TestSounds(); foreach (string f in files) FaunaWorld.Clip(f);
+			yield return new WaitForSecondsRealtime(4f);
+			string[] gone = files.Where(f => FaunaWorld.Clip(f) == null || FaunaWorld.Clip(f).length < 0.05f).ToArray();
+			Check("the mod's own sounds read: " + (files.Length - gone.Length) + " of " + files.Length + " " + string.Join(" ", gone), files.Length > 80 && gone.Length == 0);
+			Hold(b, lat, lon, false); yield return Settle(w, 6f);
+			foreach (string s in new[] { "strider", "mossback", "h02", "h01" }) w.TestSpawn(s, Beside(s == "mossback" ? 25 : 35), 5, true);
+			FaunaWorld.TestCalls = 8; ears.on = true; yield return new WaitForSeconds(30f);
+			double own = ears.Stop(Path.Combine(outDir, "sound-5-own-animals.wav")); Check("the mod's own herds are heard: loudest " + own.ToString("F3", ci) + ", " + Counts(), own > quiet + 0.005);
+			FaunaWorld.TestCalls = 1; Destroy(ears); holdUpright = false;
+		}
+
+		// the Space Center view: a flock and big birds over the buildings; the cost of it
+		IEnumerator KscScene()
+		{
+			FaunaWorld w = FaunaWorld.Instance;
+			void Check(string what, bool ok) => Note((ok ? "  ok: " : "  WRONG: ") + what);
+			Note("== ksc");
+			Check("running in the Space Center view", w != null);
+			if (w == null) yield break;
+			yield return new WaitForSecondsRealtime(20f);   // models loading
+			Note(w.TestKsc(out int over, out int land));
+			Check("birds over the Space Center " + over + ", none on the ground there " + land, over > 0 && land == 0);
+			for (int on = 0; on < 2; on++)
+			{
+				FaunaWorld.TestOn = on == 0; yield return new WaitForSecondsRealtime(2f);
+				float t0 = Time.realtimeSinceStartup; int f0 = Time.frameCount;
+				yield return new WaitForSecondsRealtime(8f);
+				Note("  frame " + (1000 * (Time.realtimeSinceStartup - t0) / (Time.frameCount - f0)).ToString("F2", ci) + " ms, animals " + (on == 0 ? "on" : "off"));
+			}
+			FaunaWorld.TestOn = true; yield return new WaitForSecondsRealtime(3f);
+			ScreenCapture.CaptureScreenshot(Path.Combine(outDir, "ksc.png")); yield return new WaitForSecondsRealtime(1f);
+			filming = true; StartCoroutine(ViewFilm("ksc"));
+			yield return new WaitForSeconds(25f);
+						filming = false; yield return new WaitForSecondsRealtime(1f);
+		}
+
+		// photos through a craft's window: the pilot carries the digital camera; the pod is laid down so that its window looks over the ground, and
+		// a herd put where it looks. Counted: what the window shows, a herd beside it (behind the wall) not
+		IEnumerator WindowScene()
+		{
+			FaunaWorld w = FaunaWorld.Instance; CelestialBody b = FlightGlobals.GetHomeBody(); Vessel v = FlightGlobals.ActiveVessel;
+			void Check(string what, bool ok) => Note((ok ? "  ok: " : "  WRONG: ") + what);
+			IEnumerator Picture(string what) { yield return new WaitForSecondsRealtime(1.5f); ScreenCapture.CaptureScreenshot(Path.Combine(outDir, what + ".png")); yield return new WaitForSecondsRealtime(0.5f); }
+			double lat = 5, lon = b.GetLongitude(Planetarium.fetch.Sun.position) - 40;
+			for (int k = 0; k < 200 && b.TerrainAltitude(lat, lon) < 100; k++) lon -= 0.5;
+			Note("== window: at " + lat.ToString("F2", ci) + ", " + lon.ToString("F2", ci));
+			Hold(b, lat, lon, false, 4);
+			yield return Settle(w, 10f);
+			ProtoCrewMember who = v.GetVesselCrew()[0];
+			ModuleFaunaWindowCamera none = ModuleFaunaWindowCamera.For(who.KerbalRef);
+			who.KerbalInventoryModule.StoreCargoPartAtSlot("kfDigitalCamera", 0);
+			CameraManager.Instance.SetCameraIVA(who.KerbalRef, true);
+			yield return new WaitForSecondsRealtime(3f);
+			ModuleFaunaWindowCamera cam = ModuleFaunaWindowCamera.For(who.KerbalRef);
+			Check("the camera only with one carried: without " + (none != null) + ", with " + (cam != null) + ", inside view " + ModuleFaunaWindowCamera.Inside + ", ready " + (cam != null && cam.Ready), none == null && cam != null && cam.Ready);
+			if (cam == null) yield break;
+			// up from the instruments to the window
+			var pitch = typeof(InternalCamera).GetField("currentPitch", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+			FieldCameraView.TestDump = Path.Combine(outDir, "probe-");
+			FieldCameraView.Toggle(cam); pitch.SetValue(InternalCamera.Instance, -58f);   // so that the window is in the middle, and the zoom stays on it
+			yield return new WaitForSecondsRealtime(2f);
+			FieldCameraView.TestDump = null;
+			yield return Picture("window-up");
+			Vector2 mid = FieldCameraView.TestWindow(out float share);
+			Check("a window in the view: " + (share * 100).ToString("F0", ci) + " % of it, middle " + mid.ToString("F2"), share > 0.01f && share < 0.9f);
+			// the pod turned so that the line through the middle of the window falls 6 degrees under the horizon, away from the sun
+			Vector3d up = (v.GetWorldPos3D() - b.position).normalized, sun = Vector3d.Exclude(up, Planetarium.fetch.Sun.position - v.GetWorldPos3D()).normalized;
+			Vector3 want = (Vector3)(-sun * Math.Cos(0.105) - up * Math.Sin(0.105));
+			for (int k = 0; k < 4; k++)
+			{
+				Vector3 now = FlightCamera.fetch.mainCamera.ViewportPointToRay(mid).direction, top = FlightCamera.fetch.mainCamera.transform.up;
+				Quaternion q = Quaternion.LookRotation(want, (Vector3)up) * Quaternion.Inverse(Quaternion.LookRotation(now, top));
+				holdTurn = Quaternion.Inverse(b.bodyTransform.rotation) * q * v.transform.rotation;
+				yield return new WaitForSecondsRealtime(2f);
+				mid = FieldCameraView.TestWindow(out share);
+			}
+			Vector3d at = v.GetWorldPos3D() - sun * 25;
+			w.TestSpawn("strider", at, 6);   // not one put by hand: those are never photographed
+			var zoom = typeof(InternalCamera).GetField("currentZoom", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance); zoom.SetValue(InternalCamera.Instance, 0.35f);   // the wheel, in to 21 degrees
+			yield return new WaitForSecondsRealtime(4f);
+			yield return Picture("window-herd");
+			Note("    aim: " + FieldCameraView.TestAim() + "; " + FieldCameraView.TestCounted(out int seen, out int hidden));
+			FieldCameraView.TestShoot();
+			yield return new WaitForSecondsRealtime(1.5f);
+			yield return Picture("window-photo");
+			ModuleScienceContainer box = v.rootPart.FindModuleImplementing<ModuleScienceContainer>();
+			Check("a photo through the window: " + FieldCameraView.LastLine + "; the pod holds " + box.GetData().Length + " (" + string.Join(", ", box.GetData().Select(d => d.title).ToArray()) + ")", FieldCameraView.LastSpecies != null && box.GetData().Length > 0);
+			int kept = box.GetData().Length;
+			FieldCameraView.TestShoot(); yield return new WaitForSecondsRealtime(1.5f);
+			Check("the same again adds nothing: " + box.GetData().Length, box.GetData().Length == kept);
+			foreach (PopupDialog d in FindObjectsOfType<PopupDialog>()) d.Dismiss();
+			// turned a little aside: the herd behind the wall beside the window
+			Quaternion aim = holdTurn.Value; zoom.SetValue(InternalCamera.Instance, 1f);
+			int walls = 0;
+			for (int k = 0; k < 12; k++)   // 60 degrees each way
+			{
+				holdTurn = Quaternion.Inverse(b.bodyTransform.rotation) * Quaternion.AngleAxis(k * 11 - 60, (Vector3)up) * b.bodyTransform.rotation * aim;
+				yield return new WaitForSecondsRealtime(1f);
+				string s = FieldCameraView.TestCounted(out seen, out hidden); walls += hidden; Note("    turned " + (k * 11 - 60) + ": " + s);
+				if (k == 0 || k == 3) yield return Picture("window-turned" + k);
+			}
+			Check("animals behind the wall don't count: " + walls + " times", walls > 0);
+			CameraManager.Instance.SetCameraFlight();
+			yield return new WaitForSecondsRealtime(1f);
+			Check("back outside: the view is gone " + (FieldCameraView.Active == null) + ", the camera free " + FlightCamera.fetch.updateActive, FieldCameraView.Active == null);
+			holdTurn = null;
+			string saved = Path.Combine(outDir, "craft.txt"); var pn = new ConfigNode("VESSEL"); v.BackupVessel().Save(pn); pn.Save(saved);
+			Check("nothing of it in the save", !File.ReadAllText(saved).Contains("ModuleFaunaWindowCamera"));
+		}
 
 		// the screen as the player sees it through the lens (viewfinder, KSP's UI, the results dialog) at a 30 fps game step while `filming`
 		// after the photo scene: what the flight met and photographed, saved and loaded at the space centre; the R&D building opened,
@@ -1644,8 +1829,10 @@ namespace KerbinFauna
 						if (w.TestSpecies(p) is SpeciesDef ps && Ecosystem.Hunts(hunter, ps) && w.TestHerdCentre(0, v.GetWorldPos3D(), out _, out Vector3d c, p) && (c - v.GetWorldPos3D()).magnitude < best) { best = (c - v.GetWorldPos3D()).magnitude; preyAt = c; preyName = p; }
 					if (preyName == null) { Note("  " + id + ": none of its prey (" + string.Join(", ", hunter.Prey) + ") near"); yield break; }
 					Vector3d upP = (preyAt - kerbin.position).normalized;
-					w.TestSpawn(species, preyAt + Vector3d.Exclude(upP, Vector3d.right).normalized * 40, 2);
-					Note("  " + id + ": two placed 40 m from a " + preyName + " herd " + best.ToString("F0", ci) + " m from the craft");
+					double off = hunter.Stats.Medium == Medium.Air ? 300 : 40;
+					w.TestSpawn(species, preyAt + Vector3d.Exclude(upP, Vector3d.right).normalized * off, 2);
+					if (off > 40) w.TestAloft(species);
+					Note("  " + id + ": two placed " + off.ToString(ci) + " m from a " + preyName + " herd " + best.ToString("F0", ci) + " m from the craft");
 				}
 				w.TestMakeHungry();
 				float until = Time.realtimeSinceStartup + 240f, from = Time.realtimeSinceStartup, nextLog = from + 30;
@@ -2016,9 +2203,9 @@ namespace KerbinFauna
 		// a migration (FaunaWorld.Migration.cs) sent past the craft, its first flock 350 m off, its track 150 m to one side: filmed from
 		// the ground by the craft as the first flock passes, then from 120 m up as the second comes. Then the craft 4 km off (every
 		// flock a point again) and back (flocks again)
-		IEnumerator MigrationFilm(string id, FaunaWorld w, CelestialBody body, Vessel v)
+		IEnumerator MigrationFilm(string id, string species, FaunaWorld w, CelestialBody body, Vessel v)
 		{
-			Note("  " + w.TestMigrate("flitter", v.GetWorldPos3D(), 350, 150));
+			Note("  " + w.TestMigrate(species, v.GetWorldPos3D(), 350, 150));
 			yield return new WaitForSecondsRealtime(3f);
 			Note("    " + w.TestSwarm(v.GetWorldPos3D(), false));
 			yield return Time2(id, "swarm");
@@ -2199,7 +2386,8 @@ namespace KerbinFauna
 			v.situation = holdSplashed ? Vessel.Situations.SPLASHED : Vessel.Situations.LANDED;
 			v.heightFromTerrain = 1.5f;
 			v.latitude = holdLat; v.longitude = holdLon; v.altitude = holdAlt;
-			if (holdUpright)   // stood up to the local vertical, its heading kept (else it keeps the launch pad's tilt to the planet wherever it is held)
+			if (holdTurn != null) v.srfRelRotation = holdTurn.Value;
+			else if (holdUpright)   // stood up to the local vertical, its heading kept (else it keeps the launch pad's tilt to the planet wherever it is held)
 			{
 				CelestialBody b = v.mainBody;
 				Vector3 up = (b.GetWorldSurfacePosition(holdLat, holdLon, holdAlt) - b.position).normalized;
@@ -2268,6 +2456,25 @@ namespace KerbinFauna
 
 	public sealed partial class FaunaWorld
 	{
+		// Space Center view: birds in the air inside the clearing, animals on the ground there; each kind: how many, nearest, how tall on the screen
+		internal string TestKsc(out int over, out int ground)
+		{
+			over = ground = 0; var lines = new List<string>(); Camera cam = FlightCamera.fetch.mainCamera; Vector3d eye = cam.transform.position;
+			foreach (LiveHerd h in herds)
+			{
+				double near = double.MaxValue; int n = 0, seen = 0;
+				for (int i = 0; i < h.herd.A.Length; i++)
+				{
+					Animal a = h.herd.A[i]; if (!a.Alive) continue;
+					Vector3d p = h.flock != null ? (Vector3d)SchoolFrame(h).MultiplyPoint3x4(h.flock.Centre) : AnimalWorld(h, i); n++;
+					near = Math.Min(near, (p - eye).magnitude);
+					Vector3 on = cam.WorldToViewportPoint(p); if (on.z > 0 && on.x > 0 && on.x < 1 && on.y > 0 && on.y < 1) seen++;
+					if (h.sp.Stats.Medium != Medium.Water && InClearing(h.body, h.body.GetLatitude(p), h.body.GetLongitude(p))) if (Herd.Airborne(a) || h.flock != null) over++; else ground++;
+				}
+				lines.Add("    " + h.sp.Name + ": " + n + ", in the view " + seen + ", nearest " + near.ToString("F0") + " m, " + (Math.Max(h.sp.Height, h.sp.Width) / near / Math.Tan(cam.fieldOfView * Mathf.Deg2Rad / 2) / 2 * Screen.height).ToString("F1") + " px, " + (h.herd.Awake ? "awake" : "asleep"));
+			}
+			return "  " + herds.Count + " herds; camera " + (place != null ? place.heightFromTerrain.ToString("F0") : "?") + " m up, " + cam.fieldOfView.ToString("F0") + " deg\n" + string.Join("\n", lines.OrderBy(l => l).ToArray());
+		}
 		internal static bool TestOn
 		{
 			set
@@ -2584,6 +2791,13 @@ namespace KerbinFauna
 			return true;
 		}
 
+		internal string[] TestSounds() => catalogue.Species.SelectMany(s => s.Sounds.Values).Select(d => d.File).Distinct().ToArray();
+		internal string TestSwim(string species)
+		{
+			LiveHerd h = TestPutHerd(species); if (h == null) return species + ": no herd";
+			return species + ", near model, height over the sea, speed: " + string.Join("; ", h.herd.A.Select((a, i) => (h.near[i] != null) + " " + h.body.GetAltitude(AnimalWorld(h, i)).ToString("F2") + " " + a.Speed.ToString("F1")).ToArray());
+		}
+
 		internal LiveHerd TestPutHerd(string species) => herds.Find(h => h.sp.Name == species && h.key.Contains("/put/"));
 
 		// where the nearest near model of a species is drawn
@@ -2883,6 +3097,12 @@ namespace KerbinFauna
 			int n = 0;
 			foreach (LiveHerd h in herds) foreach (Animal a in h.herd.A) if (a.Alive && a.State == s) n++;
 			return n;
+		}
+
+		// all of a flying species up at its height, on their way
+		internal void TestAloft(string species)
+		{
+			foreach (LiveHerd h in herds) if (h.sp.Name == species) for (int i = 0; i < h.herd.A.Length; i++) { ref Animal a = ref h.herd.A[i]; a.State = AnimalState.Fly; a.Z = h.sp.Stats.FlyHeight; a.Speed = h.sp.Stats.FlySpeed; }
 		}
 
 		internal bool TestChaser(out Func<Vector3d> at, AnimalState state = AnimalState.Chase, int herdMin = 1, bool landOnly = false, string species = null)

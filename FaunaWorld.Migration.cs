@@ -21,24 +21,23 @@ namespace KerbinFauna
 		static readonly Dictionary<SpeciesDef, MigrationDef> migrationDefs = new Dictionary<SpeciesDef, MigrationDef>();
 		readonly System.Random swarmRng = new System.Random();
 
-		static MigrationDef Migrations(SpeciesDef s)
+		internal static MigrationDef Migrations(SpeciesDef s)
 		{
-			if (!migrationDefs.TryGetValue(s, out MigrationDef m)) migrationDefs[s] = m = s.Stats.Medium == Medium.Air ? MigrationDef.From(s.Model) : null;
+			if (!migrationDefs.TryGetValue(s, out MigrationDef m)) migrationDefs[s] = m = s.Stats.Medium == Medium.Air ? MigrationDef.From(s.Model, s.Width) : null;
 			return m;
 		}
 
 		void Migrate(float dt)
 		{
-			Vessel v = FlightGlobals.ActiveVessel;
-			CelestialBody b = v.mainBody;
+			CelestialBody b = place.mainBody;
 			Camera cam = FlightCamera.fetch != null ? FlightCamera.fetch.mainCamera : null;
-			Vector3d eye = cam != null ? (Vector3d)cam.transform.position : v.GetWorldPos3D();
+			Vector3d eye = cam != null ? (Vector3d)cam.transform.position : place.At;
 			double ut = Planetarium.GetUniversalTime();
 			if (b.GetAltitude(eye) < 5000)
 				foreach (SpeciesDef s in catalogue.Species)
 				{
 					MigrationDef m = Migrations(s);
-					if (m == null || !catalogue.CanLiveOn(s, b.bodyName) || swarms.Exists(w => w.sp == s)) continue;
+					if (m == null || visuals.TryGetValue(s, out Visual vis) && vis.noSwarm != null || !catalogue.CanLiveOn(s, b.bodyName) || swarms.Exists(w => w.sp == s)) continue;
 					if (!Migration.InSeason(ut, KSPUtil.dateTimeFormatter.Year, m.SeasonFrom, m.SeasonTo)) continue;
 					if (!nextSwarm.TryGetValue(s, out double next)) nextSwarm[s] = next = ut + m.Every * swarmRng.NextDouble();
 					if (ut < next) continue;
@@ -52,6 +51,16 @@ namespace KerbinFauna
 				foreach (Migrant g in w.flocks) near |= Fly(w, g, dt, cam, eye);
 				if (!near || w.body != b) { foreach (Migrant g in w.flocks) g.flock?.Dispose(); swarms.RemoveAt(k); Debug.Log("[KerbinFauna] " + w.sp.Name + " swarm gone by"); }
 			}
+		}
+
+		// "Send a migration past" (the same debug setting as "Put some here"): in any season, from 400 m off. False: at the equator they have arrived
+		internal bool SendMigration(SpeciesDef s)
+		{
+			ForgetSwarms();
+			if (place == null) return false;
+			Vector3d at = place.At; CelestialBody b = place.mainBody;
+			Spawn(s, b, b.GetLatitude(at), b.GetLongitude(at), 400, 150);
+			return swarms.Count > 0;
 		}
 
 		void ForgetSwarms() { foreach (Swarm w in swarms) foreach (Migrant g in w.flocks) g.flock?.Dispose(); swarms.Clear(); }
@@ -97,7 +106,7 @@ namespace KerbinFauna
 			}
 			g.flock.Advance(dt, flockThreats, CraftThreats(g.flock, b, toWorld.inverse, 1e5f, true));
 			SunFor(g.flock, toWorld);
-			if (cam != null) g.flock.Draw(toWorld, cam, (float)Math.Min(FogFar(), 1000.0), drawLayer);   // a 0.7 m wingspan is under a pixel past 800 m
+			if (cam != null) g.flock.Draw(toWorld, cam, (float)Math.Min(FogFar(), Math.Max(1000, 1400 * w.sp.Width)), drawLayer);   // a 0.7 m wingspan is under a pixel past 800 m
 			return true;
 		}
 

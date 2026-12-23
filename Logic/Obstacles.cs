@@ -7,7 +7,7 @@ using System.Linq;
 
 namespace KerbinFauna.Logic
 {
-	public struct Post { public double X, Y, R, Height; public int Rock; }   // Rock: the same for the posts of one rock
+	public struct Post { public double X, Y, R, Height; public int Rock; public bool Tree; }   // Rock: the same for the posts of one rock; Tree: never stood on
 
 	public sealed class Obstacles
 	{
@@ -34,7 +34,8 @@ namespace KerbinFauna.Logic
 				bool tall = rock.Max(p => p.Height) > half;
 				if (!tall && rock.Any(p => Near(p.X, p.Y)?.Any(i => Herd.Dist(Posts[i].X - p.X, Posts[i].Y - p.Y) < Posts[i].R + p.R + room) ?? false))
 				{
-					foreach (Post p in rock) Put(low, p, p.R + s.BodyLength + Ramp(s.RunSpeed), p);
+					// a tree is no floor (nor what is twice as tall as wide): the 50 m colossus rose onto 15 m trees and their hanging branches
+					foreach (Post p in rock) if (!p.Tree && (p.Height < 4 * p.R || rock.Count() > 1)) Put(low, p, p.R + s.BodyLength + Ramp(s.RunSpeed), p);
 					continue;
 				}
 				foreach (Post p in rock) { Put(cells, p, p.R + s.BodyLength + Ahead(s.RunSpeed), Posts.Count); Posts.Add(p); }
@@ -73,7 +74,7 @@ namespace KerbinFauna.Logic
 			if (low.TryGetValue(Key(At(x), At(y)), out List<Post> under)) foreach (Post p in under) On(p, 1 - Beside(p) / ramp);
 			// one it goes round now but stood on when the rocks were looked up again: it stays up till it is off it
 			List<int> near = Near(x, y);
-			if (near != null) foreach (int i in near) if (Posts[i].Height <= half) On(Posts[i], -Beside(Posts[i]) / wide);
+			if (near != null) foreach (int i in near) if (Posts[i].Height <= half && !Posts[i].Tree) On(Posts[i], -Beside(Posts[i]) / wide);
 			return lift;
 		}
 

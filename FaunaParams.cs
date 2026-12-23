@@ -29,6 +29,8 @@ namespace KerbinFauna
 		public bool birdShadows = true;
 		[GameParameters.CustomParameterUI("Swarm shadows", toolTip = "One soft shadow under a flock")]
 		public bool swarmShadows = true;
+		[GameParameters.CustomParameterUI("Animal sounds", toolTip = "Calls, steps, wingbeats and splashes. Their volume follows KSP's Ambience setting")]
+		public bool sounds = true;
 		[GameParameters.CustomParameterUI("Wildlife photography", toolTip = "Off: ambient wildlife only (no camera parts, photo science or Bestiary)")]
 		public bool photography = true;
 		[GameParameters.CustomParameterUI("Leave camera view key", toolTip = "Leaves a wildlife camera's view (the button on screen does too)")]
@@ -49,6 +51,7 @@ namespace KerbinFauna
 		public bool swimmersRam = true;
 
 		public static bool Photography() => HighLogic.CurrentGame?.Parameters?.CustomParams<FaunaParams>()?.photography ?? true;
+		public static bool Sounds() => HighLogic.CurrentGame?.Parameters?.CustomParams<FaunaParams>()?.sounds ?? true;
 		public static bool Rares() => HighLogic.CurrentGame?.Parameters?.CustomParams<FaunaParams>()?.rares ?? true;
 		public static double RareChance() => HighLogic.CurrentGame?.Parameters?.CustomParams<FaunaParams>()?.rareChance ?? 0.1;
 		public static bool DebugPut() => HighLogic.CurrentGame?.Parameters?.CustomParams<FaunaParams>()?.debugPut ?? false;

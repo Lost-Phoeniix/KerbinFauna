@@ -68,7 +68,7 @@ namespace KerbinFauna
 
 		// calls see(mesh, world matrix, distance) for the objects within radius of centre (world) whose model stands at least `low` m over
 		// its foot; tilted: those that lie on the slope too (rocks), and those that only reach in: a slab's origin lay 50 m off, its side at 20 (Tylo)
-		internal static void Visit(Vector3 centre, float radius, bool tilted, float low, Action<Mesh, Matrix4x4, float> see)
+		internal static void Visit(Vector3 centre, float radius, bool tilted, float low, Action<Mesh, Matrix4x4, float, bool> see)   // see: mesh, where, how far, laid on the slope (rocks) or upright (trees)
 		{
 			if (!Init()) return;
 			try
@@ -105,7 +105,7 @@ namespace KerbinFauna
 						if (r > radius + reach * Mathf.Max(p.scale.x, p.scale.z) || tall * p.scale.y < low) continue;
 						if (lies && normalAt == null) lies = false;   // another Parallax version: upright
 						if (lies && q.normal[k] == Vector3.zero) q.normal[k] = qt.InverseTransformDirection((Vector3)normalAt.Invoke(fQuadSystem.GetValue(d), new object[] { p.index }));
-						see(mesh, toWorld * Matrix4x4.TRS(p.pos, (lies ? Quaternion.FromToRotation(Vector3.up, q.normal[k]) : upright) * Quaternion.AngleAxis(p.turn, Vector3.up), p.scale), r);
+						see(mesh, toWorld * Matrix4x4.TRS(p.pos, (lies ? Quaternion.FromToRotation(Vector3.up, q.normal[k]) : upright) * Quaternion.AngleAxis(p.turn, Vector3.up), p.scale), r, lies);
 					}
 				}
 				Seen = quads + " quads with collideable data, " + reached + " in reach, " + objects + " objects on those, nearest " + nearest.ToString("F0", System.Globalization.CultureInfo.InvariantCulture) + " m";
@@ -117,7 +117,7 @@ namespace KerbinFauna
 		public static List<KeyValuePair<Mesh, Matrix4x4>> Near(Vector3 centre, float radius)
 		{
 			var found = new List<KeyValuePair<Mesh, Matrix4x4>>(); var dist = new List<float>();
-			Visit(centre, radius, false, 0, (mesh, m, r) =>
+			Visit(centre, radius, false, 0, (mesh, m, r, _) =>
 			{
 				int k = dist.BinarySearch(r); if (k < 0) k = ~k;
 				dist.Insert(k, r); found.Insert(k, new KeyValuePair<Mesh, Matrix4x4>(mesh, m));
@@ -166,16 +166,22 @@ namespace KerbinFauna
 			return pieces;
 		}
 
-		public struct Round { public Vector3 at; public float radius, height; public int rock; }
+		public struct Round { public Vector3 at; public float radius, height; public int rock; public bool tree; }   // tree: on a narrow foot, or hanging in the air: nothing to stand on
 
 		// trunks and rocks within radius of centre (world) in the way of an animal this tall, as rounds (a big slab: a row for each of its strips). It
 		// steps over what is lower than 0.15 of its height (0.35 looked wrong: shins through half-metre rocks, KSP 2026-12-22); over 0.7 are branches.
-		// over: how high a point (world) lies over the drawn ground. A group of slabs is one stiff model: 20 m from its origin it stands a metre off.
-		public static List<Round> InTheWay(Vector3 centre, float radius, float height, Func<Vector3, float> over)
+		// over: how high a point lies over the drawn ground. A group of slabs is one stiff model: 20 m from its origin it stands a metre off.
+		// Places are relative to centre (the world shifts under a flying craft), worked out piece by piece as they are asked for: the caller can
+		// go on next frame (all at once took up to 22 ms on Tylo). radius 0: a piece that is not in the way.
+		public static IEnumerable<Round> InTheWay(Vector3 centre, float radius, float height, Func<Vector3, float> over)
 		{
-			var found = new List<Round>(); int rock = 0;
-			Visit(centre, radius, true, 0.15f * height, (mesh, m, r) =>
+			var things = new List<KeyValuePair<Mesh, Matrix4x4>>(); var laid = new List<bool>(); int rock = 0, next = 0;
+			Visit(centre, radius, true, 0.15f * height, (mesh, m, r, lies) => { things.Add(new KeyValuePair<Mesh, Matrix4x4>(mesh, Matrix4x4.Translate(-centre) * m)); laid.Add(lies); });
+			return Rounds();
+			IEnumerable<Round> Rounds() { foreach (KeyValuePair<Mesh, Matrix4x4> thing in things)
 			{
+				Mesh mesh = thing.Key; Matrix4x4 m = thing.Value; bool lies = laid[next++];
+				if (mesh == null) continue;   // Parallax unloaded it since
 				Vector3 s = m.lossyScale;
 				float step = mesh.bounds.max.y / Levels * s.y;
 				Vector3 origin = m.MultiplyPoint3x4(Vector3.zero);
@@ -185,8 +191,9 @@ namespace KerbinFauna
 				{
 					Vector4 all = o[Levels * Strips];
 					Vector3 middle = Mid(all);
-					if ((middle - centre).magnitude > radius + new Vector2((all.z - all.x) * s.x, (all.w - all.y) * s.z).magnitude / 2) continue;   // one of a group, out of reach
+					if (middle.magnitude > radius + new Vector2((all.z - all.x) * s.x, (all.w - all.y) * s.z).magnitude / 2) continue;   // one of a group, out of reach
 					rock++;
+					yield return default;
 					float off = Off(middle);
 					var strips = new Vector4[Strips]; var tops = new int[Strips]; Vector4 whole = Nothing; int top = -1;
 					for (int k = 0; k < Strips; k++)
@@ -201,6 +208,10 @@ namespace KerbinFauna
 						}
 						top = Mathf.Max(top, tops[k]); whole = Both(whole, strips[k]);
 					}
+					float Wide(Vector4 b) => Mathf.Max((b.z - b.x) * s.x, (b.w - b.y) * s.z);
+					Vector4 foot = Nothing;
+					for (int l = 0; l < Levels / 8; l++) for (int k = 0; k < Strips; k++) foot = Both(foot, o[l * Strips + k]);
+					bool tree = !lies && (foot.z < foot.x || Wide(foot) < 0.5f * Wide(all));
 					bool big = Mathf.Max((whole.z - whole.x) * s.x, (whole.w - whole.y) * s.z) > 1.5f * height;
 					for (int strip = 0; strip < (big ? Strips : 1); strip++)
 					{
@@ -212,13 +223,12 @@ namespace KerbinFauna
 						{
 							float along = (k + 0.5f) / n;
 							Vector3 spot = m.MultiplyPoint3x4(new Vector3(Mathf.Lerp(at.x, at.z, x > z ? along : 0.5f), 0, Mathf.Lerp(at.y, at.w, x > z ? 0.5f : along)));
-							float tall = ((big ? tops[strip] : top) + 1) * step + (big ? Off(spot) : off);   // 22 ms a look-up with a small one's every round over its own ground
-							if (tall > 0.15f * height) found.Add(new Round { at = spot, radius = (Mathf.Min(x, z) + Mathf.Max(x, z) / n) / 3, height = tall, rock = rock });   // nearly out to the corners
+							float tall = ((big ? tops[strip] : top) + 1) * step + (big ? Off(spot) : off);
+							if (tall > 0.15f * height) yield return new Round { at = spot, radius = (Mathf.Min(x, z) + Mathf.Max(x, z) / n) / 3, height = tall, rock = rock, tree = tree };   // nearly out to the corners
 						}
 					}
 				}
-			});
-			return found;
+			} }
 		}
 	}
 }

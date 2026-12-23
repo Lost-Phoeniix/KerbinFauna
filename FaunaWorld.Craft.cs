@@ -138,7 +138,7 @@ namespace KerbinFauna
 		// ---- trees and rocks (Parallax) ----
 
 		int cursorPosts;
-		internal static double PostsMs, PostsWorst;   // the last look-up and the longest: read by the in-game test
+		internal static double PostsMs, PostsWorst;   // the last frame's share of a look-up and the longest: read by the in-game test
 		internal static bool TestObstruct = true;
 
 		// the trunks and big rocks round the land herds near the eye, looked up again when a herd has moved on or its world's detail
@@ -149,6 +149,17 @@ namespace KerbinFauna
 			for (int n = 0; cam != null && n < herds.Count; n++)
 			{
 				LiveHerd h = herds[cursorPosts = (cursorPosts + 1) % herds.Count];
+				if (h.postsComing != null)
+				{
+					var ms = System.Diagnostics.Stopwatch.StartNew(); bool more = true;
+					while (ms.Elapsed.TotalMilliseconds < 1 && (more = h.postsComing.MoveNext())) if (h.postsComing.Current.R > 0) h.posts.Add(h.postsComing.Current);
+					PostsMs = ms.Elapsed.TotalMilliseconds; PostsWorst = Math.Max(PostsWorst, PostsMs);
+					if (more) { cursorPosts--; return; }   // on with it next frame
+					List<Post> all = h.posts; h.postsComing = null; h.posts = null;
+					if (all.Count > 0) h.postsSorting = System.Threading.Tasks.Task.Factory.StartNew(() => new Obstacles(all, h.sp.Stats, h.sp.Width, h.sp.Height));
+					else h.herd.Posts = null;
+					return;
+				}
 				if (h.postsSorting != null)
 				{
 					if (!h.postsSorting.IsCompleted) continue;
@@ -164,15 +175,11 @@ namespace KerbinFauna
 				cx /= alive; cy /= alive;
 				if (Time.time - h.postsTime < 5 && Herd.Dist(cx - h.postsX, cy - h.postsY) < 15) continue;
 				foreach (Animal a in h.herd.A) if (a.Alive) wide = Math.Max(wide, Herd.Dist(a.X - cx, a.Y - cy));
-				Vector3d centre = SpotWorld(h, cx, cy, h.shownAlt[first]);
+				double alt = h.shownAlt[first]; Vector3d centre = SpotWorld(h, cx, cy, alt);
 				if ((centre - (Vector3d)cam.transform.position).magnitude > wide + 600) continue;   // too far off to see one walk through a tree
-				var clock = System.Diagnostics.Stopwatch.StartNew();
 				double radius = wide + 40;
-				List<Post> posts = PostsRound(h, centre, radius);
-				if (posts.Count > 0) h.postsSorting = System.Threading.Tasks.Task.Factory.StartNew(() => new Obstacles(posts, h.sp.Stats, h.sp.Width, h.sp.Height));
-				else h.herd.Posts = null;
+				h.postsComing = PostsRound(h, () => SpotWorld(h, cx, cy, alt), radius).GetEnumerator(); h.posts = new List<Post>();
 				h.postsTime = Time.time; h.postsX = cx; h.postsY = cy;
-				PostsMs = clock.Elapsed.TotalMilliseconds; PostsWorst = Math.Max(PostsWorst, PostsMs);
 				return;
 			}
 		}
@@ -180,21 +187,20 @@ namespace KerbinFauna
 		internal static Vector3d SpotWorld(LiveHerd h, double x, double y, double alt) { ToLatLon(h, x, y, out double lat, out double lon); return h.body.GetWorldSurfacePosition(lat, lon, alt); }
 
 		// a point's height over the drawn ground
-		internal static float OverGround(CelestialBody b, Vector3 at)
+		internal static float OverGround(CelestialBody b, Vector3d at)
 		{
 			double lat = b.GetLatitude(at), lon = b.GetLongitude(at);
 			return (float)(b.GetAltitude(at) - (DrawnGround.Sample(b, lat, lon, out double g, out _) ? g : b.TerrainAltitude(lat, lon, true)));
 		}
 
-		internal static List<Post> PostsRound(LiveHerd h, Vector3d centre, double radius)
+		// centre: where that spot is in the world now. R 0: nothing, only a place to stop
+		internal static IEnumerable<Post> PostsRound(LiveHerd h, Func<Vector3d> centre, double radius)
 		{
-			var posts = new List<Post>();
-			foreach (ParallaxTrees.Round r in ParallaxTrees.InTheWay(centre, (float)radius, (float)h.sp.Height, at => OverGround(h.body, at)))
+			foreach (ParallaxTrees.Round r in ParallaxTrees.InTheWay(centre(), (float)radius, (float)h.sp.Height, at => OverGround(h.body, centre() + (Vector3d)at)))
 			{
-				FromWorld(h, r.at, out double x, out double y);
-				posts.Add(new Post { X = x, Y = y, R = r.radius, Height = r.height, Rock = r.rock });
+				FromWorld(h, centre() + (Vector3d)r.at, out double x, out double y);
+				yield return new Post { X = x, Y = y, R = r.radius, Height = r.height, Rock = r.rock, Tree = r.tree };
 			}
-			return posts;
 		}
 
 		void Contacts(float dt)

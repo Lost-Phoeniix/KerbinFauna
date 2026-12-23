@@ -3,6 +3,11 @@
 The code is MIT (`LICENSE`). The creature models in `fauna.bundle` keep their own licences, listed here. They were reworked
 (alien colours, rigs cleaned up, clips renamed) in `work/kk/fauna-tools` of the development folder.
 
+## Sounds
+
+The sounds in `Sounds/PluginData` are CC0 1.0 (from OpenGameArt.org) or public domain (recordings by the US National Park Service). Every file's
+source and author is in `Sounds/PluginData/CREDITS.txt`. They were cut, cleaned and brought to one loudness.
+
 ## How the licences fit together
 
 Each creature in `fauna.bundle` is a separate model, packed side by side: the bundle is a collection, not one combined work, so

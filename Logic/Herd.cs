@@ -20,6 +20,7 @@ namespace KerbinFauna.Logic
 		public Flight Flight = Flight.Sometimes;         // air: walks and feeds on the ground, flies to move or flee; Always: airborne while awake
 		public double WalkSpeed = 1.4, TrotSpeed = 4.5, RunSpeed = 10, StalkSpeed = 1, Accel = 5, LateralAccel = 6, PivotRate = 1.2, YawAccel = 3;
 		public double BodyLength = 2, FleeRadius = 120, AlertRadius = 240, Spread = 40, CalmAfter = 20;
+		public SpeciesStats Within(double range) { var s = (SpeciesStats)MemberwiseClone(); s.Range = range; s.RangeSpeed = 0; return s; }   // the same kind, kept near its spot
 		public double Range = 300, RangeSpeed = 0.05;    // m the grazing area wanders, and how fast (m/s)
 		public double Endurance = 40, Recovery = 120;    // s of full sprint, s to recover from empty
 		public double Vigilance = 0.3;                   // share of grazing time a lone animal spends head-up; shared out in a herd
@@ -139,7 +140,8 @@ namespace KerbinFauna.Logic
 
 		public int AliveCount { get { int n = 0; foreach (var a in A) if (a.Alive) n++; return n; } }
 
-		public bool Awake => S.Activity == Activity.Always || (S.Activity == Activity.Day ? Daylight > 0.3 : Daylight < 0.15);
+		public bool Awake => AwakeIn(S.Activity, Daylight);
+		public static bool AwakeIn(Activity a, double light) => a == Activity.Always || (a == Activity.Day ? light > 0.3 : light < 0.15);
 
 		public static bool Airborne(in Animal a) => a.Z > 0.3;
 
@@ -251,7 +253,8 @@ namespace KerbinFauna.Logic
 				Hunger -= dt;
 				if (Hunger <= 0 && Awake && FindPrey != null)
 					for (int i = 0; i < A.Length; i++)
-						if (A[i].Alive && (A[i].State == AnimalState.Graze || (A[i].State == AnimalState.Walk && !A[i].Settle))) { A[i].State = AnimalState.Stalk; A[i].Timer = 900; }
+						if (S.Medium == Medium.Air) { if (A[i].Alive && A[i].State == AnimalState.Fly && !A[i].Settle) { A[i].State = AnimalState.Stalk; A[i].Timer = 900; A[i].TargetX = GroupX; A[i].TargetY = GroupY; } }   // it hunts from the air
+						else if (A[i].Alive && (A[i].State == AnimalState.Graze || (A[i].State == AnimalState.Walk && !A[i].Settle))) { A[i].State = AnimalState.Stalk; A[i].Timer = 900; }
 			}
 			if (S.Medium == Medium.Air) FlockPlan(dt);
 			for (int i = 0; i < cellHead.Length; i++) cellHead[i] = -1;
@@ -269,20 +272,22 @@ namespace KerbinFauna.Logic
 
 		void FlockPlan(double dt)
 		{
-			bool ground = true, flying = false;
+			bool ground = true, flying = false, hungry = S.Diet == Diet.Predator && FindPrey != null && Hunger <= 0;
 			foreach (var a in A)
 			{
 				if (!a.Alive) continue;
+				if (a.State == AnimalState.Stalk || a.State == AnimalState.Chase) { ground = false; flying = true; }
+				if (a.State == AnimalState.Eat) ground = false;
 				if (a.State == AnimalState.Fly || a.State == AnimalState.Land || a.State == AnimalState.Flee) ground = false;
 				if (a.State == AnimalState.Fly) flying = true;
 			}
 			relocate -= dt;
 			bool always = S.Flight == Flight.Always || Aloft;
-			if (ground && (Awake || Aloft && !Lands) && (always || relocate <= 0))
+			if (ground && (Awake || Aloft && !Lands) && (always || hungry || relocate <= 0))
 			{
 				// take off together: to a new feeding spot (sometimes), or to roam the sky (always)
 				relocate = S.FlightInterval * (0.5 + rng.NextDouble());
-				NewWaypoint(S.Flight == Flight.Sometimes && !Aloft, centreX, centreY);
+				NewWaypoint(S.Flight == Flight.Sometimes && !Aloft && !hungry, centreX, centreY);
 				for (int i = 0; i < A.Length; i++)
 					if (A[i].Alive && A[i].State != AnimalState.Alert) { A[i].State = AnimalState.Fly; A[i].Settle = false; }
 				return;
@@ -290,7 +295,7 @@ namespace KerbinFauna.Logic
 			if (!flying) return;
 			if (!Awake && always && !groupLands && (!Aloft || Lands)) NewWaypoint(true, centreX, centreY);   // dusk (or dawn): to the roost
 			if (Dist(centreX - GroupX, centreY - GroupY) > spread + 20) return;
-			if (groupLands)
+			if (groupLands && !(hungry && Awake))
 			{
 				for (int i = 0; i < A.Length; i++)
 				{
@@ -335,6 +340,10 @@ namespace KerbinFauna.Logic
 			if (S.Diet == Diet.Predator) Hunger = Math.Max(Hunger - (time - Time), 0);
 		}
 
+		double sink;   // m/s: how fast the stooping one (Think's) wants to go up or down now
+		double Pull => 3 * S.LateralAccel;   // m/s²: a stooping bird's hardest pull (raptors: several g)
+		void Miss(ref Animal a) { a.State = AnimalState.Fly; a.Settle = false; Hunger = 30 + 30 * rng.NextDouble(); }   // up again, then another try
+
 		double RunCap(in Animal a) => S.TrotSpeed + (S.RunSpeed - S.TrotSpeed) * Math.Min(1, a.Stamina * 5);   // tapers over the last fifth
 
 		void Think(int i, double dt, bool check)
@@ -343,9 +352,9 @@ namespace KerbinFauna.Logic
 			double dx = 0, dy = 0, want = 0, z = CruiseZ(a);
 			a.Timer -= dt;
 			if (a.State != AnimalState.Chase) a.Lunge = 0;   // a strike ends with the chase
-			if (S.Medium == Medium.Air && (a.State == AnimalState.Fly || a.State == AnimalState.Land || a.State == AnimalState.Flee))
+			if (S.Medium == Medium.Air && (a.State == AnimalState.Fly || a.State == AnimalState.Land || a.State == AnimalState.Flee || a.State == AnimalState.Stalk || a.State == AnimalState.Chase))
 			{
-				ThinkAir(ref a, dt, ref dx, ref dy, ref want, ref z);
+				ThinkAir(ref a, i, dt, check, ref dx, ref dy, ref want, ref z);
 				Separate(i, ref dx, ref dy, ref want);
 				Move(ref a, dx, dy, want, dt);
 				Climb(ref a, z, dt);
@@ -506,7 +515,8 @@ namespace KerbinFauna.Logic
 					want = d > at ? Math.Max(0.1 * S.WalkSpeed, Math.Min(S.WalkSpeed, d * 0.5)) : 0;
 					if (a.Speed > S.WalkSpeed || d <= at) a.Detour = d <= at ? 10 : 9;   // in its place: stays there
 					if (a.Detour == 10) { want = 0; dx = FoodX - a.X; dy = FoodY - a.Y; }   // head to the carcass
-					if (a.Timer <= 0) { a.State = AnimalState.Rest; a.Timer = 120 + rng.NextDouble() * 240; }
+					if (a.Timer <= 0 && S.Medium == Medium.Air && Awake) { a.State = AnimalState.Fly; a.Detour = 9; }
+					else if (a.Timer <= 0) { a.State = AnimalState.Rest; a.Timer = 120 + rng.NextDouble() * 240; }
 					break;
 				}
 			}
@@ -523,7 +533,7 @@ namespace KerbinFauna.Logic
 		}
 
 		// Fly: cruise to the flock's waypoint with the others. Flee: burst away and up. Land: glide down a 1:3 slope to a spot and flare.
-		void ThinkAir(ref Animal a, double dt, ref double dx, ref double dy, ref double want, ref double z)
+		void ThinkAir(ref Animal a, int i, double dt, bool check, ref double dx, ref double dy, ref double want, ref double z)
 		{
 			double up = S.FlyHeight * (1 + 0.2 * a.Lane) + Lift;
 			switch (a.State)
@@ -535,6 +545,49 @@ namespace KerbinFauna.Logic
 					dx = dx / d + S.Cohesion * flightX + (centreX - a.X) / (spread * 2);
 					dy = dy / d + S.Cohesion * flightY + (centreY - a.Y) / (spread * 2);
 					want = S.FlySpeed; z = up;
+					if (a.Settle && a.Speed < 1.2 * S.FlySpeed) { a.State = AnimalState.Land; a.TargetX = FoodX; a.TargetY = FoodY; }   // round again, down to its kill
+					break;
+				}
+				// a hunter in the air: over its prey at its flying height, then down on it. The fall gives the speed (stoop), the wings the turn and the pull-out
+				case AnimalState.Stalk:
+				{
+					want = S.FlySpeed; z = up;
+					if (Hunger > 0 || !Awake || a.Timer <= 0) { a.State = AnimalState.Fly; if (a.Timer <= 0) Hunger = 300; break; }
+					if (check)
+					{
+						a.TargetX = GroupX; a.TargetY = GroupY;
+						if (FindPrey(a.X, a.Y, S.HuntRadius, out double px, out double py, out double pz, out _, out _, out _, out _))
+						{
+							double d = Dist(px - a.X, py - a.Y);
+							a.TargetX = px; a.TargetY = py;
+							if (d < Math.Max(2 * (a.Z - pz), S.ChaseRadius) && Math.Abs(Wrap(Math.Atan2(py - a.Y, px - a.X) - a.Heading)) < 0.6) { a.State = AnimalState.Chase; a.Timer = 20; }
+						}
+					}
+					dx = a.TargetX - a.X; dy = a.TargetY - a.Y;
+					break;
+				}
+				case AnimalState.Chase:
+				{
+					if (!FindPrey(a.X, a.Y, S.HuntRadius, out double px, out double py, out double pz, out double vx, out double vy, out long id, out _)) { Miss(ref a); want = S.FlySpeed; z = up; break; }
+					double d = Dist(px - a.X, py - a.Y), drop = a.Z - pz;
+					if (Math.Sqrt(d * d + drop * drop) < S.BodyLength && Catch != null && Catch(id, i))
+					{
+						a.State = AnimalState.Fly;
+						if (Eaten >= S.Meal) { Eaten = 0; Hunger = S.HungerTime; FoodX = px; FoodY = py; a.Settle = Habitable(px, py); }
+						want = S.FlySpeed; z = up; break;
+					}
+					bool past = Math.Abs(Wrap(Math.Atan2(py - a.Y, px - a.X) - a.Heading)) > 1.3;
+					if (a.Timer <= 0 || a.Stamina <= 0.02 || past && d < 10 * S.BodyLength || drop < -3 * S.BodyLength) { Miss(ref a); want = S.FlySpeed; z = up; break; }
+					double go = d / Math.Max(a.Speed, 1), lead = Math.Min(go, 2);
+					// down in the time left, never faster than it can still pull out of over the ground (sink²  = k x height): how long that takes
+					double k = 1.4 * Pull, limit = Math.Sqrt(k * Math.Max(a.Z - 0.3, 0)), down = 2 * Math.Max(0, Math.Sqrt(Math.Max(a.Z, 0)) - Math.Sqrt(Math.Max(pz, 0))) / Math.Sqrt(k) + Math.Max(0, limit + a.VZ) / 20;
+					dx = px + vx * lead - a.X; dy = py + vy * lead - a.Y; z = pz;
+					a.Lunge = 1;
+					double top = 2.2 * S.RunSpeed;   // a big raptor's stoop, about 40 m/s
+					want = drop > S.BodyLength ? Math.Sqrt(Math.Max(top * top - a.VZ * a.VZ, 0)) : RunCap(a);
+					want = Math.Min(want, Math.Min(d / Math.Max(down, 0.1), Dist(vx, vy) + 4 + Math.Sqrt(10 * d)));   // not over it before it is down; slowing for the strike: tight enough turns
+					want = Math.Max(want, S.MinFlySpeed);
+					sink = Clamp(-drop * (1 + Clamp(drop / Math.Max(a.Z, 1), 0, 1)) / Math.Max(go, 0.2), -Math.Min(limit, 0.8 * top), S.ClimbRate);   // steep first, levelling out over prey on the ground
 					break;
 				}
 				case AnimalState.Flee:
@@ -568,6 +621,13 @@ namespace KerbinFauna.Logic
 					{
 						a.Z = 0; a.VZ = 0;
 						a.State = Awake ? AnimalState.Graze : AnimalState.Rest; a.Timer = 3 + rng.NextDouble() * 10;
+						if (a.Settle)   // at its kill (or, put down further off, where it stands: it brought it along)
+						{
+							if (Dist(FoodX - a.X, FoodY - a.Y) > 6 * S.BodyLength) { FoodX = a.X + Math.Cos(a.Heading) * S.BodyLength; FoodY = a.Y + Math.Sin(a.Heading) * S.BodyLength; }
+							double off = Math.Max(Dist(FoodX - a.X, FoodY - a.Y), 1e-6);
+							a.TargetX = FoodX + (a.X - FoodX) / off * 0.6 * S.BodyLength; a.TargetY = FoodY + (a.Y - FoodY) / off * 0.6 * S.BodyLength;
+							a.State = AnimalState.Eat; a.Timer = S.EatTime; a.Settle = false; a.Detour = 9;
+						}
 					}
 					break;
 				}
@@ -579,8 +639,10 @@ namespace KerbinFauna.Logic
 		void Climb(ref Animal a, double z, double dt)
 		{
 			if (S.Medium == Medium.Air && a.Speed < S.MinFlySpeed) z = Math.Min(z, 1);   // too slow to fly: only a hop, it has to run or flap up to speed first
-			double vz = Clamp((z - a.Z) * 0.5, -S.ClimbRate, S.ClimbRate);
-			a.VZ += Clamp(vz - a.VZ, -S.Accel * dt, S.Accel * dt);
+			bool stoop = S.Medium == Medium.Air && a.Lunge > 0, fast = S.Medium == Medium.Air && (stoop || a.VZ < -1.5 * S.ClimbRate || a.Speed > 1.05 * S.RunSpeed);
+			double rise = fast ? S.ClimbRate + 0.5 * Math.Max(0, a.Speed - S.RunSpeed) : S.ClimbRate;   // out of a stoop its speed carries it up
+			double vz = stoop ? sink : Clamp((z - a.Z) * 0.5, -S.ClimbRate, rise);
+			a.VZ += Clamp(vz - a.VZ, -(stoop ? 9.81 : S.Accel) * dt, (fast ? Pull : S.Accel) * dt);
 			a.Z += a.VZ * dt;
 			if (S.Medium == Medium.Air && a.Z < 0) { a.Z = 0; a.VZ = 0; }
 			if (S.Medium == Medium.Water && a.Z > -0.5) { a.Z = -0.5; a.VZ = Math.Min(a.VZ, 0); }   // stays under the surface
@@ -768,8 +830,9 @@ namespace KerbinFauna.Logic
 			else if (!aloft) want = 0;
 			a.YawRate += Clamp(wantRate - a.YawRate, -S.YawAccel * strike * dt, S.YawAccel * strike * dt);
 			if (Math.Abs(a.YawRate) > 1e-6) want = Math.Min(want, Math.Max(S.LateralAccel * strike / Math.Abs(a.YawRate), aloft ? S.MinFlySpeed : 0));
-			a.Speed += Clamp(want - a.Speed, -S.Accel * strike * dt, S.Accel * strike * dt);
-			if (aloft && Math.Abs(a.YawRate) > 1e-6) a.YawRate = Clamp(a.YawRate, -S.LateralAccel / a.Speed, S.LateralAccel / a.Speed);   // can't slow below stall: the turn widens instead
+			double push = aloft && strike > 1 ? S.Accel + 5 : S.Accel * strike;   // a stoop: its wings and half its weight
+			a.Speed += Clamp(want - a.Speed, -push * dt, push * dt);
+			if (aloft && Math.Abs(a.YawRate) > 1e-6) a.YawRate = Clamp(a.YawRate, -S.LateralAccel * strike / a.Speed, S.LateralAccel * strike / a.Speed);   // can't slow below stall: the turn widens instead
 			a.Heading = Wrap(a.Heading + a.YawRate * dt);
 			a.Stamina = Clamp(a.Stamina + (a.Speed > S.TrotSpeed * 1.05 ? -dt / S.Endurance : dt / S.Recovery), 0, 1);
 			a.X += Math.Cos(a.Heading) * a.Speed * dt;

@@ -13,12 +13,12 @@ namespace KerbinFauna.Logic
 		public double Height = 50, Every = 300, Spacing = 2.8, Gap = 300;   // m over the ground or treetops; s between swarms passing a place; m between birds; m between flocks
 
 		// from a MODEL node: migrationFlock = birds, flocks; migrationSeason = from, to; migrationHeight; migrationEvery; migrationSpacing.
-		// Null: the species does not migrate
-		public static MigrationDef From(CfgNode model)
+		// Null: the species does not migrate. Without a migrationSpacing: four of its wingspans
+		public static MigrationDef From(CfgNode model, double wingspan)
 		{
 			string flock = model?.Get("migrationFlock");
 			if (flock == null) return null;
-			var d = new MigrationDef();
+			var d = new MigrationDef { Spacing = Math.Max(0.5, 4 * wingspan) };
 			double[] f = Numbers(flock), s = Numbers(model.Get("migrationSeason"));
 			if (f.Length > 0) d.Birds = Math.Max(1, Math.Min(65536, (int)f[0]));
 			if (f.Length > 1) d.Flocks = Math.Max(1, (int)f[1]);

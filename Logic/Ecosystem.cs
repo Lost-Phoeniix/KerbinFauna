@@ -57,7 +57,8 @@ namespace KerbinFauna.Logic
 					{
 						if (!a.Alive) continue;
 						double x = a.X + p.OffsetX - q.OffsetX, y = a.Y + p.OffsetY - q.OffsetY;
-						if (a.State == AnimalState.Chase) q.Herd.Threaten(x, y, 8);
+						if (p.Species.Stats.Medium == Medium.Air && Herd.Airborne(a)) { if (a.State == AnimalState.Chase) q.Herd.Threaten(x, y, 8, 0, 0.75); }   // soaring it scares nothing; a stoop from above is seen a little late (offline: a quarter of the dives on dunewings end in a kill, as raptors')
+						else if (a.State == AnimalState.Chase) q.Herd.Threaten(x, y, 8);
 						else if (a.State == AnimalState.Stalk) q.Herd.Threaten(x, y, 8, 0, StalkSeenMin + rng.NextDouble() * (StalkSeenMax - StalkSeenMin));
 						else q.Herd.Threaten(x, y, 5, 0, 0.5, true);
 					}
@@ -73,13 +74,14 @@ namespace KerbinFauna.Logic
 
 		/// <summary>Prey on its list that a land predator can run down: its top speed (measured from the clips in game) at least 1.1 times
 		/// the prey's. Slower, it never caught one in KSP (2026-12-10); offline with the game's speeds a lurcher on h04 (0.92 of its speed)
-		/// and a zerx on h02 (0.98) killed in none of 10 hunts, a gloamer on prey at 0.9 in 72 %. Swimmers lunge, so they keep their list.</summary>
+		/// and a zerx on h02 (0.98) killed in none of 10 hunts, a gloamer on prey at 0.9 in 72 %. Swimmers lunge, so they keep their list;
+		/// a flying one stoops faster than anything runs, on prey no heavier than itself.</summary>
 		public static bool Hunts(SpeciesDef predator, SpeciesDef prey) =>
-			!prey.Unique && Catalogue.Eats(predator, prey) && (predator.Stats.Medium == Medium.Water || prey.SeaFloor == predator.SeaFloor && prey.Stats.RunSpeed <= 0.9 * predator.Stats.RunSpeed);   // a walker on the sea bed and one on land never meet
+			!prey.Unique && Catalogue.Eats(predator, prey) && (predator.Stats.Medium == Medium.Air ? prey.Stats.Medium != Medium.Water && !prey.SeaFloor && prey.Mass <= predator.Mass : predator.Stats.Medium == Medium.Water || prey.SeaFloor == predator.SeaFloor && prey.Stats.RunSpeed <= 0.9 * predator.Stats.RunSpeed);   // a walker on the sea bed and one on land never meet
 
-		/// <summary>A land predator takes only prey on the ground; a water predator only swimmers.</summary>
+		/// <summary>A land predator takes only prey on the ground; a water predator only swimmers; a flying one both birds and land animals.</summary>
 		public static bool Reachable(SpeciesStats pred, SpeciesStats prey, in Animal a) =>
-			pred.Medium == Medium.Water ? prey.Medium == Medium.Water : prey.Medium != Medium.Water && !Herd.Airborne(a);
+			pred.Medium == Medium.Water ? prey.Medium == Medium.Water : prey.Medium != Medium.Water && (pred.Medium == Medium.Air || !Herd.Airborne(a));
 
 		/// <summary>A threat in the shared frame (a craft, another mod's creature); `scale` shrinks the distances (a craft they are used to).</summary>
 		public void Threaten(double x, double y, double seconds, double radius = 0, double scale = 1)

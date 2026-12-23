@@ -37,6 +37,7 @@ namespace KerbinFauna
 		/// <summary>Which half of a species' science its photos fill: "Camera" (craft cameras) or "InPerson" (a Kerbal's own camera).</summary>
 		internal virtual string Half => "Camera";
 		internal virtual string CameraName => part.partInfo.title;
+		internal virtual float Fov => Zoom.Fov;
 
 		public override void OnStart(StartState state)
 		{
@@ -106,7 +107,7 @@ namespace KerbinFauna
 		}
 
 		// keeps the shot as this subject's data unless the camera holds as good a one (then the picture goes); the results dialog at x
-		void Store(ScienceSubject subject, float amount, Texture2D picture, string note, string what, float x)
+		protected virtual void Store(ScienceSubject subject, float amount, Texture2D picture, string note, string what, float x)
 		{
 			ScienceData had = photos.Find(d => d.subjectID == subject.id);
 			if (had != null && had.dataAmount >= amount)
@@ -154,7 +155,7 @@ namespace KerbinFauna
 		public int GetScienceCount() => photos.Count;
 		public bool IsRerunnable() => true;
 		public void ReturnData(ScienceData data) { if (data != null && !photos.Contains(data)) photos.Add(data); Refresh(); }
-		public void DumpData(ScienceData data) { photos.Remove(data); Refresh(); }
+		public virtual void DumpData(ScienceData data) { photos.Remove(data); Refresh(); }
 		public void ReviewData() { foreach (ScienceData d in photos.ToArray()) PhotoResults.Show(this, d, 0.8f); }
 		public void ReviewDataItem(ScienceData data) => PhotoResults.Show(this, data, 0.8f);
 
@@ -283,6 +284,76 @@ namespace KerbinFauna
 		}
 	}
 
+	/// <summary>The same digital camera for a Kerbal inside a craft, through its window: the picture is what the inside view shows. Put on the
+	/// part only while in use, never in its module list (so nothing of it is saved); the photos go straight into the part's science store.</summary>
+	public class ModuleFaunaWindowCamera : ModuleFaunaCamera
+	{
+		internal ModuleScienceContainer box;
+		internal Kerbal who;
+		public override bool Ready => who != null && box != null && CameraManager.Instance != null && CameraManager.Instance.IVACameraActiveKerbal == who;
+		internal override string Half => "InPerson";
+		internal override string CameraName => (PartLoader.getPartInfoByName("kfDigitalCamera")?.title ?? "Camera") + ", " + who.protoCrewMember.name;
+		internal override float Fov => FlightCamera.fetch.mainCamera.fieldOfView;
+		public override void Update() { }
+
+		protected override void Store(ScienceSubject subject, float amount, Texture2D picture, string note, string what, float x)
+		{
+			ScienceData had = Array.Find(box.GetData(), d => d.subjectID == subject.id);
+			if (had != null && GetData().All(d => d.subjectID != subject.id)) ReturnData(had);   // from an earlier look out: only a better shot replaces it
+			base.Store(subject, amount, picture, note, what, x);
+			ScienceData now = Array.Find(GetData(), d => d.subjectID == subject.id);
+			if (now == had) return;
+			if (had != null) box.RemoveData(had);
+			box.AddData(now);
+		}
+		public override void DumpData(ScienceData data) { base.DumpData(data); if (box != null) box.RemoveData(data); }
+
+		// where the inside view's camera looks from, out in the world (InternalCamera moves the flight camera there each frame)
+		public override bool Eye(out Vector3 position, out Quaternion rotation)
+		{
+			Transform t = FlightCamera.fetch.mainCamera.transform;
+			position = t.position; rotation = t.rotation;
+			return Ready;
+		}
+
+		internal static bool Inside => CameraManager.Instance != null && (CameraManager.Instance.currentCameraMode == CameraManager.CameraMode.IVA || CameraManager.Instance.currentCameraMode == CameraManager.CameraMode.Internal);
+
+		/// <summary>The camera of the Kerbal whose eyes the inside view uses; null: none carried, or no science store in the part.</summary>
+		internal static ModuleFaunaWindowCamera For(Kerbal k)
+		{
+			if (k == null || k.InPart == null || k.protoCrewMember == null || !FaunaParams.Photography()) return null;
+			ModuleInventoryPart inv = k.protoCrewMember.KerbalInventoryModule;
+			ModuleScienceContainer store = k.InPart.FindModuleImplementing<ModuleScienceContainer>();
+			if (inv == null || store == null || !inv.ContainsPart("kfDigitalCamera")) return null;
+			ModuleFaunaWindowCamera c = k.InPart.gameObject.GetComponent<ModuleFaunaWindowCamera>();
+			if (c == null)
+			{
+				c = k.InPart.gameObject.AddComponent<ModuleFaunaWindowCamera>();
+				c.part = k.InPart; c.range = 400f; c.dataQuality = 0.6f;
+				c.OnStart(StartState.None);
+			}
+			c.who = k; c.box = store;
+			return c;
+		}
+	}
+
+	// "Camera view" on screen in the inside view, where there is no part menu
+	[KSPAddon(KSPAddon.Startup.Flight, false)]
+	public sealed class WindowCameraButton : MonoBehaviour
+	{
+		ModuleFaunaWindowCamera cam; float next;
+		void Update()
+		{
+			if (Time.unscaledTime < next) return;
+			next = Time.unscaledTime + 0.5f;
+			cam = ModuleFaunaWindowCamera.Inside ? ModuleFaunaWindowCamera.For(CameraManager.Instance.IVACameraActiveKerbal) : null;
+		}
+		void OnGUI()
+		{
+			if (cam != null && cam.Ready && FieldCameraView.Active == null && GUI.Button(FieldCameraView.GUIArea(), "Camera view")) FieldCameraView.Toggle(cam);
+		}
+	}
+
 	/// <summary>Looking through a wildlife camera: the flight camera itself is moved to the lens each frame (FlightCamera.DeactivateUpdate,
 	/// as the Unkerbal Things imager feed does), so Scatterer, EVE and Parallax draw as usual and nothing is rendered twice. Viewfinder
 	/// with the central frame, a hint on the subject, left click takes the picture. Runs early so the pose is set before ScaledCamera
@@ -292,7 +363,8 @@ namespace KerbinFauna
 	{
 		static FieldCameraView view;
 		ModuleFaunaCamera cam;
-		bool taken;
+		InternalCamera seat; float seatPitch;
+		bool taken, inside;   // inside: through a window, KSP's inside view keeps the camera
 		Vector3 savedPos; Quaternion savedRot; float savedFov;
 		Vector3 eye; Quaternion look;
 		readonly List<FaunaWorld.Subject> subjects = new List<FaunaWorld.Subject>();
@@ -318,7 +390,8 @@ namespace KerbinFauna
 			if (view != null && view.cam == m) { Destroy(view.gameObject); return; }
 			if (!m.Ready) { ScreenMessages.PostScreenMessage("The camera does not respond.", 3f, ScreenMessageStyle.UPPER_CENTER); return; }
 			if (view == null) view = new GameObject("KerbinFauna camera view").AddComponent<FieldCameraView>();
-			view.cam = m;
+			view.cam = m; view.inside = m is ModuleFaunaWindowCamera;
+			if (view.inside && view.seat == null) { view.seat = InternalCamera.Instance; view.seatPitch = view.seat.minPitch; view.seat.minPitch = Mathf.Min(view.seatPitch, -60f); }   // up to the window over the instruments (the seat's own limit is 30 degrees)
 			view.exitKey = FaunaParams.CameraExitKey();
 		}
 
@@ -326,15 +399,16 @@ namespace KerbinFauna
 		{
 			FlightCamera fc = FlightCamera.fetch;
 			if (cam == null || !cam.Ready || cam.vessel != FlightGlobals.ActiveVessel || fc == null || MapView.MapIsEnabled
-				|| CameraManager.Instance == null || CameraManager.Instance.currentCameraMode != CameraManager.CameraMode.Flight) { Destroy(gameObject); return; }
+				|| CameraManager.Instance == null || (inside ? !ModuleFaunaWindowCamera.Inside : CameraManager.Instance.currentCameraMode != CameraManager.CameraMode.Flight)) { Destroy(gameObject); return; }
 			if (EventSystem.current == null || !EventSystem.current.IsPointerOverGameObject())
 			{
 				bool drag = Input.GetMouseButton(1);
-				cam.Steer(drag ? Input.GetAxis("Mouse X") : 0f, drag ? Input.GetAxis("Mouse Y") : 0f, GameSettings.AXIS_MOUSEWHEEL.GetAxis());
+				if (!inside) cam.Steer(drag ? Input.GetAxis("Mouse X") : 0f, drag ? Input.GetAxis("Mouse Y") : 0f, GameSettings.AXIS_MOUSEWHEEL.GetAxis());
 				if (Input.GetMouseButtonDown(0) && !GUIArea().Contains(new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y))) Shoot();   // not the click on "Leave camera"
 			}
 			if (Input.GetKeyDown(exitKey)) { Destroy(gameObject); return; }
 			if (!cam.Eye(out eye, out look)) return;
+			if (inside) { Judge(); flash = Mathf.Max(0f, flash - Time.unscaledDeltaTime); return; }   // the head and its zoom are KSP's
 			if (!taken)
 			{
 				savedPos = fc.transform.localPosition; savedRot = fc.transform.localRotation; savedFov = fc.FieldOfView;
@@ -353,7 +427,8 @@ namespace KerbinFauna
 			cands.Clear();
 			FaunaWorld w = FaunaWorld.Instance;
 			if (w != null) w.Subjects(eye, cam.range, subjects); else subjects.Clear();
-			float tanH = Mathf.Tan(cam.Zoom.Fov * 0.5f * Mathf.Deg2Rad), aspect = (float)Screen.width / Mathf.Max(1, Screen.height);
+			if (inside) Openings();
+			float tanH = Mathf.Tan(cam.Fov * 0.5f * Mathf.Deg2Rad), aspect = (float)Screen.width / Mathf.Max(1, Screen.height);
 			Quaternion inv = Quaternion.Inverse(look);
 			foreach (FaunaWorld.Subject s in subjects)
 			{
@@ -366,11 +441,48 @@ namespace KerbinFauna
 					c.HeightFrac = s.size / (2 * local.z * tanH);
 					c.WidthFrac = c.HeightFrac / aspect;
 					if (Photo.InFrame(c) && c.Distance <= cam.range) c.Blocked = Physics.Linecast(eye, at, 1 << 15);   // terrain (local scenery) in the way
+					if (inside && Photo.InFrame(c) && !Open(c.X, c.Y)) c.Blocked = true;   // the wall beside the window
 						// Parallax grass and leaves have no colliders: a picture through tall grass still counts (accepted as a known limit)
 				}
 				cands.Add(c);
 			}
 			best = Photo.Best(cands, cam.range, out hint);
+		}
+
+		// Where the inside view lets the outside through: the interior alone drawn small on black, then on white; where the two differ there is an
+		// opening or glass. Three times a second.
+		const int OpenW = 96, OpenH = 54;
+		Camera probe; readonly bool[] open = new bool[OpenW * OpenH]; float nextOpen;
+		bool Open(double x, double y) => open[Mathf.Clamp((int)(y * OpenH), 0, OpenH - 1) * OpenW + Mathf.Clamp((int)(x * OpenW), 0, OpenW - 1)];
+		void Openings()
+		{
+			Camera src = InternalCamera.Instance != null ? InternalCamera.Instance.GetComponent<Camera>() : null;
+			if (src == null || Time.unscaledTime < nextOpen) return;
+			nextOpen = Time.unscaledTime + 0.33f;
+			if (probe == null) { probe = new GameObject("KerbinFauna window probe").AddComponent<Camera>(); probe.transform.SetParent(transform); probe.enabled = false; }
+			probe.CopyFrom(src); probe.enabled = false; probe.clearFlags = CameraClearFlags.SolidColor;
+			RenderTexture rt = RenderTexture.GetTemporary(OpenW, OpenH, 24), was = RenderTexture.active;
+			probe.targetTexture = rt; probe.aspect = (float)Screen.width / Mathf.Max(1, Screen.height);
+			var tex = new Texture2D(OpenW, OpenH, TextureFormat.RGB24, false);
+			Color32[] Draw(Color back) { probe.backgroundColor = back; probe.Render(); RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, OpenW, OpenH), 0, 0); return tex.GetPixels32(); }
+			Color32[] dark = Draw(Color.black); Dump("dark"); Color32[] bright = Draw(Color.white); Dump("bright");
+			void Dump(string what) { if (TestDump != null) System.IO.File.WriteAllBytes(TestDump + what + ".png", ImageConversion.EncodeToPNG(tex)); }
+			for (int i = 0; i < open.Length; i++) open[i] = bright[i].g - dark[i].g > 80;
+			RenderTexture.active = was; probe.targetTexture = null; RenderTexture.ReleaseTemporary(rt); Destroy(tex);
+		}
+		internal static string TestDump;   // where the two pictures go
+		internal static Vector2 TestWindow(out float share)   // its middle on the screen (0..1), and its share of it
+		{
+			Vector2 m = Vector2.zero; int n = 0; share = 0;
+			if (view != null) for (int i = 0; i < view.open.Length; i++) if (view.open[i]) { m += new Vector2(i % OpenW + 0.5f, i / OpenW + 0.5f); n++; }
+			share = (float)n / (OpenW * OpenH);
+			return n == 0 ? Vector2.one * 0.5f : new Vector2(m.x / n / OpenW, m.y / n / OpenH);
+		}
+		internal static string TestCounted(out int seen, out int hidden)
+		{
+			seen = hidden = 0; if (view == null) return "no view";
+			foreach (PhotoCandidate c in view.cands) if (Photo.InFrame(c)) if (c.Blocked) hidden++; else seen++;
+			return seen + " in the window, " + hidden + " behind the wall or the ground";
 		}
 
 		/// <summary>Takes the picture: what it shows, said on screen and kept for the science step.</summary>
@@ -450,11 +562,11 @@ namespace KerbinFauna
 
 		// the viewfinder's text lines and button sit top left, clear of KSP's navball, staging, portraits and toolbar
 		static int FontSize() => Mathf.Max(12, Mathf.RoundToInt(Screen.height / 1080f * 20f));
-		static Rect GUIArea() { float lh = FontSize() * 1.4f, pad = Screen.height * 0.03f; return new Rect(pad, pad + 3.2f * lh, 150, 36); }   // "Leave camera" (screen space, top left origin)
+		internal static Rect GUIArea() { float lh = FontSize() * 1.4f, pad = Screen.height * 0.03f; return new Rect(pad, pad + 3.2f * lh, 150, 36); }   // "Leave camera" (screen space, top left origin)
 
 		void OnGUI()
 		{
-			if (!taken || cam == null || capturing) return;
+			if (!taken && !inside || cam == null || capturing) return;
 			float w = Screen.width, h = Screen.height;
 			if (style == null) style = new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold };
 			style.fontSize = FontSize();
@@ -475,9 +587,9 @@ namespace KerbinFauna
 			GUI.DrawTexture(new Rect(w / 2 - t / 2, h / 2 - len / 4, t, len / 2), Texture2D.whiteTexture);
 			CultureInfo ci = CultureInfo.InvariantCulture;
 			Label(new Rect(pad, pad, w * 0.5f, lh), cam.CameraName.ToUpperInvariant());
-			Label(new Rect(pad, pad + lh, w * 0.5f, lh), "AZ " + cam.Pan.Value.ToString("+000;-000", ci) + "   EL " + cam.Tilt.Value.ToString("+00;-00", ci) + "   " + cam.Zoom.Power.ToString("0.0", ci) + "x");
+			if (!inside) Label(new Rect(pad, pad + lh, w * 0.5f, lh), "AZ " + cam.Pan.Value.ToString("+000;-000", ci) + "   EL " + cam.Tilt.Value.ToString("+00;-00", ci) + "   " + cam.Zoom.Power.ToString("0.0", ci) + "x");
 			Label(new Rect(w * 0.25f, y0 - lh * 1.4f, w * 0.5f, lh), hint, TextAnchor.UpperCenter);
-			Label(new Rect(pad, pad + 2 * lh, w * 0.5f, lh), "click: shoot   right drag: aim   wheel: zoom   " + exitKey + ": leave");
+			Label(new Rect(pad, pad + 2 * lh, w * 0.5f, lh), (inside ? "click: shoot   aim through the window   " : "click: shoot   right drag: aim   wheel: zoom   ") + exitKey + ": leave");
 			if (flash > 0f) { GUI.color = new Color(1f, 1f, 1f, flash * 3f); GUI.DrawTexture(new Rect(0, 0, w, h), Texture2D.whiteTexture); }
 			GUI.color = old;
 		}
@@ -496,6 +608,7 @@ namespace KerbinFauna
 		void OnDestroy()
 		{
 			if (view == this) view = null;
+			if (seat != null) seat.minPitch = seatPitch;
 			FlightCamera fc = FlightCamera.fetch;
 			if (!taken || fc == null) return;
 			fc.transform.localPosition = savedPos; fc.transform.localRotation = savedRot;

@@ -76,6 +76,7 @@ namespace KerbinFauna.Logic
 		public double Mass = 100, RegrowTime = 6 * 21600;   // s until an eaten animal's place is filled again (6 Kerbin days)
 		public double Width = 0.8, Height = 1.2, Length = 2;
 		public double Science;   // photo science of both halves together (camera and in person); 0: from its rarity and size (Logic/Photo.cs)
+		public readonly Dictionary<string, SoundDef> Sounds = new Dictionary<string, SoundDef>(StringComparer.OrdinalIgnoreCase);   // by kind (Logic/Sounds.cs)
 		public CfgNode Model;   // MODEL node, read by the game side
 		public string Colour = "0.5,0.5,0.5,1";
 		public string Behaviour;   // its own behaviour's class (a pack's code), or null
@@ -177,7 +178,6 @@ namespace KerbinFauna.Logic
 			D(n, "swimDepth", ref t.SwimDepth); D(n, "depthRange", ref t.DepthRange);
 			if (t.YawAccel <= 0 || t.PivotRate <= 0) Warn(n, s.Name + ": yawAccel and pivotRate must be > 0");
 			if (t.Medium == Medium.Air && (t.MinFlySpeed <= 0 || t.FlySpeed < t.MinFlySpeed || t.ClimbRate <= 0)) Warn(n, s.Name + ": a flier needs 0 < minFlySpeed <= flySpeed and climbRate > 0");
-			if (t.Diet == Diet.Predator && t.Medium == Medium.Air) Warn(n, s.Name + ": flying predators are not supported yet; it hunts like a land predator");
 			D(n, "huntRadius", ref t.HuntRadius); D(n, "chaseRadius", ref t.ChaseRadius); D(n, "hungerTime", ref t.HungerTime); D(n, "eatTime", ref t.EatTime); D(n, "meal", ref t.Meal);
 			if (s.HerdMin < 1 || s.HerdMax < s.HerdMin) { Warn(n, s.Name + ": herdMin/herdMax invalid, using 1/1"); s.HerdMin = s.HerdMax = Math.Max(1, s.HerdMin); }
 			if (s.HerdMax > 20000) { Warn(n, s.Name + ": herds of 20,000 are the most"); s.HerdMax = 20000; s.HerdMin = Math.Min(s.HerdMin, 20000); }
@@ -188,6 +188,7 @@ namespace KerbinFauna.Logic
 				if (c.Name == "MODEL")
 				{
 					s.Model = c;
+					if (t.Diet == Diet.Predator && t.Medium == Medium.Air && c.Get("flock") != null) Warn(n, s.Name + ": a huge swarm does not hunt; take flock out of its MODEL");
 					foreach (var kv in c.Values) if (!ModelKeys.Contains(kv.Key)) Warn(n, s.Name + " MODEL: unknown key '" + kv.Key + "'");
 					foreach (CfgNode a in c.Nodes)
 					{
@@ -201,6 +202,17 @@ namespace KerbinFauna.Logic
 						foreach (var kv in a.Values) if (!AnimationKeys.Contains(kv.Key)) Warn(n, s.Name + " ANIMATION: unknown key '" + kv.Key + "'");
 					}
 					if (c.Get("mu") == null && c.Get("glb") == null && (c.Get("bundle") == null || c.Get("asset") == null)) Warn(n, s.Name + " MODEL: needs glb, or mu, or bundle and asset");
+					continue;
+				}
+				if (c.Name == "SOUND")
+				{
+					foreach (var kv in c.Values)
+					{
+						if (!KerbinFauna.Logic.Sounds.Usual.ContainsKey(kv.Key)) { Warn(n, s.Name + " SOUND: unknown key '" + kv.Key + "' (call, alarm, footstep, wings, splash)"); continue; }
+						SoundDef d = SoundDef.From(kv.Key, kv.Value, out string wrong);
+						if (wrong != null) Warn(n, s.Name + " SOUND " + kv.Key + ": " + wrong);
+						if (d != null) s.Sounds[kv.Key] = d;
+					}
 					continue;
 				}
 				if (c.Name != "HABITAT") { Warn(n, s.Name + ": unknown node '" + c.Name + "'"); continue; }

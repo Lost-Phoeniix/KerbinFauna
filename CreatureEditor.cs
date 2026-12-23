@@ -23,8 +23,8 @@ namespace KerbinFauna
 			const int Layer = 8;   // as the Bestiary's card pictures: the stage has its own camera and lights on it
 			const string Lock = "KerbinFaunaCreatureEditor";
 			const float Panel = 496f;
-			static readonly string[] tabs = { "Model", "Animations", "Performance", "Behaviour", "Home", "Save", "Config text" };
-			static readonly int[] steps = { 0, 1, 3, 4, 5 };   // the way through; the other two are optional
+			static readonly string[] tabs = { "Model", "Animations", "Performance", "Behaviour", "Home", "Save", "Config text", "Sounds" };
+			static readonly int[] steps = { 0, 1, 3, 4, 5 };   // the way through; the other three are optional
 			static readonly string[] tags = { "grassland", "upland", "mountain", "desert", "badland", "tundra", "shore", "ice", "forest", "swamp", "ocean" };
 			static string GameData => Path.Combine(KSPUtil.ApplicationRootPath, "GameData");
 
@@ -79,7 +79,8 @@ namespace KerbinFauna
 			readonly HashSet<int> seen = new HashSet<int>(); int step;   // pages visited, and the last of the steps
 			float cutA, cutB = 1f; internal string folder = "MyAnimals";
 			internal string packName = "My Animals", packVersion = "1.0.0", packAuthor = "";
-			internal bool browsing, choosing, swap; static string dir; string[] dirs = new string[0], files = new string[0];
+			internal bool browsing, choosing, swap; internal string soundFor;   // the sound a file is being chosen for; null: a model
+			 static string dir; string[] dirs = new string[0], files = new string[0];
 			readonly HashSet<string> packed = new HashSet<string>();
 			List<CfgNode> others; List<ConfigNode> mine;   // read again after a save
 
@@ -420,7 +421,7 @@ namespace KerbinFauna
 						if (node.GetValue("medium") == "water") h.SetValue("maxAltitude", N(-F(node, "swimDepth", 6f) - 6f), true);   // water deep enough for it
 						else if (F(h, "maxAltitude", 0f) < 0f && node.GetValue("seaFloor") != "true") h.RemoveValue("maxAltitude");   // a sea-floor walker keeps its depth
 					Drop();
-					if (node.GetValue("medium") != "air") m.RemoveValue("flock"); if (node.GetValue("medium") != "water") m.RemoveValue("school");
+					if (node.GetValue("medium") != "air") { m.RemoveValue("flock"); NoMigration(m); } if (node.GetValue("medium") != "water") m.RemoveValue("school");
 					string key = modelKey + "|" + m.GetValue("triangles") + "|" + m.GetValue("lods");
 					if (lodKey != key)
 					{
@@ -615,6 +616,7 @@ namespace KerbinFauna
 			{
 				Action now = next; next = null; now?.Invoke();
 				if (!open) return;
+				if (hearing != null) HearIt();
 				if (!testing) Reexported();
 				if (node != null && GUIUtility.hotControl == 0 && !typing) Rebuild();
 				if (testing && one == null) return;
@@ -878,6 +880,7 @@ namespace KerbinFauna
 				{ "Triangles", "The small faces the model is made of. Fewer are quicker to draw, more look finer close up." }, { "Time allowed", "How much of each frame all these animals together may take. At 60 frames a second there are 16.7 ms for everything." },
 				{ "Lives", "Where it moves about. This decides which animations it needs and which home suits it." }, { "Eats", "Plants: it grazes. Other animals: it stalks, chases and eats them." }, { "Awake", "Asleep it lies down, and notices you later." }, { "Flies", "Now and then: it feeds on the ground and flies to a new place. All the time: it only lands to sleep." },
 				{ "Smallest herd", "Each herd has a number of animals between these two." }, { "Biggest herd", "Each herd has a number of animals between these two." }, { "Animals", "How many are in the swarm. Test the speed under Performance to see what your computer manages." },
+				{ "Migrates", "In its season flocks cross the country on their way to the equator." }, { "Season starts", "0 is the first day of the year, 50 the middle. A season may run over the year's end." }, { "Season ends", "0 is the first day of the year, 50 the middle. A season may run over the year's end." },
 				{ "Huge swarm", "Hundreds to thousands that move as one, drawn by the graphics card." },
 				{ "Runs away within", "It runs when a craft, a Kerbal or a hunter comes nearer than this." }, { "Alertness", "How much of its time it looks round instead of feeding. A calm one lets you come closer." },
 				{ "Herd stays together", "When it runs: 0 each its own way, 1 all together." }, { "Can sprint for", "How long it runs at full speed before it tires." },
@@ -1083,12 +1086,12 @@ namespace KerbinFauna
 					}
 					GUILayout.EndHorizontal();
 					GUILayout.BeginHorizontal(); GUILayout.Label("Optional:", small, GUILayout.Width(66));
-					foreach (int k in new[] { 2, 6 }) if (GUILayout.Toggle(tab == k, tabs[k], quiet, GUILayout.Width(110)) && tab != k) next = () => Go(k);
+					foreach (int k in new[] { 2, 7, 6 }) if (GUILayout.Toggle(tab == k, tabs[k], quiet, GUILayout.Width(110)) && tab != k) next = () => Go(k);
 					GUILayout.EndHorizontal();
 				}
 				scroll = GUILayout.BeginScrollView(scroll, GUIStyle.none, GUI.skin.verticalScrollbar);
 				if (node == null) StartPage();
-				else switch (tab) { case 0: ModelTab(); break; case 1: ClipsTab(); break; case 2: DetailTab(); break; case 3: BehaviourTab(); break; case 4: HomeTab(); break; case 5: SaveTab(); break; default: TextTab(); break; }
+				else switch (tab) { case 0: ModelTab(); break; case 1: ClipsTab(); break; case 2: DetailTab(); break; case 3: BehaviourTab(); break; case 4: HomeTab(); break; case 5: SaveTab(); break; case 7: SoundTab(); break; default: TextTab(); break; }
 				GUILayout.EndScrollView();
 				if (node != null) foreach (string w in warnings.Where(w => !w.Contains("one of a kind (unique)") && !w.Contains("no HABITAT"))) GUILayout.Label(w, warn);   // those the Home page says in its own words
 				if (status.Length > 0) GUILayout.Label(status, tone == Tone.Good ? good : tone == Tone.Needs ? warn : tone == Tone.Bad ? bad : small);
@@ -1105,7 +1108,7 @@ namespace KerbinFauna
 					if (!there && tab != 5 && GUILayout.Button("Take me there", GUILayout.Width(130))) next = () => Take(needs[0]);
 					GUILayout.EndHorizontal();
 				}
-				if (tab == 2 || tab == 6)
+				if (tab == 2 || tab == 6 || tab == 7)
 				{
 					bool typedIn = tab == 6 && text != null && text != textShown;
 					if (GUILayout.Button(typedIn ? "Check and keep my changes" : "Done, back to " + tabs[step], main, GUILayout.Height(38))) next = typedIn ? (Action)TakeText : () => Go(step);
@@ -1507,6 +1510,7 @@ namespace KerbinFauna
 				SpeciesDef p = Zoo().Species.Find(s => s.Name == prey); if (p == null || def == null) return "";
 				if (!livesOn.Any(b => zoo.CanLiveOn(p, b))) return "  (not on its worlds)";
 				if ((p.Stats.Medium == Medium.Water) != (def.Stats.Medium == Medium.Water)) return "  (out of reach)";
+				if (def.Stats.Medium == Medium.Air) return p.Mass > def.Mass ? "  (too heavy for it)" : "";
 				return def.Stats.Medium != Medium.Water && F(Speeds(), prey, 0f) > 0.9f * def.Stats.RunSpeed ? "  (too fast for it)" : "";
 			}
 
@@ -1582,7 +1586,7 @@ namespace KerbinFauna
 				if (air || water)
 				{
 					bool on = m.HasValue(k), want = Switch("Huge swarm", on);
-					if (want != on) next = () => { if (want) Many(water ? 5000 : 1000); else { m.RemoveValue(k); Show(role); } };
+					if (want != on) next = () => { if (want) Many(water ? 5000 : 1000); else { m.RemoveValue(k); NoMigration(m); Show(role); } };
 					if (on)
 					{
 						Slide("Animals", m, k, 1000f, 50f, water ? 20000f : 65000f, "", true, true);
@@ -1592,6 +1596,7 @@ namespace KerbinFauna
 							GUILayout.Label("No swarm yet, only a herd of up to " + N(F(node, "herdMax", 10f)) + ": " + vis.noSwarm + ".", warn);
 							if (model.Shown > 5000 && GUILayout.Button("Use 5,000 triangles")) next = () => Keep(5000);   // at most 3 points each: always fits
 						}
+						else if (air) Migrates(m);
 					}
 				}
 				if (!swarm && node.GetValue("unique") != "true") Range("Smallest herd", "Biggest herd", node, "herdMin", "herdMax", 4f, 10f, 1f, 60f, "", true);
@@ -1599,9 +1604,9 @@ namespace KerbinFauna
 				Slide("Runs away within", node, "fleeRadius", 120f, 2f, 500f, " m", true);
 				GUILayout.Label("\"" + (swarm ? "Watch the swarm" : "Watch the herd") + "\" under the preview shows them living by these settings.", small);
 				GUILayout.Space(8);
-				if (hunts && Fold("prey", "What it hunts (" + (Listed(node, "prey").Count > 0 ? Listed(node, "prey").Count + " chosen" : "every plant eater it can outrun") + ")"))
+				if (hunts && Fold("prey", "What it hunts (" + (Listed(node, "prey").Count > 0 ? Listed(node, "prey").Count + " chosen" : air ? "every plant eater no heavier than it" : "every plant eater it can outrun") + ")"))
 				{
-					GUILayout.Label("Choose none, and it hunts every plant eater it can outrun." + (Speeds().CountValues == 0 ? " After your first flight this list also shows which are too fast for it." : ""), small);
+					GUILayout.Label((air ? "Choose none, and it dives on every plant eater no heavier than itself, birds too." : "Choose none, and it hunts every plant eater it can outrun.") + (!air && Speeds().CountValues == 0 ? " After your first flight this list also shows which are too fast for it." : ""), small);
 					scroll2 = GUILayout.BeginScrollView(scroll2, GUILayout.Height(170));
 					foreach (CfgNode n in Others()) if (n.Get("name") != null && n.Get("name") != node.GetValue("name") && n.Get("diet") != "predator") Tick(node, "prey", n.Get("name"), (n.Get("title") ?? n.Get("name")) + Doubt(n.Get("name")), true);
 					GUILayout.EndScrollView();
@@ -1647,6 +1652,106 @@ namespace KerbinFauna
 				string acts = swarm || air ? null : water ? "ramsBoats" : "pushesCraft";   // none of ours do; a pack's creature may
 				if (acts != null) Flag(water ? "Rams boats that come close" : "Pushes craft in its way", node, acts);
 				GUILayout.Space(8); EveryPart(hunts, air, water);
+			}
+
+			// two numbers under one key: "birds, flocks" and "from, to"
+			static void NoMigration(ConfigNode m) { foreach (string k in new[] { "migrationFlock", "migrationSeason", "migrationHeight", "migrationEvery", "migrationSpacing" }) m.RemoveValue(k); }
+			void Migrates(ConfigNode m)
+			{
+				bool goes = m.HasValue("migrationFlock"), go = Switch("Migrates", goes);
+				if (go != goes) next = () => { if (go) { m.SetValue("migrationFlock", "2000, 3", true); m.SetValue("migrationSeason", "0, 0.1", true); } else NoMigration(m); };
+				MigrationDef d = goes ? MigrationDef.From(Copy(m, ""), def?.Width ?? 1) : null;
+				if (d == null) return;
+				float birds = d.Birds, flocks = d.Flocks, from = (float)d.SeasonFrom * 100f, to = (float)d.SeasonTo * 100f;
+				if (Slide("Birds in a flock", ref birds, 100f, 20000f, "", true, true) | Slide("Flocks", ref flocks, 1f, 8f, "", false, true)) m.SetValue("migrationFlock", N(birds) + ", " + N(flocks), true);
+				if (Slide("Season starts", ref from, 0f, 100f, " % of the year", false, true) | Slide("Season ends", ref to, 0f, 100f, " % of the year", false, true)) m.SetValue("migrationSeason", N(from / 100f) + ", " + N(to / 100f), true);
+				Slide("One comes past every", m, "migrationEvery", 300f, 60f, 3600f, " s", true);
+				Slide("Migrates at a height of", m, "migrationHeight", 50f, 20f, 2000f, " m", true);
+			}
+
+			// ---- sounds ----
+
+			static readonly Dictionary<string, string> soundWords = new Dictionary<string, string> { { "call", "Call" }, { "alarm", "Alarm call" }, { "footstep", "Footstep" }, { "wings", "Wingbeat" }, { "splash", "Splash" } };
+			static readonly Dictionary<string, string> soundWhen = new Dictionary<string, string> { { "call", "Now and then while it is calm, more often at dawn and dusk." }, { "alarm", "Once, when the herd starts to flee." }, { "footstep", "At every step of the animals near you. Choose a single step." },
+				{ "wings", "At every wingbeat of the birds near you. Choose a single beat." }, { "splash", "When one swims at the surface near you." } };
+			internal bool TestHeard => speaker != null && speaker.clip != null && hearing == null;
+			AudioSource speaker; string hearing;   // the kind to be heard once its file is read
+
+			void SoundTab()
+			{
+				GUILayout.Label("All optional: without a sound it is silent. Files are .ogg or .wav. They are copied beside the animal when you save, and go into its pack. Over 400 ready-made ones come with the mod, free to use and pass on.", small);
+				string medium = node.GetValue("medium") ?? "land"; ConfigNode s = node.GetNode("SOUND"); bool swarm = vis?.swarm != null;
+				foreach (string k in medium == "water" ? new[] { "call", "alarm", "splash" } : medium == "air" ? new[] { "call", "alarm", "wings", "footstep" } : new[] { "call", "alarm", "footstep" })
+				{
+					if (swarm && k != "call" && k != "alarm") continue;   // a swarm sounds as one
+					Head(soundWords[k]); GUILayout.Label(soundWhen[k], small);
+					SoundDef d = s != null && s.HasValue(k) ? SoundDef.From(k, s.GetValue(k), out _) : null;
+					GUILayout.BeginHorizontal();
+					GUILayout.Label(d == null ? "none" : Path.GetFileName(d.File), d == null ? note : value); GUILayout.FlexibleSpace();
+					if (d != null && GUILayout.Button("Hear it", quiet, GUILayout.Width(70))) next = () => hearing = k;
+					if (GUILayout.Button(d == null ? "Choose a file..." : "Another...", quiet, GUILayout.Width(d == null ? 120 : 80))) next = () => { soundFor = k; swap = choosing = false; browsing = true; List(dir ?? Downloads()); };
+					if (d != null && GUILayout.Button("Clear", quiet, GUILayout.Width(52))) next = () => { s.RemoveValue(k); if (s.CountValues == 0) node.RemoveNode("SOUND"); };
+					GUILayout.EndHorizontal();
+					if (d == null) continue;
+					float level = (float)d.Level, lo = (float)d.PitchMin, hi = (float)d.PitchMax;
+					if (Slide("Loudness", ref level, 20f, 130f, " dB", false, true, (float)Sounds.Usual[k]) | Slide("Pitch from", ref lo, 0.1f, 3f, " x", true) | Slide("Pitch to", ref hi, 0.1f, 3f, " x", true))
+					{
+						d.Level = level; d.PitchMin = Math.Min(lo, hi); d.PitchMax = Math.Max(lo, hi); s.SetValue(k, d.ToString());
+					}
+					GUILayout.Label("In air you hear it up to " + Noise.Reach(d.Level, Sounds.Quiet, Noise.AirAbsorb).ToString("#,0") + " m away.", small);
+				}
+			}
+
+			// each frame: what "Hear it" asked for, as loud as from 5 m
+			void HearIt()
+			{
+				string v = hearing == null ? null : node?.GetNode("SOUND")?.GetValue(hearing);
+				if (v == null) { hearing = null; return; }
+				SoundDef d = SoundDef.From(hearing, v, out _); AudioClip c = FaunaWorld.Clip(d.File);
+				if (c == null) { if (FaunaWorld.SoundFile(d.File) == null) { Say("The sound file is gone: GameData/" + d.File, Tone.Bad); hearing = null; } return; }   // still being read: next frame
+				if (speaker == null) { speaker = FaunaWorld.Speaker("KerbinFauna editor voice"); speaker.spatialBlend = 0f; speaker.transform.SetParent(transform, false); }
+				speaker.Stop(); speaker.clip = c; speaker.pitch = UnityEngine.Random.Range((float)d.PitchMin, (float)d.PitchMax); speaker.volume = (float)Sounds.Volume(Noise.At(d.Level, 5, Noise.AirAbsorb)); speaker.Play();
+				hearing = null;
+			}
+
+			const string Chosen = "KerbinFauna/PluginData/Sounds/";   // chosen, not saved yet: KSP never loads PluginData
+			internal void TakeSound(string kind, string path)
+			{
+				soundFor = null;
+				try
+				{
+					string id = Creator.Id(Path.GetFileNameWithoutExtension(path)), end = Path.GetExtension(path).ToLowerInvariant(); if (id.Length == 0) id = kind;
+					string name = id; ConfigNode old = node.GetNode("SOUND");   // not the name of one it has: at saving that would go over it
+					for (int k = 2; FaunaWorld.SoundFile(Chosen + name) != null || old != null && old.values.Cast<ConfigNode.Value>().Any(v => v.value.Split(',')[0].Trim().EndsWith("/" + name, StringComparison.OrdinalIgnoreCase)); k++) name = id + k;
+					Directory.CreateDirectory(PluginFile("Sounds")); File.Copy(path, Path.Combine(GameData, Chosen + name + end));
+					ConfigNode s = node.GetNode("SOUND") ?? node.AddNode("SOUND");
+					SoundDef d = SoundDef.From(kind, s.GetValue(kind) ?? "x", out _); d.File = Chosen + name; s.SetValue(kind, d.ToString(), true);
+					hearing = kind;
+				}
+				catch (Exception e) { Failed(e); }
+			}
+
+			static string Renamed(ConfigNode.Value v, string file) { int c = v.value.IndexOf(','); return file + (c < 0 ? "" : v.value.Substring(c)); }
+
+			// its sound files in its own folder (one it only borrows, KSP's or another mod's, is not its own)
+			static List<string> OwnSounds(ConfigNode n)
+			{
+				ConfigNode s = n.GetNode("SOUND"); string home = Home(n); if (s == null || home == null) return new List<string>();
+				string at = Path.GetFullPath(Path.GetDirectoryName(Path.Combine(GameData, home)));
+				return s.values.Cast<ConfigNode.Value>().Select(v => FaunaWorld.SoundFile(v.value.Split(',')[0].Trim())).Where(f => f != null && string.Equals(Path.GetDirectoryName(f), at, StringComparison.OrdinalIgnoreCase)).Distinct().ToList();
+			}
+
+			// at saving: the chosen files, and those of the animal it was made from, into its folder (under GameData)
+			void BringSounds(string into)
+			{
+				ConfigNode s = node.GetNode("SOUND"); if (s == null) return;
+				List<string> own = OwnSounds(node);
+				foreach (ConfigNode.Value v in s.values)
+				{
+					string file = v.value.Split(',')[0].Trim(), f = FaunaWorld.SoundFile(file), to = into + "/" + file.Substring(file.LastIndexOf('/') + 1);
+					if (f == null || file == to || !file.StartsWith(Chosen, StringComparison.Ordinal) && !own.Contains(f)) continue;
+					File.Copy(f, Path.Combine(GameData, to + Path.GetExtension(f)), true); FaunaWorld.ForgetClip(to); v.value = Renamed(v, to);
+				}
 			}
 
 			// the creature's .cfg as text: typed changes are kept only when they read and pass the game's own checks, and keep the model file
@@ -1773,6 +1878,7 @@ namespace KerbinFauna
 				{
 					string to = Path.Combine(GameData, target), id = Path.GetFileNameWithoutExtension(target);
 					Directory.CreateDirectory(Path.GetDirectoryName(to));
+					BringSounds(Path.GetDirectoryName(target).Replace('\\', '/'));
 					if (Variant) node.GetNode("MODEL").SetValue("home", target, true);   // ours: no model file, its .cfg is its home
 					else
 					{
@@ -1806,6 +1912,7 @@ namespace KerbinFauna
 					else if (!WithGlb().Any(o => o.GetValue("name") != id && string.Equals(GlbOf(o), glb, StringComparison.OrdinalIgnoreCase))) File.Move(glb, Path.Combine(bin, Path.GetFileName(glb)));   // another may use the model
 					else File.Copy(glb, Path.Combine(bin, Path.GetFileName(glb)));
 					if (rest.CountNodes > 0) rest.Save(cfg); else File.Delete(cfg);
+					foreach (string f in OwnSounds(n).Where(f => !rest.GetNodes().Any(o => OwnSounds(o).Contains(f)))) File.Move(f, Path.Combine(bin, Path.GetFileName(f)));
 					if (Directory.GetFileSystemEntries(dir).Length == 0) Directory.Delete(dir);
 					edited.Remove(id); gone.Add(id); packed.Remove(id); mine = null; others = null; zoo = null; catalogue = null; sure = null;
 					if (node != null && string.Equals(Variant ? Path.GetFullPath(Path.Combine(GameData, Home(node) ?? "-")) : Path.GetFullPath(file), Path.GetFullPath(glb), StringComparison.OrdinalIgnoreCase)) { Drop(); FreeLods(); model?.Dispose(); model = null; modelKey = null; node = null; done = saved = null; Draft(); }
@@ -1851,6 +1958,11 @@ namespace KerbinFauna
 							{
 								c.GetNode("MODEL").SetValue("glb", id + "/" + path + ".glb", true);
 								z.AddEntry(at + path + ".glb", File.ReadAllBytes(Path.Combine(GameData, n.GetNode("MODEL").GetValue("glb"))));
+							}
+							foreach (string f in OwnSounds(n))
+							{
+								ConfigNode q = c.GetNode("SOUND"); string to = name + "/" + Path.GetFileName(f); z.AddEntry(at + to, File.ReadAllBytes(f));
+								foreach (ConfigNode.Value one in q.values) if (FaunaWorld.SoundFile(one.value.Split(',')[0].Trim()) == f) one.value = Renamed(one, id + "/" + name + "/" + Path.GetFileNameWithoutExtension(f));
 							}
 							z.AddEntry(at + path + ".cfg", c.ToString());
 						}
@@ -1931,7 +2043,7 @@ namespace KerbinFauna
 				try
 				{
 					string[] d = Directory.GetDirectories(path).Where(x => (File.GetAttributes(x) & FileAttributes.Hidden) == 0).ToArray();
-					files = Directory.GetFiles(path).Where(f => f.EndsWith(".glb", StringComparison.OrdinalIgnoreCase)).ToArray(); dirs = d; dir = path; scroll2 = Vector2.zero; status = "";
+					files = Directory.GetFiles(path).Where(f => (soundFor == null ? new[] { ".glb" } : new[] { ".ogg", ".wav" }).Contains(Path.GetExtension(f).ToLowerInvariant())).ToArray(); dirs = d; dir = path; scroll2 = Vector2.zero; status = "";
 				}
 				catch (Exception e) { dir = dir ?? path; Failed(e); }
 			}
@@ -1940,16 +2052,16 @@ namespace KerbinFauna
 
 			void Browser(float h)
 			{
-				PopUp(new Rect(Panel + 20f, 68f, 560f, h - 168f), swap ? "Choose the newer model" : "Choose a model (.glb)");
-				GUILayout.BeginHorizontal(); GUILayout.Label(dir, small); if (GUILayout.Button("Cancel", GUILayout.Width(80))) next = () => browsing = false; GUILayout.EndHorizontal();
+				PopUp(new Rect(Panel + 20f, 68f, 560f, h - 168f), soundFor != null ? "Choose a sound (.ogg or .wav)" : swap ? "Choose the newer model" : "Choose a model (.glb)");
+				GUILayout.BeginHorizontal(); GUILayout.Label(dir, small); if (GUILayout.Button("Cancel", GUILayout.Width(80))) next = () => { browsing = false; soundFor = null; }; GUILayout.EndHorizontal();
 				GUILayout.BeginHorizontal();
 				void To(string label, string path) { if (GUILayout.Button(label) && path != null) next = () => List(path); }
-				To("Up", Directory.GetParent(dir)?.FullName); To("Downloads", Downloads()); To("Desktop", Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
+				To("Up", Directory.GetParent(dir)?.FullName); if (soundFor != null) To("Ready-made sounds", Path.Combine(GameData, "KerbinFauna/Sounds/PluginData")); To("Downloads", Downloads()); To("Desktop", Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
 				foreach (string d in Directory.GetLogicalDrives()) To(d, d);
 				GUILayout.EndHorizontal();
 				scroll2 = GUILayout.BeginScrollView(scroll2);
-				foreach (string f in files) if (GUILayout.Button(Path.GetFileName(f))) next = () => { browsing = false; if (swap) Swap(f); else Leave(() => Import(f)); };
-				if (files.Length == 0) GUILayout.Label("No .glb file in this folder. On Sketchfab, choose \"glb\" when you download.", small);
+				foreach (string f in files) if (GUILayout.Button(Path.GetFileName(f))) next = () => { browsing = false; if (soundFor != null) TakeSound(soundFor, f); else if (swap) Swap(f); else Leave(() => Import(f)); };
+				if (files.Length == 0) GUILayout.Label(soundFor != null ? "No .ogg or .wav file in this folder." : "No .glb file in this folder. On Sketchfab, choose \"glb\" when you download.", small);
 				foreach (string d in dirs) if (GUILayout.Button("> " + Path.GetFileName(d), GUI.skin.label)) next = () => List(d);
 				GUILayout.EndScrollView(); GUILayout.EndArea();
 			}

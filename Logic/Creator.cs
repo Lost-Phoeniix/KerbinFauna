@@ -64,7 +64,7 @@ namespace KerbinFauna.Logic
 			return r;
 		}
 
-		static readonly HashSet<string> packFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".cfg", ".glb", ".png", ".jpg", ".jpeg", ".dds", ".bundle", ".txt", ".md", ".version", ".dll", ".netkan" };
+		static readonly HashSet<string> packFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".cfg", ".glb", ".png", ".jpg", ".jpeg", ".dds", ".bundle", ".txt", ".md", ".version", ".dll", ".netkan", ".ogg", ".wav" };
 		static readonly HashSet<string> notPacks = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "KerbinFauna", "Squad", "SquadExpansion" };
 
 		/// <summary>Where a zip entry of an animal pack goes: its path under GameData (e.g. "MyPack/Beast/Beast.glb"), "" for a folder or

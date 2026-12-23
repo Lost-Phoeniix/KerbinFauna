@@ -11,7 +11,20 @@
 - With Parallax Continued, land animals no longer walk through trees, cacti and big rocks: they go round them, also while fleeing and
   hunting, and find their way out from between several rocks. Nothing is grazed at, slept on or eaten inside a trunk. Where rocks lie
   too close together to pass between, animals step up onto the low ones. Stones below about a seventh of an animal's height are still
-  ignored. Birds and fish are as before.
+  ignored. Birds and fish are as before. The largest animals push through small trees where a wood leaves them no way round.
+- Birds of prey: the gyrewing now hunts. It soars, stoops on dunewings, flitters and small ground animals, the flock splits round it, and it
+  lands to eat its catch. Any flier with `diet = predator` does, also one made in the editor.
+- Any bird can migrate, not only the flitter: "Migrates" in the editor, or `migrationFlock` in its `MODEL`. With the debug setting for
+  "Put some here" on, "Send a migration past" shows one at any time of the year.
+- Photos through a craft's window: a seated Kerbal with the digital camera in the inventory gets "Camera view" in the inside view. Only
+  what shows through the glass counts, and the picture goes into the craft.
+- Life round the Space Center: in its view a flock and big soaring birds fly over the buildings, by day or by night as they are awake. In
+  flight the area stays clear, as before.
+- Animals have sounds: they call now and then (more at dawn and dusk), give alarm when they flee, and up close you hear steps and
+  wingbeats. They get quieter with distance and in thin air, and nothing is heard in a vacuum. "Animal sounds" in the difficulty
+  settings turns them off; their volume follows KSP's Ambience setting.
+- For creators: give your animal sounds on the editor's new Sounds page or with a `SOUND` node, from your own `.ogg` or `.wav` or from
+  435 ready-made ones that come with the mod, free to use and pass on. They go into animal packs too.
 - For creators: `maxCoast` keeps a creature near the sea; `seaFloor = true` makes a walker live on the sea bed; `unique = true`
   makes one of a kind, a single animal at its spot with its own photo moment, "the only one", and a Bestiary badge. KerbNet shows
   it as an unknown "?", like KSP's easter eggs. All three are in the editor too.
