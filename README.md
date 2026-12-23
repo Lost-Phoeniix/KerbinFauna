@@ -164,7 +164,7 @@ FAUNA_SPECIES
     fleeRadius = 80
     alertRadius = 160
     calmAfter = 20
-    spread = 20                  // m, herd radius
+    spread = 20                  // m, herd radius; a land herd of 13 or more lives in families inside it
     range = 600                  // m its grazing area wanders
     rangeSpeed = 0.05            // m/s, how fast
     // predators
@@ -173,6 +173,8 @@ FAUNA_SPECIES
     hungerTime = 7200
     eatTime = 900
     regrowTime = 129600          // s until an eaten animal's place in the herd is filled again
+    groups = 0                   // optional: small groups (2 to 8 animals) 200 to 700 m round each herd
+    provinces = false            // true: missing from about two fifths of its biomes (a hunter from a quarter) and denser in the rest; edges some 8 km wide
     colourVariation = 1          // how much its animals differ in shade: 0 all alike, 1 the usual (7 % brighter or darker, 4 % warmer or cooler), up to 4
     rareChance = 0.1             // optional: share of its herds with one in the rare colouring; left out: the game setting's
     pushesCraft = false          // true: a land animal shoves a craft it walks into, a charging one can break a part (none of ours do)

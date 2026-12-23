@@ -71,9 +71,11 @@ namespace KerbinFauna
 			if (layer == null && !Stands(b, s, alt)) return s.SeaFloor ? "It walks on the sea floor, at least 2 m under water." : s.Stats.Medium != Medium.Water ? "This is open water, and it lives on land." : "It needs water at least " + Math.Round(s.Stats.SwimDepth + s.Stats.DepthRange + 2) + " m deep.";
 			string why = catalogue.Why(s, b.bodyName, ScienceUtil.GetExperimentBiome(b, lat, lon), alt, lat, s.Stats.Medium != Medium.Water && InClearing(b, lat, lon), () => Slope(b, lat, lon), d => SeaWithin(b, lat, lon, d));
 			if (why != null) return "Not where you are. " + why;
+			double part = Province(b, s, lat, lon);
+			if (part < 0.05) return "There are none in this part of " + b.displayName.LocalizeRemoveGender() + "'s " + ScienceUtil.GetExperimentBiome(b, lat, lon) + ". It lives in other parts of it: look 20 to 50 km further on.";
 			int alive = herds.Sum(h => h.herd.AliveCount);
 			if (alive + s.HerdMin > maxAnimals) return "It lives here, but there are " + alive.ToString("#,0") + " animals round you already, and " + maxAnimals.ToString("#,0") + " is the most.";
-			double every = 1 / Math.Max(1e-6, Math.Min(1, Density(b, s, lat, lon) * densityScale * (player?.density ?? 1)));
+			double every = 1 / Math.Max(1e-6, Math.Min(1, Density(b, s, lat, lon) * part * densityScale * (player?.density ?? 1)));
 			return "It lives here, but none are within " + Far(spawnRadius) + ". There is about one herd in every " + every.ToString(every < 10 ? "0.#" : "#,0", CultureInfo.InvariantCulture) + " km²: look further on.";
 		}
 
@@ -110,7 +112,7 @@ namespace KerbinFauna
 				if (f == null) bad += " " + n.GetValue("name"); else edited[n.GetValue("name")] = f;
 			}
 			for (int i = herds.Count - 1; i >= 0; i--) Despawn(i);
-			ForgetSwarms(); empty.Clear(); cellTimer = 0;
+			ForgetSwarms(); empty.Clear(); waiting.Clear(); cellTimer = 0;
 			foreach (Visual v in visuals.Values) while (v.pool.Count > 0) { NearModel m = v.pool.Pop(); if (m.go != null) Destroy(m.go); }
 			LoadAll(); KerbNetMarks(); frameBody = null;   // the models of this world load again in the background
 			return "Read again: " + catalogue.Species.Count + " kinds of animals." + (bad.Length > 0 ? " No .cfg of its own beside the model:" + bad + "." : "") + (catalogue.Warnings.Count > 0 ? "\n" + string.Join("\n", catalogue.Warnings.Take(5).ToArray()) : "");

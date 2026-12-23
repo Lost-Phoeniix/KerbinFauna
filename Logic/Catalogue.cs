@@ -72,7 +72,8 @@ namespace KerbinFauna.Logic
 		public readonly SpeciesStats Stats = new SpeciesStats();
 		public readonly List<Habitat> Habitats = new List<Habitat>();
 		public HashSet<string> Prey = Habitat.Names(null);   // predators: species names; empty = every grazer
-		public int HerdMin = 4, HerdMax = 10;
+		public int HerdMin = 4, HerdMax = 10, Groups;   // Groups: small groups (2 to 8) some hundred metres round each herd
+		public bool Provinces;                          // missing from parts of its biomes, denser in the others (Catalogue.Province)
 		public double Mass = 100, RegrowTime = 6 * 21600;   // s until an eaten animal's place is filled again (6 Kerbin days)
 		public double Width = 0.8, Height = 1.2, Length = 2;
 		public double Science;   // photo science of both halves together (camera and in person); 0: from its rarity and size (Logic/Photo.cs)
@@ -97,7 +98,7 @@ namespace KerbinFauna.Logic
 
 		static readonly HashSet<string> SpeciesKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
 		{
-			"name", "title", "diet", "prey", "activity", "size", "mass", "science", "regrowTime", "herdMin", "herdMax", "colour",
+			"name", "title", "diet", "prey", "activity", "size", "mass", "science", "regrowTime", "herdMin", "herdMax", "groups", "provinces", "colour",
 			"walkSpeed", "runSpeed", "trotSpeed", "stalkSpeed", "accel", "lateralAccel", "pivotRate", "fleeRadius", "alertRadius",
 			"calmAfter", "spread", "range", "rangeSpeed", "endurance", "recovery", "huntRadius", "chaseRadius", "hungerTime", "eatTime", "meal",
 			"yawAccel", "vigilance", "cohesion", "escapeUphill", "alertNoise", "fleeNoise",
@@ -157,7 +158,7 @@ namespace KerbinFauna.Logic
 			else if (n.Get("size") != null) Warn(n, s.Name + ": size needs width, height, length");
 			t.BodyLength = s.Length; t.BodyWidth = s.Width;
 			D(n, "mass", ref s.Mass); D(n, "science", ref s.Science); D(n, "regrowTime", ref s.RegrowTime);
-			if (s.Science < 0) { Warn(n, s.Name + ": science below 0, worked out instead"); s.Science = 0; } I(n, "herdMin", ref s.HerdMin); I(n, "herdMax", ref s.HerdMax);
+			if (s.Science < 0) { Warn(n, s.Name + ": science below 0, worked out instead"); s.Science = 0; } I(n, "herdMin", ref s.HerdMin); I(n, "herdMax", ref s.HerdMax); I(n, "groups", ref s.Groups); bool.TryParse(n.Get("provinces") ?? "", out s.Provinces);
 			s.Colour = n.Get("colour") ?? s.Colour; s.Behaviour = n.Get("behaviour");
 			D(n, "colourVariation", ref s.ColourVariation); D(n, "rareChance", ref s.RareChance);
 			if (s.ColourVariation < 0) { Warn(n, s.Name + ": colourVariation below 0, 0 used"); s.ColourVariation = 0; }
@@ -320,6 +321,25 @@ namespace KerbinFauna.Logic
 				if (h.Spot == null && h.Density > best && Fits(h, body, b, tags, altitude, lat, launchSite, slope, seaWithin) == Miss.None) { best = h.Density; won = h; }
 			}
 			return best;
+		}
+
+		/// <summary>How many herds of a species with `provinces` there are at a place against its density: 0 in two fifths of the land (hunters:
+		/// a quarter), more in the rest, so the mean stays. Its own slow pattern over the globe, provinces about 45 km wide with edges of some 8 km.</summary>
+		public static double Province(SpeciesDef s, double latitude, double longitude, double radius)
+		{
+			if (!s.Provinces) return 1;
+			double la = latitude * Math.PI / 180, lo = longitude * Math.PI / 180, x = radius * Math.Cos(la) * Math.Cos(lo), y = radius * Math.Cos(la) * Math.Sin(lo), z = radius * Math.Sin(la), sum = 0;
+			var rng = new Random(Seed(s.Name + "/provinces"));
+			const int waves = 8;
+			for (int i = 0; i < waves; i++)
+			{
+				double kz = 2 * rng.NextDouble() - 1, t = 2 * Math.PI * rng.NextDouble(), r = Math.Sqrt(1 - kz * kz), k = 2 * Math.PI / (70000 + 40000 * rng.NextDouble());
+				sum += Math.Cos(k * (r * Math.Cos(t) * x + r * Math.Sin(t) * y + kz * z) + 2 * Math.PI * rng.NextDouble());
+			}
+			bool hunter = s.Stats.Diet == Diet.Predator;
+			double u = sum / Math.Sqrt(waves / 2.0) - (hunter ? -0.67 : -0.25);   // spread like a bell curve: under this a quarter or two fifths of it
+			u = Math.Max(0, Math.Min(1, u / 0.6 + 0.5));
+			return u * u * (3 - 2 * u) / (hunter ? 0.75 : 0.6);
 		}
 
 		/// <summary>Does the species live in a layer of air within reach of this height (m above sea level)?</summary>

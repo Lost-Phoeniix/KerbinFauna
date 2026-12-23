@@ -9,6 +9,10 @@
 - Calm animals turn slowly.
 - Less work each frame: herds far off are worked out less often, the ground under a herd is looked up once, and a full scene no longer
   stutters every second.
+- Big land herds live in families: four or five clumps with open ground between them, that wander apart and meet again, and lie down for the night one family after the other.
+- Some kinds have small groups a few hundred metres round the big herd (`groups` in a species file).
+- Kinds no longer live everywhere in their biome: each is missing from some parts and denser in others (`provinces`). Within 60 km of the Space Center everything is still there. "Why don't I see it?" says so.
+- New homes and numbers for 38 kinds: slopes, heights and latitudes that fit each one.
 
 ## 1.2.0 "Living herds"
 

@@ -108,6 +108,7 @@ namespace KerbinFauna
 			public System.Threading.Tasks.Task<Obstacles> postsSorting;   // the look-up's second half, off the main thread
 			public float postsTime = float.NegativeInfinity; public double postsX, postsY;   // when and where its trees and rocks were last looked up (Obstruct)
 			public Herd herd => member.Herd;
+			public string with;         // a side group: the herd it belongs to (it goes when that goes)
 			public int[] keep;          // the last frame each was among the nearest (UpdateNear)
 		}
 
@@ -933,6 +934,7 @@ namespace KerbinFauna
 			for (int i = herds.Count - 1; i >= 0; i--)
 			{
 				LiveHerd h = herds[i];
+				if (h.body == b && h.with != null) { if (!live.ContainsKey(h.with)) Despawn(i); continue; }
 				if (h.body != b || (b.GetWorldSurfacePosition(h.lat0, h.lon0, double.IsNaN(h.floor) && !h.herd.Aloft ? ground : v.altitude) - vp).magnitude > despawnRadius || Math.Abs(v.altitude - h.floor) > despawnRadius) Despawn(i);   // in a layer: across at the craft's height, and up or down to its floor
 			}
 			if (frameBody != b) { empty.Clear(); waiting.Clear(); frameBody = b; bodySince = Time.time; Want(b, v, true); }
@@ -1016,13 +1018,30 @@ namespace KerbinFauna
 			double areaKm2 = cellSize * cellSize * Math.Cos(lat * Math.PI / 180) / 1e6;
 			int count = rng.Next(s.HerdMin, s.HerdMax + 1);
 			double roll = rng.NextDouble();
-			if (roll >= Density(b, s, lat, lon, out Habitat layer) * densityScale * (player?.density ?? 1) * areaKm2) { empty.Add(key); return; }
+			if (roll >= Density(b, s, lat, lon, out Habitat layer) * Province(b, s, lat, lon) * densityScale * (player?.density ?? 1) * areaKm2) { empty.Add(key); return; }
 			Place v = place;
 			double bot = 0, top = 0;
 			bool outOfLayer = layer != null && layer.Heights(b.bodyName, out bot, out top) && (v?.altitude < bot - spawnRadius || v?.altitude > top + spawnRadius);
 			if (v != null && (layer != null && !b.hasSolidSurface ? outOfLayer : (layer == null || outOfLayer) && v.heightFromTerrain > spawnRadius)) return;   // over ground a layer flier also rests below   // out of reach of where it lives: maybe later (not empty)
 			if (Full(count)) { waiting[key] = count; return; }   // try again next second
 			Spawn(b, s, key, lat, lon, count, seed, layer);
+			// a few small groups of the kind some way off, as animals part and meet again: the land between the herds is not empty
+			for (int k = 0; k < s.Groups; k++)
+			{
+				alive += count; count = rng.Next(2, 9);
+				double m = (200 + 500 * rng.NextDouble()) / b.Radius * (180 / Math.PI), t = 2 * Math.PI * rng.NextDouble(), la1 = lat + m * Math.Sin(t), lo1 = lon + m * Math.Cos(t) / Math.Max(Math.Cos(lat * Math.PI / 180), 1e-3);
+				if (Full(count) || Density(b, s, la1, lo1) <= 0) { count = 0; continue; }
+				Spawn(b, s, key + "/g" + k, la1, lo1, count, Catalogue.Seed(key + "/g" + k)); herds[herds.Count - 1].with = key;
+			}
+		}
+
+		// round the Space Center every kind of the biome is there: a new game's first drive meets animals
+		double Province(CelestialBody b, SpeciesDef s, double lat, double lon)
+		{
+			double p = Catalogue.Province(s, lat, lon, b.Radius); SpaceCenter sc = SpaceCenter.Instance;
+			if (sc == null || sc.cb != b) return p;
+			double km = Vector3d.Angle(b.GetRelSurfaceNVector(lat, lon), b.GetRelSurfaceNVector(sc.Latitude, sc.Longitude)) * Math.PI / 180 * b.Radius / 1000;
+			return km > 70 ? p : 1 + (p - 1) * Math.Max(0, (km - 60) / 10);
 		}
 
 		// a herd of count at lat/lon (key: its cell, for saved deaths)

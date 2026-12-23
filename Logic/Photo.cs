@@ -77,9 +77,9 @@ namespace KerbinFauna.Logic
 		public static double HalfValue(SpeciesDef s)
 		{
 			if (s.Science > 0) return s.Science / 2;   // the creator's own figure (species key `science`)
-			double d = 0; int kinds = 0;
-			foreach (Habitat h in s.Habitats) { d = Math.Max(d, h.Density); kinds += h.Tags.Count + h.Biomes.Count; }
-			double v = 3 * Math.Sqrt(0.05 / Math.Max(d, 1e-4)) * Math.Sqrt(2.0 / Math.Max(1, kinds)) * Math.Pow(Math.Max(s.Length, s.Height) / 1.2, 1 / 3.0);
+			double d = 0; var kinds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			foreach (Habitat h in s.Habitats) { d = Math.Max(d, h.Density); kinds.UnionWith(h.Tags); kinds.UnionWith(h.Biomes); }
+			double v = 4 * Math.Sqrt(0.05 / Math.Max(d, 1e-4)) * Math.Sqrt(2.0 / Math.Max(1, kinds.Count)) * Math.Pow(Math.Max(s.Length, s.Height) / 1.2, 1 / 3.0);
 			return Math.Min(15, Math.Max(1, Math.Round(v * 2) / 2));
 		}
 
