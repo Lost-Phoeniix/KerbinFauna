@@ -51,7 +51,7 @@ namespace KerbinFauna.Logic
 			if (Time < playNext && !TestEager || !Awake || Daylight > 0.6 && !TestEager || ThreatTimer > 0 || Time < watchTill) return;
 			for (int i = 0; i < A.Length; i++)
 				for (int j = i + 1; j < A.Length; j++)
-					if (Young(i) && Young(j) && AtPlay(i) && AtPlay(j) && Dist(A[i].X - A[j].X, A[i].Y - A[j].Y) < Math.Max(15, 8 * S.BodyLength))
+					if (Young(i) && Young(j) && AtPlay(i) && AtPlay(j) && A[mother[i]].State == AnimalState.Graze && A[mother[j]].State == AnimalState.Graze && Dist(A[i].X - A[j].X, A[i].Y - A[j].Y) < Math.Max(15, 8 * S.BodyLength))
 					{
 						chaser = i; chased = j; playTill = Time + 20 + 20 * rng.NextDouble(); playTurn = Time + 5 + 5 * rng.NextDouble();
 						A[i].State = A[j].State = AnimalState.Walk; A[i].Scan = A[j].Scan = 0; Away(); return;
@@ -85,7 +85,10 @@ namespace KerbinFauna.Logic
 				dx = a.TargetX - a.X; dy = a.TargetY - a.Y;
 				if (!Fits(a.TargetX, a.TargetY)) { playTill = Time; return true; }
 				want = Math.Min(0.5 * S.RunSpeed, Dist(dx, dy) * (i == chaser ? 1.5 : 1));
-				if (i == chaser && Dist(A[chased].X - a.X, A[chased].Y - a.Y) < 1.5 * L) want = 0;
+				if (i == chaser) want = Math.Min(want, Math.Max(0, Dist(A[chased].X - a.X, A[chased].Y - a.Y) - 1.5 * L) * 1.5);   // only as fast as it can still brake
+				// in each other's way: they pass, both by the same hand
+				ref Animal it = ref A[i == chaser ? chased : chaser]; double ox = it.X - a.X, oy = it.Y - a.Y, o = Dist(ox, oy), go = Dist(dx, dy);
+				if (o < 3 * L && o > 1e-6 && go > 1e-6 && ox * dx + oy * dy > 0.3 * o * go) { double by = (3 - o / L) * go / o; dx += by * oy; dy -= by * ox; }
 				return true;
 			}
 			bool lies = her.State == AnimalState.Rest || her.State == AnimalState.Walk && her.Settle;
