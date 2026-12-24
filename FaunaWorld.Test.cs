@@ -950,12 +950,15 @@ namespace KerbinFauna
 				int at = Feeding(); Check(at + " of them feed at a plant, the stand is " + Way(here).ToString("F0", ci) + " m from the herd's middle", at > 0);
 				Func<Vector3d> mid = Fix(FaunaWorld.AnimalWorld(here, 0), 0.5); yield return Film("plants-eaten", mid, t => Light(mid()) * 12 + Side(mid()) * (6 - t) + Up(mid()) * 3, 10f);
 			}
-			// one plant half eaten, from close by
-			var some = food.SelectMany(q => Enumerable.Range(0, q.herd.A.Length).Where(i => q.herd.A[i].Alive).Select(i => new { q, i, left = FaunaWorld.Grown(q, i) })).OrderBy(x => Math.Abs(x.left - 0.55)).FirstOrDefault();
+			// one plant half eaten, one eaten down, from close by
+			foreach (double want in new[] { 0.55, 0 })
+			{
+			var some = food.SelectMany(q => Enumerable.Range(0, q.herd.A.Length).Where(i => q.herd.A[i].Alive).Select(i => new { q, i, left = FaunaWorld.Grown(q, i) })).OrderBy(x => Math.Abs(x.left - want)).FirstOrDefault();
 			if (some != null)
 			{
 				Vector3d there = FaunaWorld.AnimalWorld(some.q, some.i); Hold(b, b.GetLatitude(there), b.GetLongitude(there) + 0.004, false); yield return Settle(w, 6f); yield return new WaitForSeconds(5f);
-				Func<Vector3d> mid = Fix(there, 0.4); Note("    one with " + some.left.ToString("F2", ci) + " left"); yield return Film("plant-bitten", mid, t => (Light(mid()) * 2.6 + Side(mid()) * (1.5 - 0.5 * t) + Up(mid()) * 2) * (0.5 + some.q.sp.Height), 6f);
+				Func<Vector3d> mid = Fix(there, 0.4); Note("    one with " + some.left.ToString("F2", ci) + " left"); yield return Film(want > 0 ? "plant-bitten" : "plant-stump", mid, t => (Light(mid()) * 2.6 + Side(mid()) * (1.5 - 0.5 * t) + Up(mid()) * 2) * (0.5 + some.q.sp.Height), 6f);
+			}
 			}
 			if (feed) yield break;
 			if (grown != null && grown != here) { Func<Vector3d> mid = Fix(FaunaWorld.AnimalWorld(grown, 0), 0.4); Hold(b, b.GetLatitude(mid()), b.GetLongitude(mid()) + 0.01, false); yield return new WaitForSeconds(6f); mid = Fix(FaunaWorld.AnimalWorld(grown, 0), 0.4); yield return Film("plants-grown", mid, t => Light(mid()) * 6 + Side(mid()) * (3 - t) + Up(mid()) * 1.8, 5f); }

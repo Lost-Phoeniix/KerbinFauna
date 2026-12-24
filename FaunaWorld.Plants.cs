@@ -72,7 +72,7 @@ namespace KerbinFauna
 		{
 			if (h.eater == null) return 1f;
 			h.eater.herd.Lawn(h.patch, Planetarium.GetUniversalTime(), out _, out _, out double cover);
-			return 0.25f + 0.75f * (float)Herd.PlantLeft(cover, Mathf.Repeat(i * 0.618f, 1f));
+			return 0.12f + 0.88f * (float)Herd.PlantLeft(cover, Mathf.Repeat(i * 0.618f, 1f));
 		}
 
 		// the plane it is bitten off at (Shaders/Creature.shader): what is above isn't drawn

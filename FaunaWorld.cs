@@ -1639,7 +1639,7 @@ namespace KerbinFauna
 				if (m != null) contact = new List<DrawPart> { Part(new Mesh { vertices = new[] { new Vector3(-0.5f, 0, -0.5f), new Vector3(-0.5f, 0, 0.5f), new Vector3(0.5f, 0, 0.5f), new Vector3(0.5f, 0, -0.5f) }, triangles = new[] { 0, 1, 2, 0, 2, 3 }, bounds = new Bounds(Vector3.zero, Vector3.one) }, new[] { m }, Matrix4x4.identity) };
 			}
 			if (contact == null) return;
-			float k = SizeOf(h, i) * h.grow, dark = 0.5f * (1 - (float)(a.Z / (0.5 * h.sp.Height))) * Mathf.Clamp01(3 - d / 50);
+			float k = SizeOf(h, i) * h.grow * (h.sp.Plant ? Mathf.Min(1f, 2f * Grown(h, i)) : 1f), dark = 0.5f * (1 - (float)(a.Z / (0.5 * h.sp.Height))) * Mathf.Clamp01(3 - d / 50);
 			shades.Add(new Drawn { at = Matrix4x4.TRS(p - rot * Vector3.up * (float)a.Z, rot, new Vector3((h.sp.Stats.Medium == Medium.Air ? 0.3f * (float)h.sp.Length : Mathf.Max((float)h.sp.Width, 0.3f * (float)h.sp.Length)) * 1.7f, 1, (float)h.sp.Length * 1.15f) * k), tint = new Vector4(dark, 0, 0, 0) });
 		}
 
