@@ -33,11 +33,12 @@ namespace KerbinFauna.Logic
 				}
 			}
 			way = new double[n]; wait = new double[n]; lane = new double[n]; side = new double[n]; fx = new double[n]; fy = new double[n]; on = new int[n]; dir = new int[n];
+			int lanes = 2 * px.Length, row = (n + lanes - 1) / lanes;   // each trail out and home: as many in each, spread along it
 			for (int i = 0; i < n; i++)
 			{
-				on[i] = rng.Next(px.Length); lane[i] = s.BodyWidth * (0.6 + 0.8 * rng.NextDouble());
+				on[i] = i % px.Length; lane[i] = s.BodyWidth * (0.6 + 0.8 * rng.NextDouble());
 				double r = 5 * s.BodyLength * Math.Sqrt(rng.NextDouble()), t = 2 * Math.PI * rng.NextDouble(); fx[i] = r * Math.Cos(t); fy[i] = r * Math.Sin(t);
-				dir[i] = rng.Next(2) * 2 - 1; way[i] = rng.NextDouble() * Length;   // met on their way
+				dir[i] = i % lanes < px.Length ? 1 : -1; way[i] = (i / lanes + 0.5 * rng.NextDouble()) / row * Length;   // met on their way
 				side[i] = lane[i] * dir[i]; Put(ref a[i], i, 0);
 			}
 		}

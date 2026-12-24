@@ -1,7 +1,7 @@
 // Each swarm animal's own size and shade from its number, as Logic/Variety.cs gives a herd's animals theirs: 0.9 to 1.1 of its kind's
 // size, most near 1; brightness up to 7 % and warmth up to 4 % either way, times _Vary (the species' colourVariation, 1 the usual);
 // all times _Tint, a variant's colour (white: none).
-// No rare colouring in swarms (owner 2026-12-18). Included by the swarm shaders and their compute shaders (the same number, the same size).
+// No rare colouring in swarms. Included by the swarm shaders and their compute shaders (the same number, the same size).
 #ifndef KF_VARIETY
 #define KF_VARIETY
 float _Vary;

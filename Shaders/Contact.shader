@@ -27,8 +27,10 @@ Shader "KerbinFauna/Contact"
 				UNITY_SETUP_INSTANCE_ID(v);
 				float3 w = mul(unity_ObjectToWorld, v.vertex).xyz, eye = _WorldSpaceCameraPos - w; float d = length(eye);
 				o.pos = UnityWorldToClipPos(w);
-				// tested as if a little nearer: the drawn ground's bumps stand up to two hands' breadth out of the plane
-				float4 near = UnityWorldToClipPos(w + eye / max(d, 1e-3) * min(0.25, 0.3 * d));
+				// tested as if a little nearer: the drawn ground's bumps stand up to two hands' breadth out of the plane. By the animal's size: a bump
+				// under a big one shows more, and a hand-long one's own feet would be dimmed
+				float wide = length(unity_ObjectToWorld._m00_m10_m20);
+				float4 near = UnityWorldToClipPos(w + eye / max(d, 1e-3) * min(min(0.45, 0.4 * wide), 0.3 * d));
 				o.pos.z = near.z / near.w * o.pos.w;
 				float dark = UNITY_ACCESS_INSTANCED_PROP(Props, _Tint).x;
 				if (_LocalCameraDir.w > 0.5) dark *= 1 - saturate(1.25 * d * _UnderwaterAlbedoDistanceScalar);

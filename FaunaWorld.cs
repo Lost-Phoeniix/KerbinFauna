@@ -1626,7 +1626,7 @@ namespace KerbinFauna
 					{
 						// it stands upright, sunk as far as its foot would hang out of the slope
 						Vector3 up = (Vector3)(p - b.position).normalized, tilt = east * (float)h.slopeX[i] + north * (float)h.slopeY[i];
-						flat = Quaternion.FromToRotation(up, up - tilt) * rot; p -= up * (float)Math.Min(0.3 * h.sp.Height, tilt.magnitude * Foot(h.sp)) * SizeOf(h, i);
+						flat = Quaternion.FromToRotation(up, up - tilt) * rot; p -= up * (float)Math.Min(0.3 * h.sp.Height, tilt.magnitude * 0.2 * Math.Min(h.sp.Width, h.sp.Length)) * SizeOf(h, i);
 					}
 					if (a.Carcass && (vis.die == null || vis.prefab == null))
 					{
@@ -1636,10 +1636,10 @@ namespace KerbinFauna
 						rot *= Quaternion.Euler(0f, 0f, -roll * Mathf.Rad2Deg);
 					}
 					if (a.Carcass && a.Timer > Herd.Lies) p -= (p - b.position).normalized * (Math.Min(1, (a.Timer - Herd.Lies) / Herd.Fades) * 0.7 * Math.Min(h.sp.Height, h.sp.Width) * SizeOf(h, i));   // into the ground
-					Dust(h, a, (Vector3)p, rot, (float)d, dt); if (h.sp.Stats.WaterDepth > 0) Splash(h, i, a, camPos);
+					Dust(h, i, a, (Vector3)p, rot, (float)d, dt); if (h.sp.Stats.WaterDepth > 0) Splash(h, i, a, camPos);
 					if (vis.prefab != null && !h.sp.Plant && d < close) nearCandidates.Add(new KeyValuePair<double, KeyValuePair<LiveHerd, int>>(d, new KeyValuePair<LiveHerd, int>(h, i)));
 					float share = tall * size / Mathf.Max((float)d, 1e-3f);
-					if (d < 150 && a.Z < 0.5 * h.sp.Height && !(h.sp.Stats.WaterDepth > 0 && a.Bed < 0)) Shade(h, i, (Vector3)axes.At(h, i), flat, a, (float)d);
+					if (d < 150 && a.Z < 0.5 * h.sp.Height && (h.sp.Stats.WaterDepth <= 0 || Feet(h, i) < h.shownAlt[i] + 0.05)) Shade(h, i, (Vector3)axes.At(h, i), flat, h.sp.Stats.WaterDepth > 0 ? 0f : (float)a.Z, (float)d);
 					float loom = FromAbove(h.sp) && !h.sp.Plant && minAngle > 0f ? (float)Variety.Loom(1.5 * size / Math.Max(minAngle * d, 1e-6), d) : 1f;
 					if (size * loom < minAngle * d) { if (h.near[i] != null) Release(h, i); if (!a.Carcass) Dot(h, i, vis, (Vector3)p, rot, loom); continue; }
 					if (h.near[i] != null) { Detail(vis, h.near[i], share); Pose(h, i, (Vector3)p, rot); h.doing[i] = new Doing { clip = h.near[i].clip }; continue; }
@@ -1660,7 +1660,7 @@ namespace KerbinFauna
 		// the dim patch on the ground under a body (Contact.shader): fainter the higher it is, and from 100 m to 150 m
 		static List<DrawPart> contact; static bool contactTried;
 		static readonly List<Drawn> shades = new List<Drawn>();
-		static void Shade(LiveHerd h, int i, Vector3 p, Quaternion rot, Animal a, float d)
+		static void Shade(LiveHerd h, int i, Vector3 p, Quaternion rot, float z, float d)
 		{
 			if (!contactTried)
 			{
@@ -1669,8 +1669,8 @@ namespace KerbinFauna
 				if (m != null) contact = new List<DrawPart> { Part(new Mesh { vertices = new[] { new Vector3(-0.5f, 0, -0.5f), new Vector3(-0.5f, 0, 0.5f), new Vector3(0.5f, 0, 0.5f), new Vector3(0.5f, 0, -0.5f) }, triangles = new[] { 0, 1, 2, 0, 2, 3 }, bounds = new Bounds(Vector3.zero, Vector3.one) }, new[] { m }, Matrix4x4.identity) };
 			}
 			if (contact == null) return;
-			float k = SizeOf(h, i) * h.grow * (h.sp.Plant ? Mathf.Min(1f, 2f * Grown(h, i)) : 1f), dark = 0.5f * (1 - (float)(a.Z / (0.5 * h.sp.Height))) * Mathf.Clamp01(3 - d / 50);
-			shades.Add(new Drawn { at = Matrix4x4.TRS(p - rot * Vector3.up * (float)a.Z, rot, new Vector3((h.sp.Stats.Medium == Medium.Air ? 0.3f * (float)h.sp.Length : Mathf.Max((float)h.sp.Width, 0.3f * (float)h.sp.Length)) * 1.7f, 1, (float)h.sp.Length * 1.15f) * k), tint = new Vector4(dark, 0, 0, 0) });
+			float k = SizeOf(h, i) * h.grow * (h.sp.Plant ? Mathf.Min(1f, 2f * Grown(h, i)) : 1f), dark = 0.5f * (1 - z / (0.5f * (float)h.sp.Height)) * Mathf.Clamp01(3 - d / 50);
+			shades.Add(new Drawn { at = Matrix4x4.TRS(p - rot * Vector3.up * z, rot, new Vector3((h.sp.Stats.Medium == Medium.Air ? 0.3f * (float)h.sp.Length : Mathf.Max((float)h.sp.Width, 0.3f * (float)h.sp.Length)) * 1.7f, 1, (float)h.sp.Length * 1.15f) * k), tint = new Vector4(dark, 0, 0, 0) });
 		}
 
 		// one far animal, put with those in the same pose and level of detail

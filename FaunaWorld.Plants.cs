@@ -64,8 +64,8 @@ namespace KerbinFauna
 			}
 		}
 
-		// m from a plant's middle to where its stem ends: what nobody walks through
-		static double Foot(SpeciesDef s) => 0.2 * Math.Min(s.Width, s.Length);
+		// m from a plant's middle to where its stem ends: what nobody walks through. One wider than high has none: it is all body
+		static double Foot(SpeciesDef s) => (s.Height < s.Width ? 0.45 : 0.2) * Math.Min(s.Width, s.Length);
 
 		// how much of a plant still stands, 1: all of it
 		internal static float Grown(LiveHerd h, int i)

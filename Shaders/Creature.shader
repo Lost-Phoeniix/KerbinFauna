@@ -58,7 +58,7 @@ Shader "KerbinFauna/Creature"
 			#endif
 		};
 
-		// Unity's Standard. Setting o.Normal in surf instead would need tangents, which these models don't have: everything turned white (2026-12-24)
+		// Unity's Standard. Setting o.Normal in surf instead would need tangents, which these models don't have: everything turned white
 		half4 LightingCreature(SurfaceOutputStandard s, float3 viewDir, UnityGI gi)
 		{
 			#ifdef _BITTEN
@@ -79,7 +79,7 @@ Shader "KerbinFauna/Creature"
 			#ifdef _BITTEN
 			// a plant eaten down: nothing above the plane, its edge in bites as wide as a mouth, browned
 			float4 cut = UNITY_ACCESS_INSTANCED_PROP(Variety, _Pose); float3 on = (IN.worldPos - unity_ObjectToWorld._m03_m13_m23) * 14, bite = abs(sin(on + float3(1, 2, 3)));
-			float under = cut.w - dot(cut.xyz, IN.worldPos) - 0.12 * bite.x * bite.y * bite.z - 0.16 * abs(sin(on.x * 0.31 + 0.7) * sin(on.z * 0.27 + on.y * 0.2)); clip(under);
+			float under = cut.w - dot(cut.xyz, IN.worldPos) - 0.05 * bite.x * bite.y * bite.z - 0.06 * abs(sin(on.x * 0.31 + 0.7) * sin(on.z * 0.27 + on.y * 0.2)); clip(under);
 			o.Albedo *= lerp(half3(0.5, 0.36, 0.22), 1, smoothstep(0.005, 0.04, under));
 			#ifndef _ALPHATEST_ON
 			if (IN.side < 0)
@@ -96,7 +96,7 @@ Shader "KerbinFauna/Creature"
 			o.Smoothness = _Glossiness;
 			o.Metallic = _Metallic;
 			#ifdef _EMISSION
-			// the glow fades out from 30 to 60 m: further off a glowing patch is a pixel or two, white specks on a far herd (2026-12-10)
+			// the glow fades out from 30 to 60 m: further off a glowing patch is a pixel or two, white specks on a far herd
 			half nearGlow = saturate((60.0 - distance(IN.worldPos, _WorldSpaceCameraPos)) / 30.0);
 			o.Emission = tex2D(_EmissionMap, IN.uv_MainTex).rgb * _EmissionColor.rgb * nearGlow * lerp(1, 0.08, _KFDay);
 			#endif

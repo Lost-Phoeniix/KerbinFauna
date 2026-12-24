@@ -981,7 +981,7 @@ namespace KerbinFauna
 			}
 			}
 			if (feed) yield break;
-			if (grown != null && grown != here) { Func<Vector3d> mid = Fix(FaunaWorld.AnimalWorld(grown, 0), 0.4); Hold(b, b.GetLatitude(mid()), b.GetLongitude(mid()) + 0.01, false); yield return new WaitForSeconds(6f); mid = Fix(FaunaWorld.AnimalWorld(grown, 0), 0.4); yield return Film("plants-grown", mid, t => Light(mid()) * 6 + Side(mid()) * (3 - t) + Up(mid()) * 1.8, 5f); }
+			if (grown != null && grown != here) { int whole = Enumerable.Range(0, grown.herd.A.Length).OrderByDescending(i => FaunaWorld.Grown(grown, i)).First(); Func<Vector3d> mid = Fix(FaunaWorld.AnimalWorld(grown, whole), 0.4); Hold(b, b.GetLatitude(mid()), b.GetLongitude(mid()) + 0.01, false); yield return new WaitForSeconds(6f); mid = Fix(FaunaWorld.AnimalWorld(grown, whole), 0.4); yield return Film("plants-grown", mid, t => Light(mid()) * 6 + Side(mid()) * (3 - t) + Up(mid()) * 1.8, 5f); }
 
 			// the same herd from afar, all of it drawn as far animals: calm, then scared
 			Hold(b, lat, lon, false); yield return Settle(w, 4f);
@@ -2739,6 +2739,8 @@ namespace KerbinFauna
 			Func<Vector3d> fixedAt(Vector3d p) { Vector3 l = body.transform.InverseTransformPoint(p); return () => body.transform.TransformPoint(l); }
 			Func<Vector3d> eye = fixedAt(craft + up * 2), high = fixedAt(craft + up * 120);
 			Func<Vector3d> first = Smooth(() => w.TestSwarmFlock(0, v.GetWorldPos3D())), second = Smooth(() => w.TestSwarmFlock(1, v.GetWorldPos3D()));
+			var subs = new List<FaunaWorld.Subject>(); w.Subjects(v.GetWorldPos3D(), 2500, subs); int marked = subs.Count(s => s.moment == Moment.Migration);
+			Note("  " + (marked > 0 ? "ok" : "WRONG") + ": migrating flocks a photo can catch: " + marked);
 			yield return Film(id + "-pass", () => aim = first(), t => eye() - aim, 40f);
 			Note("    " + w.TestSwarm(v.GetWorldPos3D(), true));
 			yield return Film(id + "-high", () => aim = second(), t => high() - aim, 30f);

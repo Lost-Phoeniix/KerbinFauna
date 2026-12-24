@@ -866,21 +866,21 @@ namespace KerbinFauna
 					Color c = GUI.color; GUI.color = GUI.skin.button.normal.textColor; GUI.DrawTexture(new Rect(r.x + thumb * 0.5f + u * (r.width - thumb) - 1f, r.yMax - 1f, 2f, 6f), Texture2D.whiteTexture); GUI.color = c;
 				}
 				if (moved) v = whole ? Mathf.Round(s) : float.Parse(s.ToString("G3", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
-				moved |= Typed(label, ref v, unset ?? (whole || lo < 0f && Mathf.Abs(v) < 1e-4f ? v.ToString("0;-0;0") : Mathf.Abs(v) >= 100f ? v.ToString("#,0") : v.ToString("G3")) + unit, lo, whole);
+				bool clock = unit == " s" && v >= 120f; moved |= Typed(label, ref v, clock ? "Click to type it in seconds." : "Click to type a number.", unset ?? (clock ? Span(v) : (whole || lo < 0f && Mathf.Abs(v) < 1e-4f ? v.ToString("0;-0;0") : Mathf.Abs(v) >= 100f ? v.ToString("#,0") : v.ToString("G3")) + unit), lo, whole);
 				GUILayout.FlexibleSpace();   // the button is always laid out, or a slider's first move would add a control in the middle of a pass
-				if (GUILayout.Button(back != null ? new GUIContent("Reset", float.IsNaN(usual) ? "Back to what the game takes by itself." : "Back to the mark: " + N(usual) + unit) : GUIContent.none, back != null ? quiet : GUIStyle.none, GUILayout.Width(48), GUILayout.Height(22)) && back != null) Instance.next = back;
+				if (GUILayout.Button(back != null ? new GUIContent("Reset", float.IsNaN(usual) ? "Back to what the game takes by itself." : "Back to the mark: " + (unit == " s" && usual >= 120f ? Span(usual) : N(usual) + unit)) : GUIContent.none, back != null ? quiet : GUIStyle.none, GUILayout.Width(48), GUILayout.Height(22)) && back != null) Instance.next = back;
 				GUILayout.EndHorizontal();
 				return moved;
 			}
 
 			// a click on the number: type it, beyond the slider's end too. Enter, or a click elsewhere, takes it
 			static string typedAt, typed; static bool typedNew; static Rect typedIn;
-			static bool Typed(string label, ref float v, string shown, float lo, bool whole)
+			static bool Typed(string label, ref float v, string tip, string shown, float lo, bool whole)
 			{
 				string id = label + GUIUtility.GetControlID(FocusType.Passive);   // with its name: a number must never land in another slider when the window changes
 				if (typedAt != id)
 				{
-					if (GUILayout.Button(new GUIContent(shown, "Click to type a number."), value)) { typedAt = id; typed = v.ToString("R", CultureInfo.InvariantCulture); typedNew = true; }
+					if (GUILayout.Button(new GUIContent(shown, tip), value)) { typedAt = id; typed = v.ToString("R", CultureInfo.InvariantCulture); typedNew = true; }
 					return false;
 				}
 				GUI.SetNextControlName("kfTyped"); typed = GUILayout.TextField(typed, GUILayout.Width(80));
@@ -1430,7 +1430,7 @@ namespace KerbinFauna
 					GUILayout.BeginHorizontal();
 					if (GUILayout.Toggle(solo == c, c, chip, GUILayout.Width(200)) && solo != c) next = () => { string keep = picking; Show("idle"); picking = keep; solo = c; soloAt = 0f; side = cutting = false; };
 					GUILayout.Label(Long(c).ToString("0.0") + " s", small, GUILayout.Width(40)); GUILayout.FlexibleSpace();
-					if (a.GetValue(picking) == c) GUILayout.Label("in use", good); else if (GUILayout.Button("Use", quiet, GUILayout.Width(70))) next = () => { a.SetValue(picking, c, true); Show(picking); };
+					if (a.GetValue(picking) == c) GUILayout.Label("in use", good, GUILayout.Width(70)); else if (GUILayout.Button("Use", quiet, GUILayout.Width(70))) next = () => { a.SetValue(picking, c, true); Show(picking); };
 					ConfigNode made = cuts.FirstOrDefault(q => q.GetValue("name") == c);
 					if (made != null && GUILayout.Button("Delete", quiet, GUILayout.Width(56))) next = () => sure = sure == "clip " + c ? null : "clip " + c;
 					GUILayout.EndHorizontal();
@@ -1609,13 +1609,13 @@ namespace KerbinFauna
 					if (r[5] == "l" && water || r[5] == "h" && !hunts || r[5] == "a" && !air || r[5] == "w" && !water) continue;
 					tips[r[1]] = r[6]; string field = char.ToUpper(r[0][0]) + r[0].Substring(1); float lo = float.Parse(r[2], CultureInfo.InvariantCulture);
 					float now = Convert.ToSingle(typeof(SpeciesStats).GetField(field)?.GetValue(def.Stats) ?? def.RegrowTime);   // what it is if the file doesn't say
-					Slide(r[1], node, r[0], now, lo, float.Parse(r[3], CultureInfo.InvariantCulture), r[4] == " s" ? Span(F(node, r[0], now)) : r[4], lo > 0f, false, true);
+					Slide(r[1], node, r[0], now, lo, float.Parse(r[3], CultureInfo.InvariantCulture), r[4], lo > 0f, false, true);
 				}
 				GUILayout.Label("Walking and running speed come from the animations: see the Animations step.", small);
 			}
 
-			// a long time in seconds, in brackets what it is on a clock (a day is Kerbin's)
-			static string Span(float s) => s < 120f ? " s" : " s (" + (s < 5400f ? (s / 60f).ToString("0.#") + " min)" : s < 21600f ? (s / 3600f).ToString("0.#") + " h)" : (s / 21600f).ToString("0.#") + " d)");
+			// a long time as on a clock (a day is Kerbin's)
+			static string Span(float s) => s < 5400f ? (s / 60f).ToString("0.#") + " min" : s < 21600f ? (s / 3600f).ToString("0.#") + " h" : (s / 21600f).ToString("0.#") + " d";
 
 			// another way of life needs another home and other animations: the landscapes follow it, and come back when it does. Called before Rebuild: def is still what it was
 			string dry;

@@ -478,7 +478,7 @@ namespace KerbinFauna.Logic
 					dx = a.TargetX - a.X; dy = a.TargetY - a.Y;
 					double d = Dist(dx, dy);
 					want = Math.Min(S.WalkSpeed, d * 0.5);   // slow down on arrival
-					if (a.Speed > S.WalkSpeed * 1.05) { want = Math.Max(want, a.Speed - S.RunSpeed / 5 * dt); dx = Math.Cos(a.Heading); dy = Math.Sin(a.Heading); }   // winding down straight on, from a run: gently (a spent hunter just stopped: owner, 2026-12-12)
+					if (a.Speed > S.WalkSpeed * 1.05) { want = Math.Max(want, a.Speed - S.RunSpeed / 5 * dt); dx = Math.Cos(a.Heading); dy = Math.Sin(a.Heading); }   // winding down straight on, from a run: gently
 					else if (check && !Room(a.TargetX, a.TargetY)) a.Timer = 0;   // a tree stands there: far enough
 					if (check && d > 1 && !Open(a, Math.Atan2(dy, dx), Math.Min(d, 5)))   // stepping onto ground it can't live on (a clearing, the shore):
 						if (Habitable(a.X, a.Y)) a.Timer = 0;   // stops at the edge

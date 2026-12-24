@@ -270,7 +270,7 @@ void STEP(uint3 id : SV_DispatchThreadID)
 		uint seed = i * 7919u + (uint)(_Time * 25) * 104729u;
 		float n1 = Rand(seed), n2 = Rand(seed + 1), n3 = Rand(seed + 2), n4 = Rand(seed + 3);
 		// the two most influential, and a little of its own mind; gentle, as big turns at every kick broke up the school's common
-		// heading (owner 2026-12-16)
+		// heading
 		float turn = clamp(dp1 + dp2, -0.6, 0.6) + (n1 + n2 - 1) * 0.15;
 		if (length(aim) > 1e-4) turn = lerp(turn, Wrap(atan2(aim.y, aim.x) - heading), aimWeight);
 		if (fear > 0) turn = lerp(turn, Wrap(atan2(flee.y, flee.x) - heading), saturate(fear * 2));

@@ -12,11 +12,11 @@ namespace KerbinFauna
 		ParticleSystem dust; bool dustTried;
 		internal static int Puffs;   // since the scene started (the in-game test reads it)
 
-		void Dust(LiveHerd h, in Animal a, Vector3 at, Quaternion rot, float d, float dt)
+		void Dust(LiveHerd h, int i, in Animal a, Vector3 at, Quaternion rot, float d, float dt)
 		{
 			if (!h.dusty || a.Speed < 0.8 * h.herd.S.TrotSpeed || a.Z > 0 || d > 3000) return;
 			// eight puffs a second beside the camera, two in five seconds and four times the size at 2 km
-			float far = 1f + d / 100f, k = (float)h.sp.Length;
+			float far = 1f + d / 100f, k = (float)h.sp.Length * SizeOf(h, i);
 			if (Random.value > dt * 8f / far) return;
 			if (!MakeDust()) return;
 			float light = 0.12f + 0.88f * (float)h.herd.Daylight, thick = Mathf.Clamp01((float)(a.Speed / h.herd.S.RunSpeed)) * Mathf.Clamp01(k / 1.5f);
