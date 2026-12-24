@@ -104,7 +104,7 @@ namespace KerbinFauna
 			yield return WaitFor(() => HighLogic.LoadedSceneIsFlight && FlightGlobals.ready && FlightGlobals.ActiveVessel != null && FaunaWorld.Instance != null, 600f, "flight");
 			yield return new WaitForSecondsRealtime(5f);
 			Note(FaunaWorld.Instance.TestCatalogue());
-			foreach (string s in scenes.Split(',').Where(x => x.Trim() != "ksc")) if (s.Trim().StartsWith("obstacles", StringComparison.Ordinal)) yield return ObstacleScene(s.Trim()); else if (s.Trim() == "react") yield return ReactScene(); else if (s.Trim() == "sea") yield return SeaScene(); else if (s.Trim() == "lawns") yield return LawnScene(); else if (s.Trim() == "air") yield return AirScene(); else if (s.Trim() == "gathering") yield return GatheringScene(); else if (s.Trim() == "plants") yield return PlantScene(); else if (s.Trim().StartsWith("company", StringComparison.Ordinal)) yield return CompanyScene(s.Contains(":late")); else if (new[] { "strike", "push", "ram", "behaviour" }.Contains(s.Trim())) yield return ContactScene(s.Trim()); else if (s.Trim() == "window") yield return WindowScene(); else if (s.Trim() == "sound") yield return SoundScene(); else if (s.Trim() == "kit") yield return KitFlight(); else if (s.Trim() == "habit") yield return HabitScene(); else if (s.Trim() == "foot") yield return FootScene(); else if (s.Trim() == "placement") yield return PlacementScene(); else if (s.Trim() == "habitsave") yield return HabitSaveScene(); else if (s.Trim() == "finder") yield return FinderScene(); else if (s.Trim() == "layers") yield return LayerFlight(); else if (s.Trim() == "load") yield return LoadScene(); else if (s.Trim() == "soi") yield return SoiFlight(); else if (s.Trim() != "editor" && s.Trim() != "swarms" && s.Trim() != "guide" && s.Trim() != "habitats" && s.Trim() != "text" && s.Trim() != "tour") yield return Scene(s.Trim());
+			foreach (string s in scenes.Split(',').Where(x => x.Trim() != "ksc")) if (s.Trim().StartsWith("obstacles", StringComparison.Ordinal)) yield return ObstacleScene(s.Trim()); else if (s.Trim() == "react") yield return ReactScene(); else if (s.Trim() == "sea") yield return SeaScene(); else if (s.Trim() == "lawns") yield return LawnScene(); else if (s.Trim() == "air") yield return AirScene(); else if (s.Trim() == "gathering") yield return GatheringScene(); else if (s.Trim().StartsWith("plants", StringComparison.Ordinal)) yield return PlantScene(s.Contains(":feed")); else if (s.Trim().StartsWith("company", StringComparison.Ordinal)) yield return CompanyScene(s.Contains(":late")); else if (new[] { "strike", "push", "ram", "behaviour" }.Contains(s.Trim())) yield return ContactScene(s.Trim()); else if (s.Trim() == "window") yield return WindowScene(); else if (s.Trim() == "sound") yield return SoundScene(); else if (s.Trim() == "kit") yield return KitFlight(); else if (s.Trim() == "habit") yield return HabitScene(); else if (s.Trim() == "foot") yield return FootScene(); else if (s.Trim() == "placement") yield return PlacementScene(); else if (s.Trim() == "habitsave") yield return HabitSaveScene(); else if (s.Trim() == "finder") yield return FinderScene(); else if (s.Trim() == "layers") yield return LayerFlight(); else if (s.Trim() == "load") yield return LoadScene(); else if (s.Trim() == "soi") yield return SoiFlight(); else if (s.Trim() != "editor" && s.Trim() != "swarms" && s.Trim() != "guide" && s.Trim() != "habitats" && s.Trim() != "text" && s.Trim() != "tour") yield return Scene(s.Trim());
 			Finish();
 		}
 
@@ -912,7 +912,7 @@ namespace KerbinFauna
 		}
 
 		// a strider herd and the stands on its patches, the wild plants, a hollowhorn with its hornlings, a herd in the distance walking and running, Eve's plant
-		IEnumerator PlantScene()
+		IEnumerator PlantScene(bool feed = false)   // feed: only the herd at its plants
 		{
 			FaunaWorld w = FaunaWorld.Instance; CelestialBody b = FlightGlobals.GetHomeBody(); Note("== plants");
 			void Check(string what, bool ok) => Note((ok ? "  ok: " : "  WRONG: ") + what);
@@ -935,12 +935,19 @@ namespace KerbinFauna
 			Check(food.Length + " stands on its " + h.herd.Lawns + " patches", food.Length > 2);
 			foreach (FaunaWorld.LiveHerd q in food) { h.herd.Lawn(q.patch, ut, out _, out _, out double c); Note("    patch " + q.patch + ": grass " + (100 * c).ToString("F0", ci) + " %, " + q.herd.AliveCount + " plants, left " + string.Join(", ", Enumerable.Range(0, Math.Min(6, q.herd.A.Length)).Select(i => FaunaWorld.Grown(q, i).y.ToString("F2", ci)).ToArray())); }
 			FaunaWorld.LiveHerd here = food.OrderBy(Way).FirstOrDefault(), grown = food.OrderByDescending(q => FaunaWorld.Grown(q, 0).y).FirstOrDefault();
-			Application.targetFrameRate = 25; yield return new WaitForSeconds(200f); Application.targetFrameRate = GameSettings.FRAMERATE_LIMIT;   // they come to them; slow pictures: less heat
+			Application.targetFrameRate = 25;   // they come to them; slow pictures: less heat
+			for (int k = 0; k < 6; k++)
+			{
+				yield return new WaitForSeconds(33f); ut = Planetarium.GetUniversalTime(); h.herd.AnchorAt(ut, out ax, out ay); var all = h.herd.A.Where(a => a.Alive).ToArray();
+				if (here != null) Note("    " + (33 * k + 33) + " s: the stand " + Way(here).ToString("F0", ci) + " m from the herd's middle, " + all.Count(a => KerbinFauna.Logic.Herd.Dist(a.X - ax, a.Y - ay) < 30) + " of " + all.Length + " within 30 m of it, " + all.Count(a => a.ToFood && a.State == AnimalState.Walk) + " on the way to a plant, plants known: " + (h.herd.Food[here.patch]?.Length ?? 0) + ", first " + (h.herd.Food[here.patch] == null ? "-" : KerbinFauna.Logic.Herd.Dist(h.herd.Food[here.patch][0][0] - ax, h.herd.Food[here.patch][0][1] - ay).ToString("F0", ci)) + " m; " + string.Join(", ", all.GroupBy(a => a.State).Select(g => g.Key + " " + g.Count()).ToArray()));
+			}
+			Application.targetFrameRate = GameSettings.FRAMERATE_LIMIT;
 			if (here != null)
 			{
 				int at = Enumerable.Range(0, h.herd.A.Length).Count(i => h.herd.A[i].State == AnimalState.Graze && Enumerable.Range(0, here.herd.A.Length).Any(k => here.herd.A[k].Alive && (FaunaWorld.AnimalWorld(here, k) - FaunaWorld.AnimalWorld(h, i)).magnitude < 2)); Check(at + " of them feed at a plant, the stand is " + Way(here).ToString("F0", ci) + " m from the herd's middle", at > 0);
 				Func<Vector3d> mid = Fix(FaunaWorld.AnimalWorld(here, 0), 0.5); yield return Film("plants-eaten", mid, t => Light(mid()) * 12 + Side(mid()) * (6 - t) + Up(mid()) * 3, 10f);
 			}
+			if (feed) yield break;
 			if (grown != null && grown != here) { Func<Vector3d> mid = Fix(FaunaWorld.AnimalWorld(grown, 0), 0.4); Hold(b, b.GetLatitude(mid()), b.GetLongitude(mid()) + 0.01, false); yield return new WaitForSeconds(6f); mid = Fix(FaunaWorld.AnimalWorld(grown, 0), 0.4); yield return Film("plants-grown", mid, t => Light(mid()) * 6 + Side(mid()) * (3 - t) + Up(mid()) * 1.8, 5f); }
 
 			// the same herd from afar, all of it drawn as far animals: calm, then scared
