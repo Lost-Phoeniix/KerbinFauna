@@ -1,4 +1,5 @@
 // Pure C#: what a few of a herd do while the others go on: two measure each other (a duel), one stands guard on the highest ground near,
+// one goes to look at a craft they have got used to,
 // and the birds of a flock drive off a hunter that has come down low.
 using System;
 
@@ -45,7 +46,7 @@ namespace KerbinFauna.Logic
 			double more = Size(i) - Size(j); loser = rng.NextDouble() < 1 / (1 + Math.Exp(-more / 0.02)) ? j : i;
 		}
 
-		bool Free(int i) => A[i].Alive && !A[i].Weak && !Young(i) && A[i].State == AnimalState.Graze && i != guard && Room(A[i].X, A[i].Y);
+		bool Free(int i) => A[i].Alive && !A[i].Weak && !Young(i) && A[i].State == AnimalState.Graze && i != guard && i != curious && Room(A[i].X, A[i].Y);
 		bool Fits(double x, double y) => Habitable(x, y) && Room(x, y);
 
 		void Next()
@@ -156,7 +157,63 @@ namespace KerbinFauna.Logic
 		}
 
 		/// <summary>Duels and guards, young ones too, once a second (land herds that have them).</summary>
-		void Company() { if (mother != null) Nursery(); if (S.Duels) Duels(); if (S.Lookout) Guards(); }
+		void Company() { if (mother != null) Nursery(); if (S.Duels) Duels(); if (S.Lookout) Guards(); if (curious >= 0 || ThingKnown > 0) Visits(); }
+
+		// ---- a curious one: a quiet craft they know (Habituation) is looked at from ever nearer, at last from beside it; the boldest go, always the same ones ----
+
+		/// <summary>Game side: a craft down and quiet, or a kerbal standing still, in the herd's frame; how far its hull reaches; how well they know it, 0 to 1 (0: there is none).</summary>
+		public double ThingX, ThingY, ThingWide, ThingKnown;
+		public const double ThingReach = 200;   // m from the hull
+		static readonly double[] stops = { 45, 25, 12 };   // m from the hull it stands and looks
+		int curious = -1, stage; double visitNext = double.NaN, lookTill, backTo, visitEnd;
+		public int Curious => curious;
+		/// <summary>0 to 1, fixed for each of a herd.</summary>
+		public static double Bold(int i) { double v = Math.Sin(i * 12.9898 + 4.1) * 43758.5453; return v - Math.Floor(v); }
+		double FromThing(in Animal a) => Dist(ThingX - a.X, ThingY - a.Y) - ThingWide;
+
+		void Visits()
+		{
+			if (curious >= 0)
+			{
+				bool there = A[curious].Alive && A[curious].State == AnimalState.Walk;
+				if (there && Awake && ThingKnown > 0 && Time < visitEnd) return;
+				if (there) { A[curious].State = AnimalState.Graze; A[curious].Timer = 2; }
+				EndVisit(); return;
+			}
+			if (double.IsNaN(visitNext)) visitNext = Time + 120 * rng.NextDouble();
+			if (Time < visitNext && !TestEager || ThingKnown < 0.1 || Amphibious || !Awake || ThreatTimer > 0 || Time < watchTill) return;
+			int who = -1; double bold = 1 - 0.9 * ThingKnown;   // on the first day only the boldest of ten, at last anyone
+			for (int i = 0; i < A.Length; i++) if (Bold(i) > bold && Free(i) && !Duelling(i) && FromThing(A[i]) < ThingReach) { who = i; bold = Bold(i); }
+			visitNext = Time + 60; if (who < 0) return;
+			curious = who; stage = 0; while (stage < stops.Length && FromThing(A[who]) < stops[stage]) stage++;
+			lookTill = backTo = 0; visitEnd = Time + 300; A[who].State = AnimalState.Walk; A[who].Scan = 0; A[who].Settle = A[who].ToFood = false;
+		}
+		void EndVisit() { curious = -1; visitNext = Time + 300 + 600 * rng.NextDouble(); }
+
+		void Visit(int i, ref Animal a, ref double dx, ref double dy, ref double want)
+		{
+			double d = FromThing(a); dx = ThingX - a.X; dy = ThingY - a.Y; a.TargetX = ThingX; a.TargetY = ThingY;
+			if (backTo > 0)   // lost its nerve: some lengths back, then it looks again
+			{
+				if (d < backTo && Habitable(a.X - dx * 0.1, a.Y - dy * 0.1)) { a.TargetX = a.X - dx; a.TargetY = a.Y - dy; dx = -dx; dy = -dy; want = S.TrotSpeed; return; }
+				backTo = 0; lookTill = Time + 3 + 5 * rng.NextDouble();
+			}
+			if (Time < lookTill) return;
+			if (!Open(a, Math.Atan2(dy, dx), S.BodyLength + 2)) { visitEnd = 0; return; }   // water or a cliff between: no way there
+			if (stage < stops.Length)
+			{
+				if (d > stops[stage]) { want = S.WalkSpeed; return; }
+				stage++; lookTill = Time + 4 + 10 * rng.NextDouble();
+				if (rng.NextDouble() < 0.5 * (1 - Bold(i)) + 0.3 * (1 - ThingKnown)) { backTo = d + 4 * S.BodyLength + 5; stage = Math.Max(0, stage - 2); }
+				return;
+			}
+			// beside it: as near as its body gets, where it puts its head down; then its own ways again
+			double hull = Posts != null && ThingWide > 0.5 ? Posts.ToHull(a.X, a.Y) : double.MaxValue;   // a kerbal has no posts
+			if (hull == double.MaxValue) hull = d;
+			if (hull > 0.7 * S.BodyLength + 0.3) { want = Math.Max(0.4 * S.WalkSpeed, Math.Min(S.WalkSpeed, 0.4 * hull)); return; }
+			a.State = AnimalState.Graze; a.Timer = 6 + 12 * rng.NextDouble(); a.Scan = 0; EndVisit(); Visited++;
+		}
+		public int Visited;
 
 		// ---- mobbing: birds fly up behind a hunter that is low, one after the other dives at its back, till it leaves ----
 

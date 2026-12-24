@@ -24,7 +24,7 @@ Shader "KerbinFauna/Creature"
 		CGPROGRAM
 		#pragma surface surf Creature vertex:pose finalcolor:fog addshadow exclude_path:deferred
 		#pragma multi_compile_instancing
-		#pragma shader_feature _EMISSION
+		#pragma multi_compile_local _ _EMISSION
 		#pragma multi_compile_local _ _ALPHATEST_ON
 		#pragma multi_compile_local _ _BITTEN
 		#pragma target 3.0

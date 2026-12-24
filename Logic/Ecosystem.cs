@@ -13,6 +13,7 @@ namespace KerbinFauna.Logic
 			public SpeciesDef Species;
 			public object Tag;                // game side data
 			public double OffsetX, OffsetY;   // herd frame -> shared frame
+			public Member With;               // the herd it goes with (`follows`): what scares one of the two makes the other look
 			public bool OwnsMotion;           // its own behaviour (a pack's code) moves it: the herd's step is left out
 			public double Every;              // s between its steps while nothing much happens (0: every frame), for herds far from the eye
 			internal double Owed;             // s it hasn't been stepped
@@ -41,7 +42,13 @@ namespace KerbinFauna.Logic
 			return m;
 		}
 
-		public void Remove(Member m) => Members.Remove(m);
+		public void Remove(Member m) { Members.Remove(m); foreach (Member q in Members) q.Herd.Guests.RemoveAll(g => g.Herd == m.Herd); }
+
+		const double Heard = 150;   // m between two herds: a call of 95 dB at 1 m is over 50 dB there
+		static void Tell(Member from, Member to)
+		{
+			if (from.Herd.ThreatTimer > 0) to.Herd.Threaten(from.Herd.ThreatX + from.OffsetX - to.OffsetX, from.Herd.ThreatY + from.OffsetY - to.OffsetY, 8, 1e5, alertOnly: true);
+		}
 
 		public void Step(double dt, double time)
 		{
@@ -57,8 +64,14 @@ namespace KerbinFauna.Logic
 			coupleTimer -= dt;
 			if (coupleTimer > 0) return;
 			coupleTimer = 0.5;
-			foreach (Member m in Members) Circle(m);
+			foreach (Member m in Members) { Circle(m); m.Herd.Guests.Clear(); }
+			foreach (Member m in Members) if (Walks(m)) foreach (Member q in Members) if (q != m && Walks(q) && Gap(m, q) < 20) m.Herd.Guests.Add(new Herd.Guest { Herd = q.Herd, X = m.OffsetX - q.OffsetX, Y = m.OffsetY - q.OffsetY });
 			foreach (Member m in Members) if (m.Species.Scavenger) Scavenge(m);
+			foreach (Member m in Members) if (m.With != null) { Tell(m, m.With); Tell(m.With, m); }
+			// a herd that bolts is heard: others near by, of whatever kind, look up too (hearsay raises nobody further)
+			foreach (Member m in Members)
+				if (m.Herd.ThreatTimer > 0 && m.Herd.Busy && m.Species.Stats.Medium != Medium.Water)
+					foreach (Member q in Members) if (q != m && q.Species.Stats.Medium != Medium.Water && q.Herd.ThreatTimer <= 0 && Gap(m, q) < Heard) Tell(m, q);
 			// prey watch predators: a chase is seen at the full distances, a stalker late, an idle one only watched
 			foreach (Member p in Members)
 			{
@@ -105,6 +118,9 @@ namespace KerbinFauna.Logic
 			if (!m.Herd.Carrion(x - m.OffsetX, y - m.OffsetY)) return;
 			b.Goal -= m.Herd.AliveCount * m.Species.Mass * Peck / at.Species.Mass; b.Left = Math.Min(b.Left, Math.Max(b.Goal, b.Left - 0.001));
 		}
+
+		// its animals stand and walk on the ground among others (ants keep to their trails, under everybody's feet)
+		static bool Walks(Member m) => m.Species.Stats.Medium != Medium.Water && !m.Species.SeaFloor && !m.Species.Plant && m.Species.Trails == 0 && !m.OwnsMotion;
 
 		static void Circle(Member m)
 		{

@@ -28,8 +28,8 @@ Texts here name tools and tests of the development folder (`work/kk/`, `tests/`)
   materials are switched to it at load), bone props placed by fitting the Blender-to-Unity mapping on the skeleton's bone
   positions (`fauna-tools/prop_to_json.py`), and a check render per creature (`work/kk/fauna-bundle/sheet.png`).
 - **Platforms:** on stock KSP the GPU flocks and schools need DirectX 11 (the default on Windows); elsewhere they are drawn as
-  herds. **KSP Retooled** (Unity 6) gets its own builds of the bundle, `fauna-unity6-<windows|linux|macosx>.bundle`, which the
-  mod picks next to any `MODEL { bundle }` (`FaunaWorld.ForThisUnity`): Windows for DirectX 11 and 12, Vulkan and OpenGL Core,
+  herds. **KSP Retooled** (Unity 6) reads the models of `fauna.bundle` and takes only its shaders from `fauna-shaders-<windows|linux|macosx>.bundle`
+  (`FaunaWorld.Shaders`; a pack may still bring a whole `<name>-unity6-<os>.bundle`): Windows for DirectX 11 and 12, Vulkan and OpenGL Core,
   Linux for Vulkan and OpenGL Core, Mac for Metal. Built by `work/kk/fauna-tools/build-fauna-bundle6.ps1` (Unity 6000.7.0b11,
   `work/kk/unity6/Assets/Editor/KF6Pack.cs`), which drops the swarm shaders' `only_renderers d3d11`. Flocks and schools run there
   on all but Metal (`FaunaWorld.SwarmsRun`; no Mac to test on).

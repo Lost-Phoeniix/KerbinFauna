@@ -32,7 +32,7 @@ namespace KerbinFauna
 				ConfigNode m = node.GetNode("MODEL");
 				if (plant)
 				{
-					foreach (string k in new[] { "prey", "eats", "livesAt", "trails", "gathering", "groups", "provinces", "duels", "lookout", "young", "waterDepth", "swimSpeed", "draft", "sinks", "flight", "scavenger", "unique", "pushesCraft", "ramsBoats", "rareChance", "SOUND" }) { node.RemoveValue(k); node.RemoveNode(k); }
+					foreach (string k in new[] { "prey", "eats", "livesAt", "trails", "gathering", "groups", "provinces", "duels", "lookout", "young", "waterDepth", "swimSpeed", "draft", "sinks", "flight", "scavenger", "unique", "pushesCraft", "ramsBoats", "rareChance", "follows", "breathes", "SOUND" }) { node.RemoveValue(k); node.RemoveNode(k); }
 					m.RemoveValue("flock"); m.RemoveValue("school"); NoMigration(m);
 					node.SetValue("diet", "plant", true); node.SetValue("medium", "land", true); node.SetValue("activity", "always", true); node.SetValue("herdMin", "4", true); node.SetValue("herdMax", "10", true); node.SetValue("spread", "20", true);
 					Rehome(); Show("idle");
@@ -83,12 +83,29 @@ namespace KerbinFauna
 					next = () =>
 					{
 						if (on) { node.RemoveValue("livesAt"); node.RemoveValue("trails"); if (node.GetNode("HABITAT") == null) node.AddNode("HABITAT").AddValue("tags", "grassland"); return; }
-						if (!Nesting) { node.SetValue("trails", "3", true); node.SetValue("range", N(Mathf.Clamp(90f * Length, 5f, 60f)), true); foreach (string k in new[] { "eats", "gathering", "groups", "provinces", "duels", "lookout", "young", "waterDepth", "swimSpeed", "draft", "sinks", "unique", "seaFloor" }) node.RemoveValue(k); }
+						if (!Nesting) { node.SetValue("trails", "3", true); node.SetValue("range", N(Mathf.Clamp(90f * Length, 5f, 60f)), true); foreach (string k in new[] { "eats", "follows", "gathering", "groups", "provinces", "duels", "lookout", "young", "waterDepth", "swimSpeed", "draft", "sinks", "unique", "seaFloor" }) node.RemoveValue(k); }
 						node.SetValue("livesAt", name, true);
 					};
 				}
 				if (!Nesting) return;
 				Slide("Trails", node, "trails", 3f, 1f, 8f, "", false, true); Slide("Length of a trail", node, "range", 14f, 2f, 100f, " m", true);
+			}
+
+			Vector2 scroll3;
+			// another kind it goes about with
+			void CompanyPart()
+			{
+				if (Nesting || Rooted) return;
+				string with = Catalogue.Norm(node.GetValue("follows")); if (!Fold("company", "Goes about with: " + (with.Length > 0 ? TitleOf(with) : "nobody"))) return;
+				GUILayout.Label("About half of the other animal's herds have some of this one with them. What scares one of the two makes the other look up.", small);
+				if (GUILayout.Toggle(with.Length == 0, "Nobody", chip) && with.Length > 0) next = () => node.RemoveValue("follows");
+				scroll3 = GUILayout.BeginScrollView(scroll3, GUILayout.Height(150));
+				foreach (CfgNode n in Others().Where(n => n.Get("name") != null && n.Get("diet") != "plant" && n.Get("diet") != "predator" && n.Get("livesAt") == null && n.Get("name") != node.GetValue("name") && (n.Get("medium") == "water") == (node.GetValue("medium") == "water")).OrderBy(Named))
+				{
+					string name = n.Get("name"); bool on = Catalogue.Norm(name) == with;
+					if (GUILayout.Toggle(on, Named(n), chip) != on) next = () => { if (on) node.RemoveValue("follows"); else node.SetValue("follows", name, true); };
+				}
+				GUILayout.EndScrollView();
 			}
 
 			// ways of life under Special

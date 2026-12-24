@@ -754,7 +754,7 @@ namespace KerbinFauna
 				if (hidden) return;
 				herdTime += dt; if (dt > 0f) world.Step(Math.Min(dt, 0.1), herdTime);
 				Animal[] a = many.member.Herd.A; Vector3 mid = Vector3.zero; if (dt > 0f && many.trails != null) many.trails.Step(a, Math.Min(dt, 0.1), many.herd.Awake, many.herd.ThreatTimer > 0);
-				many.herd.Daylight = Mathf.Clamp01(light / 30f);   // the Sun slider
+				float sun = Mathf.Sin(light * Mathf.Deg2Rad); many.herd.Daylight = Mathf.Clamp01((sun + 0.1f) / 0.2f); many.herd.High = sun > Herd.HighSun;   // the Sun slider, as in flight (Daylight)
 				Vector3 At(Animal b) => new Vector3((float)b.X, (float)b.Z, (float)b.Y);
 				if (many.Rooted || many.trails != null) Nest(Vector3.zero); else if (Scattered) mid = At(a[0]); else foreach (Animal b in a) mid += At(b) / a.Length;
 				Vector3 Here(int i) { Vector3 p = At(a[i]) - mid; p.y += p.z * Rise; return p; }
@@ -1568,7 +1568,7 @@ namespace KerbinFauna
 
 			// another animal's ways, without its looks, size or home
 			static readonly string[] ways = { "diet", "prey", "activity", "herdMin", "herdMax", "accel", "lateralAccel", "pivotRate", "yawAccel", "fleeRadius", "alertRadius", "calmAfter", "spread", "range", "rangeSpeed", "endurance", "recovery", "huntRadius", "chaseRadius",
-				"hungerTime", "eatTime", "meal", "vigilance", "cohesion", "escapeUphill", "alertNoise", "fleeNoise", "flight", "flySpeed", "minFlySpeed", "climbRate", "flyHeight", "flightInterval", "swimDepth", "depthRange", "eats", "livesAt", "trails", "groups", "provinces", "duels", "lookout", "scavenger", "gathering", "waterDepth", "swimSpeed", "sinks", "draft", "young" };
+				"hungerTime", "eatTime", "meal", "vigilance", "cohesion", "escapeUphill", "alertNoise", "fleeNoise", "flight", "flySpeed", "minFlySpeed", "climbRate", "flyHeight", "flightInterval", "swimDepth", "depthRange", "breathes", "follows", "eats", "livesAt", "trails", "groups", "provinces", "duels", "lookout", "scavenger", "gathering", "waterDepth", "swimSpeed", "sinks", "draft", "young" };
 			internal bool copying { get { return Opened("copy"); } set { Opened("copy", value); } }
 			internal bool every { get { return Opened("every"); } set { Opened("every", value); } }
 			internal void Like(CfgNode n)
@@ -1673,6 +1673,7 @@ namespace KerbinFauna
 				GUILayout.Label("\"" + (swarm ? "Watch the swarm" : "Watch the " + Crowd) + "\" under the preview shows them living by these settings. The Sun slider there makes it day or night.", small);
 				GUILayout.Space(8);
 				if (!hunts && !air && !water && node.GetValue("seaFloor") != "true") FoodPart();
+				CompanyPart();
 				if (hunts && Fold("prey", "What it hunts (" + (Listed(node, "prey").Count > 0 ? Listed(node, "prey").Count + " chosen" : air ? "every plant eater no heavier than it" : water ? "every plant eater in the water" : "every plant eater it can outrun") + ")"))
 				{
 					GUILayout.Label((air ? "Choose none, and it dives on every plant eater no heavier than itself, birds too." : water ? "Choose none, and it hunts every plant eater in the water." : "Choose none, and it hunts every plant eater it can outrun.") + (!air && !water && Speeds().CountValues == 0 ? " After your first flight this list also shows which are too fast for it." : ""), small);
@@ -1694,6 +1695,7 @@ namespace KerbinFauna
 					if (Slide("Swimming speed", node, "walkSpeed", 1.4f, 0.1f, 10f, " m/s", true) && F(node, "runSpeed", 10f) < F(node, "walkSpeed", 1.4f)) node.SetValue("runSpeed", node.GetValue("walkSpeed"), true);
 					if (Slide("Fleeing speed", node, "runSpeed", 10f, 0.2f, 25f, " m/s", true) && F(node, "walkSpeed", 1.4f) > F(node, "runSpeed", 10f)) node.SetValue("walkSpeed", node.GetValue("runSpeed"), true);
 					Slide("Depth", node, "swimDepth", 6f, 1f, 200f, " m", true);
+					if (Slide("Comes up for air every", node, "breathes", 0f, 0f, 600f, F(node, "breathes", 0f) < 20f ? " s, never" : " s", false, true) && F(node, "breathes", 0f) < 20f) node.RemoveValue("breathes");
 				}
 				Head("Character");
 				float eyes = F(node, "vigilance", 0.3f), near = F(node, "cohesion", 0.5f);
@@ -1751,7 +1753,7 @@ namespace KerbinFauna
 			static readonly Dictionary<string, string> soundWhen = new Dictionary<string, string> { { "call", "Now and then while it is calm, more often at dawn and dusk." }, { "alarm", "Once, when the herd starts to flee." }, { "footstep", "At every step of the animals near you. Choose a single step." },
 				{ "wings", "At every wingbeat of the birds near you. Choose a single beat." }, { "splash", "When one swims at the surface near you, or runs into the water." } };
 			internal bool TestHeard => speaker != null && speaker.clip != null && hearing == null;
-			AudioSource speaker; SoundDef hearing;   // to be heard once its file is read
+			AudioSource speaker; SoundDef hearing; string heard; double heardAt;   // to be heard once its file is read
 			static string ReadySounds => Path.Combine(GameData, "KerbinFauna/Sounds/PluginData");
 
 			void SoundTab()
@@ -1765,7 +1767,7 @@ namespace KerbinFauna
 					Head(soundWords[k]); GUILayout.Label(soundWhen[k], small);
 					SoundDef d = s != null && s.HasValue(k) ? SoundDef.From(k, s.GetValue(k), out _) : null;
 					GUILayout.BeginHorizontal();
-					GUILayout.Label(d == null ? "none" : Path.GetFileName(d.File), d == null ? note : value); GUILayout.FlexibleSpace();
+					GUILayout.Label(d == null ? "none" : string.Join(", ", d.Files.Select(f => f.Substring(f.LastIndexOf('/') + 1)).ToArray()), d == null ? note : value); GUILayout.FlexibleSpace();
 					if (d != null && GUILayout.Button("Hear it", quiet, GUILayout.Width(70))) next = () => hearing = d;
 					if (GUILayout.Button(d == null ? "Choose a file..." : "Another...", quiet, GUILayout.Width(d == null ? 120 : 80))) next = () => { soundFor = k; swap = choosing = false; browsing = true; List(dir ?? (Directory.Exists(ReadySounds) ? ReadySounds : Downloads())); };
 					if (d != null && GUILayout.Button("Clear", quiet, GUILayout.Width(52))) next = () => { s.RemoveValue(k); if (s.CountValues == 0) node.RemoveNode("SOUND"); };
@@ -1782,13 +1784,14 @@ namespace KerbinFauna
 			}
 
 			// each frame: what "Hear it" asked for, as loud as from 5 m
+			static readonly System.Random dice = new System.Random();
 			void HearIt()
 			{
-				SoundDef d = hearing; AudioClip c = FaunaWorld.Clip(d.File);
-				if (c == null) { if (FaunaWorld.SoundFile(d.File) == null) { Say("The sound file is gone: " + d.File, Tone.Bad); hearing = null; } return; }   // still being read: next frame
+				SoundDef d = hearing; if (heard == null) heard = d.Take(dice, out heardAt); AudioClip c = FaunaWorld.Clip(heard);
+				if (c == null) { if (FaunaWorld.SoundFile(heard) == null) { Say("The sound file is gone: " + heard, Tone.Bad); hearing = null; heard = null; } return; }   // still being read: next frame
 				if (speaker == null) { speaker = FaunaWorld.Speaker("KerbinFauna editor voice"); speaker.spatialBlend = 0f; speaker.transform.SetParent(transform, false); }
-				speaker.Stop(); speaker.clip = c; speaker.pitch = UnityEngine.Random.Range((float)d.PitchMin, (float)d.PitchMax); speaker.volume = (float)Sounds.Volume(Noise.At(d.Level, 5, Noise.AirAbsorb)); speaker.Play();
-				hearing = null;
+				speaker.Stop(); speaker.clip = c; speaker.pitch = (float)heardAt; speaker.volume = (float)Sounds.Volume(Noise.At(d.Level, 5, Noise.AirAbsorb)); speaker.Play();
+				hearing = null; heard = null;
 			}
 
 			const string Chosen = "KerbinFauna/PluginData/Sounds/";   // chosen, not saved yet: KSP never loads PluginData

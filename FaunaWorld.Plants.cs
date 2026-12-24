@@ -96,6 +96,32 @@ namespace KerbinFauna
 			}
 		}
 
+		// the ground they have worn along their trails: a row of dim patches, each to the next point
+		static void Tracks(LiveHerd h, Vector3d cam)
+		{
+			const int n = Trails.Points; const float see = 60f; double away = (SpotWorld(h, 0, 0, h.shownAlt[0]) - cam).magnitude;
+			if (away > see + h.trails.Length || !Patches()) return;
+			if (h.trackAlt == null) h.trackAlt = Enumerable.Repeat(double.NaN, n * h.trails.Count).ToArray();
+			double lat, lon, x, y;
+			for (int k = 0; k < 6; k++)   // in turns: the drawn ground changes its detail as the camera comes nearer
+			{
+				int at = h.trackNext++ % h.trackAlt.Length; h.trails.Track(at / n, at % n, out x, out y); ToLatLon(h, x, y, out lat, out lon);
+				h.trackAlt[at] = DrawnGround.Sample(h.body, lat, lon, out double g, out _) ? g : h.body.TerrainAltitude(lat, lon, true);
+			}
+			float wide = 7f * (float)h.sp.Width; Vector3 up = ((Vector3)(HerdWorld(h, 0, 0) - h.body.position)).normalized;
+			for (int k = 0; k < h.trails.Count; k++)
+			{
+				Vector3d last = Vector3d.zero; bool has = false;
+				for (int j = 0; j < n; j++)
+				{
+					double worn = h.trails.Track(k, j, out x, out y), alt = h.trackAlt[k * n + j]; if (double.IsNaN(alt)) { has = false; continue; }
+					Vector3d p = SpotWorld(h, x, y, alt); Vector3 way = (Vector3)(p - last); bool on = has && way.sqrMagnitude > 1e-4f; last = p; has = true; if (!on) continue;
+					float clear = 0.24f * (float)worn * h.grow * Mathf.Clamp01(2f - 2f * (float)(p - cam).magnitude / see); if (clear < 0.01f) continue;
+					shades.Add(new Drawn { at = Matrix4x4.TRS((Vector3)p - way * 0.5f, Quaternion.LookRotation(way, up), new Vector3(wide, 1f, 2f * way.magnitude)), tint = new Vector4(clear, 0, 0, 0) });
+				}
+			}
+		}
+
 		// the plants near a herd, as things it walks round
 		void PlantPosts(LiveHerd h, double cx, double cy, double radius, List<Post> to)
 		{

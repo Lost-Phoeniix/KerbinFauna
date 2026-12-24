@@ -6,13 +6,15 @@ namespace KerbinFauna.Logic
 {
 	public sealed class Trails
 	{
-		const int Points = 48;
+		public const int Points = 48;
 		readonly double[][] px, py; readonly double step;   // m between two points
 		readonly double[] way, wait, lane, side, fx, fy; readonly int[] on, dir;   // m from the nest; s it still stays; its lane, and how far to that side it is now; its own feeding spot; its trail; 1 out, -1 home
 		readonly Random rng; readonly SpeciesStats S;
 
 		public double Length => step * (Points - 1);
 		public int Count => px.Length;
+		/// <summary>Point j of trail k (herd's frame, m), and how clearly the ground is worn there: least where they part to feed.</summary>
+		public double Track(int k, int j, out double x, out double y) { x = px[k][j]; y = py[k][j]; return Math.Max(0, Math.Min(1, (Length - j * step) / Part)); }
 
 		/// <param name="open">ground they can cross (herd's frame, m); a trail ends before the first that isn't</param>
 		public Trails(SpeciesStats s, Animal[] a, int trails, int seed, Func<double, double, bool> open)

@@ -1,101 +1,94 @@
 # Changelog
 
-## 1.3.0 (not released)
+## 1.2.0 "Living herds" (not released)
 
 Settings: the page now has three columns. In existing saves the switches that moved (sounds, shadows, photography, rare
 colours, bird strikes and the other craft settings) are back at their defaults once; set them again if you had changed them.
 
 ### New
-- Animals on other worlds: 20 relatives of Kerbin's species on Duna, Eve and Laythe, each with a home and a size of its own.
+- Animals on other worlds: 21 relatives of Kerbin's species on Duna, Eve and Laythe, each with a home and a size of its own.
+- Animals have sounds: calls (more at dawn and dusk), alarms, and up close steps and wingbeats. They fade with distance and in thin
+  air. "Animal sounds" in the settings turns them off; their volume follows KSP's Ambience setting.
 - Plants: five on Kerbin, one on Eve. Big herds feed on them and bite them off. They grow back when the herd has moved on.
 - Beach animals: the Mudknuckle and the Saltclaw rest on land and feed in the sea, the Wallowback wades in the shallows.
-- Hornlings, as long as a hand, live in hollowhorns in the desert and walk their trails by day.
-- The Bandpaddle, a new swimmer, and glow algae: at night the sea flashes blue where something stirs it.
+- Hornlings, as long as a hand, live in hollowhorns in the desert and walk their trails by day. The trails show as worn tracks.
+- The Bandpaddle, a new swimmer, and out at sea the Great Bandpaddle, 12 m long. Both come up to breathe.
+- Glow algae: on some coasts the water is rusty red by day. At night the breakers there light up blue, and so does the water round
+  boats and swimmers. The Great Bandpaddle likes to be in it.
 - The Gathering: on a few plains more than a thousand Striders stand together.
+- Any bird can migrate, not only the Flitter.
+- In the Space Center's view a flock and big soaring birds fly over the buildings.
 
 ### What animals do
+- Land animals go round Parallax Continued's trees, cacti and big rocks, also while they flee and hunt. Rocks too close
+  together to pass between are climbed if they are low.
 - Big herds live in families that wander apart and meet again. Some have small groups round them.
 - Six species have young that keep to their mothers. Some keep a lookout on high ground. Two of a herd now and then fight a duel.
+- The Gyrewing hunts: it soars, stoops on birds and small ground animals, and lands to eat its catch.
+- What makes one herd run makes the other kinds near it look up. Plumebeaks go about with Strider herds and warn each other.
+- Every hunter finds prey in each landscape it lives in.
+- Hunters of the night wake late in the afternoon, hungry, while there is good light and the grazers are still up. A hunt can be seen
+  now, not only heard.
 - Birds drive off a hunter of the air that comes down low.
-- Hunters and some birds find dead animals and feed on them.
-- Animals stare at something that comes near and stays. After a while they feed again and look up at it in turns.
+- Hunters and some birds find dead animals and feed on them. What is left goes while nobody looks.
+- Animals get used to a base. A craft that stays down, still and quiet scares them from less and less far. A scare undoes half of that.
+- They grow curious about it, too: one of a herd walks up to a craft they know, stops, looks, loses its nerve, comes back, and at
+  last feeds beside it. The better they know it, the more often one comes.
+- Animals notice a Kerbal on foot, sooner one that runs, and let one who stands still be.
+- Animals watch hunters that are too slow to catch them. They stare at something that comes near and stays, then feed again and look
+  up at it in turns.
+- Swimmers never stand still in the water. They glide round what they watch.
+- A herd no longer moves in step: heads go up one after the other.
+- Herds of different kinds on one meadow walk round each other, no longer through.
 - Grazing animals stay in one spot longer, and those far off graze too.
 - Herds eat their feeding grounds down in turns. With Parallax Continued its grass is bitten short there and grows back in weeks.
 - Many species are missing from some regions of their biome. Within 60 km of the Space Center all of them live.
+- With Parallax, "The Cold Ocean" and "Cold Shores" have animals.
 
 ### Craft and photos
-- A rover or a landing craft pushes animals aside, and kills them over 10 m/s.
-- Animals can be seen from the air: up to 5 km above the ground, the giants from 10 km.
-- Two new photo moments: a duel, and a hunter driven off. A hunt counts only while the hunter has prey in sight.
-- The Bestiary has a page for each world with what you found on top, and a line about each species you photographed.
-- The paw button in flight ("Find animals") starts with the nearest animals and shows the way to them.
-- The Field Camera comes earlier in the tech tree (Space Exploration). A Kerbal's photo is sent or brought home by craft.
+- A rover or a landing craft pushes animals aside, and kills them over 10 m/s. Bird strikes go by each bird's own size and weight.
+- Animals can be seen from the air: up to 5 km above the ground, the giants from 10 km. A plane high above no longer scares them.
 - A parked craft and a Kerbal standing still no longer scare birds and fish.
+- New photo moments: a duel, a hunter driven off, and "the only one". A hunt counts only while the hunter has prey in sight.
+- A seated Kerbal with the digital camera can take photos through the craft's window.
+- The Bestiary is a page of the Research and Development building, beside Technology and Archives. It has a page for each world with what you found on top, and a line about each species you photographed.
+- The paw button in flight ("Find animals") starts with the nearest animals and shows the way to them. If a kind is not near, it finds the
+  nearest herd within 40 km, or beyond that the nearest place it can live, and leads you there.
+- "Find animals" says how used the animals are to your parked craft, and how many quiet days are left.
+- The Bestiary has a hint under each photo moment you have not caught yet.
+- Photos by night are exposed longer, so there is something in them. Fish schools and glow algae, hard to photograph, bring more science.
+- Photos on other worlds bring less science than in 1.1 (Duna 5 times Kerbin's, no longer 27): one landing could pay for a quarter of the tech tree.
+- The Field Camera comes earlier in the tech tree (Space Exploration). A Kerbal's photo is sent or brought home by craft.
 
 ### Looks
 - Six birds repaired, the Gyrewing with a new model. New animations for standing, landing and feeding.
 - Animals far off move smoothly, and no longer smear with Scatterer's temporal anti-aliasing.
 - Runners raise dust, swimmers and waders splash.
 - Animals are lit like the ground they stand on, also with the Deferred mod, and glowing skin glows only in the dark.
+- A variant's colour shows on fish schools and bird flocks too.
 - Large scenes run faster and no longer stutter every second.
+- The mod's windows look like KSP's own dialogs, and themes for HUDReplacer (ZTheme and others) recolour them too.
 
 ### For creators
-- The editor makes plants, and has controls for everything new above.
+- The editor was made clear for a first visit: five numbered steps that show what is missing, one wide button for the next thing to
+  do, the few settings that matter first, and an explanation behind every `?`.
+- The editor makes plants, gives animals sounds, and has controls for everything new above. "Config text" shows the animal's `.cfg`.
+- Sounds come from your own `.ogg` or `.wav` files, or from 435 that come with the mod and are free to use and pass on. In the
+  `.cfg` a call or a step can take several files, each with its own pitch, and picks one by chance each time.
 - `description` in a species file: a line for its card in the Bestiary.
 - Species files: `groups`, `provinces`, `young`, `duels`, `lookout`, `gathering`, `eats`, `eatenBy`, `livesAt`, `trails`, `waterDepth`,
-  `swimSpeed`, `draft`, `sinks`, `scavenger`.
+  `swimSpeed`, `draft`, `sinks`, `scavenger`, `maxCoast`, `seaFloor`, `unique`, `SOUND`, `migrationFlock`, `follows`, `breathes`. A flier with
+  `diet = predator` hunts from the air.
 
-## 1.2.0 "Living herds"
-
-- A variant's colour shows on fish schools and bird flocks too.
-- Bird strikes go by each bird's own size and weight.
-- A flock put down with "Put animals here" strikes craft like any other.
-- Animals get used to a base. A craft that stays down, still and quiet scares them from less and less far: after 10 Kerbin days
-  from a quarter of the distance, for its noise too, and birds and fish settle nearer. After each scare (it moves or runs an engine)
-  half of that is gone. Moved more than 500 m, it is new to the animals there. Saved with the game.
-- With Parallax Continued, land animals no longer walk through trees, cacti and big rocks: they go round them, also while fleeing and
-  hunting, and find their way out from between several rocks. Nothing is grazed at, slept on or eaten inside a trunk. Where rocks lie
-  too close together to pass between, animals step up onto the low ones. Stones below about a seventh of an animal's height are still
-  ignored. Birds and fish are as before. The largest animals push through small trees where a wood leaves them no way round.
-- Birds of prey: the gyrewing now hunts. It soars, stoops on dunewings, flitters and small ground animals, the flock splits round it, and it
-  lands to eat its catch. Any flier with `diet = predator` does, also one made in the editor.
-- Any bird can migrate, not only the flitter: "Migrates" in the editor, or `migrationFlock` in its `MODEL`. With the debug setting for
-  "Put some here" on, "Send a migration past" shows one at any time of the year.
-- Photos through a craft's window: a seated Kerbal with the digital camera in the inventory gets "Camera view" in the inside view. Only
-  what shows through the glass counts, and the picture goes into the craft.
-- Life round the Space Center: in its view a flock and big soaring birds fly over the buildings, by day or by night as they are awake. In
-  flight the area stays clear, as before.
-- Animals have sounds: they call now and then (more at dawn and dusk), give alarm when they flee, and up close you hear steps and
-  wingbeats. They get quieter with distance and in thin air, and nothing is heard in a vacuum. "Animal sounds" in the difficulty
-  settings turns them off; their volume follows KSP's Ambience setting.
-- Animals notice a Kerbal on foot: walking, they look up from a quarter of the distance at which they notice a craft, and run from an
-  eighth of the distance at which they flee from one; running, from twice that. They let one who stands still be.
-- Animals watch hunters that are too slow to catch them, too (striders ignored a gloamer walking through the herd). A sleeping hunter
-  alarms nobody.
-- A plane's height counts: high above, it no longer scares the animals below as if it were on the ground.
-- A herd no longer moves in step: heads go up one after the other, and each animal grazes at its own pace and shows when it looks round.
-- Birds stay at the same height when they change between flapping and gliding (they jumped by up to 1.1 m), and lifting off a
-  hillside they level out as they climb instead of snapping upright. The flitter's beak is shut.
-- Fixed: the first start after an install measured every animal again (1.1.0 shipped old measurements).
-- With Parallax, "The Cold Ocean" and "Cold Shores" have animals.
-- Fixed: two alert animals side by side pushed each other along; migrating flocks far below the camera were made and dropped all the time.
-- For creators: give your animal sounds on the editor's new Sounds page or with a `SOUND` node, from your own `.ogg` or `.wav` or from
-  435 ready-made ones that come with the mod, free to use and pass on. They go into animal packs too.
-- For creators: `maxCoast` keeps a creature near the sea; `seaFloor = true` makes a walker live on the sea bed; `unique = true`
-  makes one of a kind, a single animal at its spot with its own photo moment, "the only one", and a Bestiary badge. KerbNet shows
-  it as an unknown "?", like KSP's easter eggs. All three are in the editor too.
-- Editor: a new "Config text" page shows the animal's `.cfg`. Typed changes are checked before they are kept.
-- Editor, made clear for a first visit: five numbered steps that show what is done and what is missing, one wide button for the next
-  thing to do, the few settings that matter first and all others one fold further, plain names, an explanation behind every `?`, and a
-  mark and a "Reset" on the sliders.
-- The editor and "Why don't I see it?" look like KSP's own dialogs, and themes for HUDReplacer (ZTheme and others) recolour them too.
-- Editor, fixed: the ground under the preview had the wrong size and speed (since 1.1.0), so good animations looked as if the feet slid.
-- Editor, fixed: it said that nothing was missing when an animal's home didn't suit it (a swimmer in grassland). Its landscapes now
-  follow when you move it from land to water, and saving says so when something is still missing.
-- Editor, fixed: "Use" beside an animation could set another action than the one in the preview.
-- Editor, fixed: "It lives on" counts height, latitude and biome limits too, and says when no place on a world fits them. Limits for land
-  no longer stay behind when an animal moves into the water.
-- Editor: "Remove" for an installed pack asks first.
+### Fixed
+- Migrating birds without a flock model of their own no longer write a warning to the log.
+- The first start after an install measured every animal again.
+- Birds jumped up or down by a metre between flapping and gliding, and snapped upright when lifting off a hillside.
+- Two alert animals side by side pushed each other along.
+- KSP Retooled: far animals and bitten plants were not drawn, and the download is a third as big as that of 1.1.0.
+- Editor: the ground under the preview had the wrong size and speed, so good animations looked as if the feet slid.
+- Editor: it said that nothing was missing when an animal's home didn't suit it, and "It lives on" ignored height, latitude and biome.
+- Editor: "Use" beside an animation could set another action than the one in the preview. "Remove" for a pack asks first.
 
 ## 1.1.0
 

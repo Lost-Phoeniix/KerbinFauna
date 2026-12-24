@@ -157,7 +157,7 @@ namespace KerbinFauna
 		{
 			if (nestTried) return crawlers != null;
 			nestTried = true;
-			Shader walk = Bundle("KerbinFauna/fauna.bundle")?.LoadAsset<Shader>("CrawlersShader"), skin = Creature();
+			Shader walk = Shaders?.LoadAsset<Shader>("CrawlersShader"), skin = Creature();
 			if (walk == null || skin == null) { Debug.LogWarning("[KerbinFauna] an older fauna.bundle without the crawlers: no nests"); return false; }
 			const int N = 256; var tex = new Texture2D(N, N, TextureFormat.RGB24, true) { wrapMode = TextureWrapMode.Mirror };
 			for (int y = 0; y < N; y++) for (int x = 0; x < N; x++)

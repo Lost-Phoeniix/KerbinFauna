@@ -86,6 +86,7 @@ namespace KerbinFauna.Logic
 		public bool Scavenger;  // a flier that comes down to the dead
 		public HashSet<string> Eats = Habitat.Names(null);   // a big herd's own food plants: species names
 		public HashSet<string> EatenBy = Habitat.Names(null);   // a plant's own list of who eats it: a pack's plant for our animals, their files untouched
+		public string Follows;   // the kind it goes with: half of that kind's herds have one of this kind near by
 		public string LivesAt; public int Trails;   // a plant species it lives at, and there only; how many trails it walks from there
 		public bool Plant => Stats.Diet == Diet.Plant;
 		public Gathering Gathers;   // key gathering: thousands of them in a few places
@@ -104,11 +105,11 @@ namespace KerbinFauna.Logic
 
 		static readonly HashSet<string> SpeciesKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
 		{
-			"name", "title", "description", "diet", "prey", "eats", "eatenBy", "livesAt", "trails", "activity", "size", "mass", "science", "regrowTime", "herdMin", "herdMax", "groups", "provinces", "duels", "lookout", "young", "scavenger", "gathering", "colour",
+			"name", "title", "description", "diet", "prey", "eats", "eatenBy", "livesAt", "trails", "follows", "activity", "size", "mass", "science", "regrowTime", "herdMin", "herdMax", "groups", "provinces", "duels", "lookout", "young", "scavenger", "gathering", "colour",
 			"walkSpeed", "runSpeed", "trotSpeed", "stalkSpeed", "accel", "lateralAccel", "pivotRate", "fleeRadius", "alertRadius",
 			"calmAfter", "spread", "range", "rangeSpeed", "endurance", "recovery", "huntRadius", "chaseRadius", "hungerTime", "eatTime", "meal",
 			"yawAccel", "vigilance", "cohesion", "escapeUphill", "alertNoise", "fleeNoise",
-			"medium", "flight", "flySpeed", "minFlySpeed", "climbRate", "flyHeight", "flightInterval", "swimDepth", "depthRange", "waterDepth", "swimSpeed", "draft", "sinks",
+			"medium", "flight", "flySpeed", "minFlySpeed", "climbRate", "flyHeight", "flightInterval", "swimDepth", "depthRange", "breathes", "waterDepth", "swimSpeed", "draft", "sinks",
 			"behaviour",   // a class in a pack's DLL (FaunaBehaviour) that moves it in its own way
 			"colourVariation", "rareChance",   // how much its animals differ in shade (1 the usual); its own chance of a rare colouring (0 to 1)
 			"pushesCraft", "ramsBoats", "seaFloor", "unique",   // true: a land animal leans on and charges craft in its way / a swimmer may ram a boat
@@ -145,6 +146,7 @@ namespace KerbinFauna.Logic
 			foreach (SpeciesDef s in Species)
 			{
 				foreach (string p in s.Eats) if (!Species.Exists(o => o.Plant && Norm(o.Name) == p)) Warnings.Add("species '" + s.Name + "': plant '" + p + "' is not installed (ignored)");
+				if (s.Follows != null && !Species.Exists(o => o != s && Norm(o.Name) == s.Follows)) { Warnings.Add("species '" + s.Name + "': follows '" + s.Follows + "', which is not installed"); s.Follows = null; }
 				if (s.LivesAt == null) continue;
 				SpeciesDef at = Species.Find(o => o.Plant && Norm(o.Name) == s.LivesAt);
 				if (at == null) Warnings.Add("species '" + s.Name + "': lives at '" + s.LivesAt + "', a plant that is not installed: it never spawns");
@@ -168,6 +170,7 @@ namespace KerbinFauna.Logic
 			SpeciesStats t = s.Stats;
 			Enum(n, "diet", ref t.Diet); Enum(n, "activity", ref t.Activity); Enum(n, "medium", ref t.Medium); Enum(n, "flight", ref t.Flight);
 			s.Prey = Habitat.Names(n.Get("prey")); s.Eats = Habitat.Names(n.Get("eats")); s.EatenBy = Habitat.Names(n.Get("eatenBy"));
+			if (!string.IsNullOrEmpty(n.Get("follows"))) s.Follows = Norm(n.Get("follows"));
 			if (!string.IsNullOrEmpty(n.Get("livesAt"))) s.LivesAt = Norm(n.Get("livesAt")); I(n, "trails", ref s.Trails);
 			if (s.Plant && t.Medium != Medium.Land) { Warn(n, s.Name + ": a plant stands on the ground or the sea floor (medium = land)"); t.Medium = Medium.Land; }
 			if (s.Eats.Count > 0 && t.Diet != Diet.Grazer) { Warn(n, s.Name + ": only a grazer eats plants; eats is ignored"); s.Eats.Clear(); }
@@ -195,7 +198,10 @@ namespace KerbinFauna.Logic
 			D(n, "yawAccel", ref t.YawAccel); D(n, "vigilance", ref t.Vigilance); D(n, "cohesion", ref t.Cohesion); D(n, "escapeUphill", ref t.EscapeUphill);
 			D(n, "alertNoise", ref t.AlertNoise); D(n, "fleeNoise", ref t.FleeNoise);
 			D(n, "flySpeed", ref t.FlySpeed); D(n, "minFlySpeed", ref t.MinFlySpeed); D(n, "climbRate", ref t.ClimbRate); D(n, "flyHeight", ref t.FlyHeight); D(n, "flightInterval", ref t.FlightInterval);
-			D(n, "swimDepth", ref t.SwimDepth); D(n, "depthRange", ref t.DepthRange);
+			D(n, "swimDepth", ref t.SwimDepth); D(n, "depthRange", ref t.DepthRange); D(n, "breathes", ref t.Breathes);
+			if (t.Breathes != 0 && (t.Medium != Medium.Water || t.Breathes < 20)) { Warn(n, s.Name + ": breathes is for swimmers, 20 s or more between two breaths; ignored"); t.Breathes = 0; }
+			else if (t.Breathes > 0 && t.SwimDepth / Math.Max(t.ClimbRate, 0.1) > 0.6 * t.Breathes) Warn(n, s.Name + ": breathes is too short a time to come up from swimDepth at its climbRate; it never reaches the surface");
+			if (t.Breathes > 0) t.Breach = 0.6 * s.Height;
 			bool.TryParse(n.Get("duels") ?? "", out t.Duels); bool.TryParse(n.Get("lookout") ?? "", out t.Lookout);
 			if ((t.Duels || t.Lookout) && (t.Medium != Medium.Land || t.Diet != Diet.Grazer || s.SeaFloor)) { Warn(n, s.Name + ": duels and lookout are for grazers on land; ignored"); t.Duels = t.Lookout = false; }
 			D(n, "young", ref t.Young); t.Young = Math.Max(0, Math.Min(0.4, t.Young));

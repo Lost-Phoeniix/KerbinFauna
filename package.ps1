@@ -16,8 +16,8 @@ $bundle = "$PSScriptRoot\..\..\work\kk\fauna-bundle\fauna.bundle", "$PSScriptRoo
 if ($bundle) { Copy-Item $bundle "$dst\fauna.bundle" } elseif ($Zip) { throw 'no fauna.bundle: a release needs the models' } else { Write-Warning 'no fauna.bundle: placeholders only' }
 # measured with another bundle, every model would be measured again at a player's first start
 if ($Zip -and -not (Select-String -Quiet -SimpleMatch "// bundle $((Get-FileHash $bundle -Algorithm SHA1).Hash)" "$PSScriptRoot\GameData\measured.txt")) { throw 'GameData\measured.txt was made with another fauna.bundle: see its first lines' }
-# KSP Retooled's (Unity 6) builds of it, by work\kk\fauna-tools\build-fauna-bundle6.ps1; FaunaWorld.ForThisUnity picks one there
-$six = Get-ChildItem "$PSScriptRoot\..\..\work\kk\fauna-bundle6\fauna-unity6-*.bundle" -ErrorAction SilentlyContinue
+# KSP Retooled's (Unity 6) shaders, by work\kk\fauna-tools\build-fauna-bundle6.ps1; the models are the same (FaunaWorld.Shaders)
+$six = Get-ChildItem "$PSScriptRoot\..\..\work\kk\fauna-bundle6\fauna-shaders-*.bundle" -ErrorAction SilentlyContinue
 if ($six) { Copy-Item $six.FullName $dst }
 Copy-Item "$PSScriptRoot\LICENSE", "$PSScriptRoot\CREDITS.md", "$PSScriptRoot\README.md", "$PSScriptRoot\CREATORS.md", "$PSScriptRoot\CHANGELOG.md" $dst
 # the worked own-behaviour example as source; its cfg as .txt (KSP reads every .cfg in GameData, and the example's DLL isn't there)

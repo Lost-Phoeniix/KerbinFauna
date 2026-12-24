@@ -60,7 +60,7 @@ namespace KerbinFauna
 				yield return new WaitForSeconds(1f);
 				Camera.onPreCull -= Bite; markAt.Clear(); markLeft.Clear();
 				if (!FaunaParams.Lawns() || herds.Count == 0 || FlightCamera.fetch == null) continue;
-				if (grazer == null && (grazer = Bundle("KerbinFauna/fauna.bundle")?.LoadAsset<ComputeShader>("GrazeCompute")) == null) yield break;
+				if (grazer == null && (grazer = Shaders?.LoadAsset<ComputeShader>("GrazeCompute")) == null) yield break;
 				Marks(FlightCamera.fetch.mainCamera.transform.position, Planetarium.GetUniversalTime());
 				if (markAt.Count > 0) Camera.onPreCull += Bite;   // put in anew each time: it has to come after Parallax's own
 			}

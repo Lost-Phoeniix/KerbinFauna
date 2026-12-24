@@ -71,7 +71,7 @@ namespace KerbinFauna
 			if (!dotTried)
 			{
 				dotTried = true;
-				Material m = Bundle("KerbinFauna/fauna.bundle")?.LoadAsset<Material>("Dot");   // null (an older bundle): they go out as before
+				Material m = Shaders?.LoadAsset<Material>("Dot");   // null (an older bundle): they go out as before
 				var v = new Vector3[8]; for (int i = 0; i < 8; i++) v[i] = new Vector3((i & 1) * 2 - 1, (i & 2) - 1, i / 4);
 				if (m != null && SystemInfo.supportsInstancing) dot = new List<DrawPart> { Part(new Mesh { vertices = v, triangles = new[] { 0, 1, 3, 0, 3, 2, 4, 5, 7, 4, 7, 6 }, bounds = new Bounds(Vector3.zero, Vector3.one * 60) }, new[] { m }, Matrix4x4.identity) };   // wide: the shadow reaches past the body
 			}

@@ -55,14 +55,53 @@ namespace KerbinFauna
 						continue;
 					}
 					if (m.anim == null || m.clip == null || m.anim[m.clip] == null) continue;
-					// a step for each foot in a stride, a wingbeat a cycle.
-					// shortcut: steps evenly through the clip, not at each foot's touch; GaitProbe.Contacts has those if it sounds off
+					// a step as each foot comes down, a wingbeat a cycle
 					bool fly = m.clip == vis.fly;
-					int n = fly ? 1 : a.Speed > 0.05 && !Herd.Airborne(a) ? Math.Max(2, vis.feet?.Length ?? 2) : 0, at = n == 0 ? 0 : Mathf.FloorToInt(m.anim[m.clip].normalizedTime * n);
-					if (n > 0 && at != m.beat && m.beatClip == m.clip) Play(h, i, fly ? "wings" : "footstep", ear);
+					float at = m.anim[m.clip].normalizedTime;
+					if (m.beatClip == m.clip && (fly || a.Speed > 0.05 && !Herd.Airborne(a)) && s.ContainsKey(fly ? "wings" : "footstep") && Sounds.Passed(fly ? once : Steps(vis, m, h.sp.Height), m.beat, at)) Play(h, i, fly ? "wings" : "footstep", ear);
 					m.beat = at; m.beatClip = m.clip;
 				}
 			}
+		}
+
+		static readonly float[] once = { 0f };
+		// when in the clip its feet come down: read off its foot bones once (Animation puts the model back into its pose in the same frame)
+		static float[] Steps(Visual vis, NearModel m, double height)
+		{
+			if (vis.steps.TryGetValue(m.clip, out float[] at)) return at;
+			const int n = 32; AnimationClip c = m.anim[m.clip].clip; Transform root = m.go.transform;
+			Transform[] feet = vis.feet == null ? new Transform[0] : Array.FindAll(root.GetComponentsInChildren<Transform>(true), t => Array.IndexOf(vis.feet, t.name) >= 0);
+			var y = Array.ConvertAll(feet, t => new float[n]);
+			for (int f = 0; f < n; f++)
+			{
+				c.SampleAnimation(m.anim.gameObject, c.length * f / n);
+				for (int k = 0; k < feet.Length; k++) y[k][f] = (vis.fix * root.worldToLocalMatrix).MultiplyPoint3x4(feet[k].position).y;
+			}
+			m.anim.Sample();
+			at = Sounds.Touches(y, (float)height);
+			if (at.Length == 0) { at = new float[Math.Max(2, Mathf.RoundToInt(c.length * 2f))]; for (int k = 0; k < at.Length; k++) at[k] = (float)k / at.Length; }   // no feet found: a crawler, two steps a second
+			return vis.steps[m.clip] = at;
+		}
+
+		// for the test and the sound picker: each species' walk and run: clip length (s), the speed it plays at, when feet come down
+		internal static string TestSteps()
+		{
+			var o = new System.Text.StringBuilder();
+			foreach (SpeciesDef s in catalogue.Species)
+			{
+				Visual v; try { v = Vis(s); } catch (Exception) { continue; }
+				if (v?.prefab == null || !s.Sounds.ContainsKey("footstep") && !s.Sounds.ContainsKey("wings")) continue;
+				NearModel m = MakeNear(v);
+				foreach (string clip in new HashSet<string> { v.walk, v.run, v.fly }) if (clip != null && m.anim != null && m.anim[clip] != null)
+				{
+					m.clip = clip; bool run = clip == v.run && clip != v.walk;
+					double speed = clip == v.fly ? v.flapPlay : run ? v.runPlay : s.Stats.WalkSpeed / v.walkClipSpeed;
+					o.AppendLine(s.Name + " " + (clip == v.fly ? "wings" : run ? "run" : "walk") + " " + m.anim[clip].length.ToString("F3", System.Globalization.CultureInfo.InvariantCulture) + " " + speed.ToString("F3", System.Globalization.CultureInfo.InvariantCulture) + " "
+						+ string.Join(" ", Array.ConvertAll(clip == v.fly ? once : Steps(v, m, s.Height), t => t.ToString("F3", System.Globalization.CultureInfo.InvariantCulture))));
+				}
+				Destroy(m.go);
+			}
+			return o.ToString();
 		}
 
 		// one of the living, any
@@ -87,12 +126,13 @@ namespace KerbinFauna
 			if (!h.sp.Sounds.TryGetValue(kind, out SoundDef d) || !h.herd.A[i].Alive && h.school == null && h.flock == null) return;
 			double db = AtEar(h, i, d, ear, kind == "splash");
 			int k = db < Sounds.Quiet ? -1 : Sounds.Pick(loud, db);
-			AudioClip c = k < 0 ? null : Clip(d.File);
+			if (k < 0) return;
+			AudioClip c = Clip(d.Take(soundRng, out double pitch));
 			if (c == null) return;
 			Voice v = voices[k] ?? (voices[k] = new Voice { src = Speaker("KerbinFauna voice") });
 			v.src.Stop(); v.h = h; v.i = i; v.d = d; v.splash = kind == "splash"; loud[k] = db;
 			v.src.transform.position = SoundSpot(h, i); v.src.clip = c;
-			v.src.pitch = (float)((d.PitchMin + soundRng.NextDouble() * (d.PitchMax - d.PitchMin)) / SizeOf(h, i));   // a bigger one sounds lower
+			v.src.pitch = (float)(pitch / SizeOf(h, i));   // a bigger one sounds lower
 			v.src.volume = (float)Sounds.Volume(db) * GameSettings.AMBIENCE_VOLUME;
 			v.src.Play();
 			Played.TryGetValue(kind, out int n); Played[kind] = n + 1;

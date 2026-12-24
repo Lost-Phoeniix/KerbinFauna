@@ -41,7 +41,7 @@ namespace KerbinFauna
 		static string Lot(SpeciesDef s) => BloomSize(s) > 0f ? "one bloom" : s.HerdMax == 1 ? "one" : "one " + (s.Plant ? "stand" : s.Stats.Medium == Medium.Air ? "flock" : s.Stats.Medium == Medium.Water ? "school" : "herd");
 
 		static readonly string[] winds = { "north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west" };
-		static string Far(double m) => m < 1000 ? (Math.Round(m / 10) * 10).ToString("0") + " m" : (m / 1000).ToString("0.0", CultureInfo.InvariantCulture) + " km";
+		static string Far(double m) => m < 1000 ? (Math.Round(m / 10) * 10).ToString("0") + " m" : (m / 1000).ToString(m < 20000 ? "0.0" : "0", CultureInfo.InvariantCulture) + " km";
 
 		/// <summary>The kind of the nearest animals (null: none near).</summary>
 		internal SpeciesDef Nearest()
@@ -96,7 +96,7 @@ namespace KerbinFauna
 				if (near.key.Contains("/gather/")) return there + ", in a great gathering of many herds.";
 				if (best < near.herd.S.FleeRadius && FaunaScenario.Tame.Scale(v.id) < 0.6) return there + ". They have got used to your craft.";
 				bool asleep = !s.Plant && near.herd.A.Any(a => a.Alive && a.State == AnimalState.Rest) && near.herd.A.All(a => !a.Alive || a.State == AnimalState.Rest);
-				return there + (!asleep ? "." : s.Stats.Activity == Activity.Day && near.herd.Daylight < 0.5 ? ", asleep until it gets light." : s.Stats.Activity == Activity.Night && near.herd.Daylight > 0.5 ? ", asleep until it gets dark." : ", lying down.");
+				return there + (!asleep ? "." : near.herd.Awake ? ", lying down." : s.Stats.Activity == Activity.Day ? ", asleep until it gets light." : ", asleep until the evening.");
 			}
 			if (!catalogue.CanLiveOn(s, b.bodyName))
 			{
@@ -109,24 +109,120 @@ namespace KerbinFauna
 			{
 				if (s.Unique) return "There is only one, at one place on this world. KerbNet can show it as a \"?\".";
 				double[] at = homes.Select(h => h.Spot).OrderBy(p => (b.GetWorldSurfacePosition(p[0], p[1], 0) - vp).sqrMagnitude).First();
-				return "It lives at chosen places only. The nearest is " + Far((b.GetWorldSurfacePosition(at[0], at[1], v.altitude) - vp).magnitude) + " to the " + Wind(at[0], at[1]) + ".";
+				return "It lives at chosen places only. The nearest is " + Toward(v, at[0], at[1], out _, out way) + ".";
 			}
+			// one that lives at a plant comes out once you are near the plant
+			if (s.LivesAt != null && catalogue.Species.Find(p => Catalogue.Norm(p.Name) == Catalogue.Norm(s.LivesAt)) is SpeciesDef plant) return "It lives at the foot of a plant (" + Known(plant) + "). " + Where(plant, out way);
+			string why = NotHere(s, v, out bool full);
+			return full ? why : why + Elsewhere(s, v, out way);
+		}
+
+		// why none of this kind are round the craft. full: there would be, but the game holds no more animals
+		string NotHere(SpeciesDef s, Vessel v, out bool full)
+		{
+			full = false; CelestialBody b = v.mainBody; double lat = v.latitude, lon = v.longitude;
 			double lo = 0, hi = 0;
 			Habitat layer = s.Habitats.FirstOrDefault(h => h.Heights(b.bodyName, out lo, out hi));
 			if (layer != null && !Catalogue.LayerWithin(s, b.bodyName, v.altitude, spawnRadius)) return "It lives in the air from " + Far(lo) + " to " + Far(hi) + " up. They are there once you are within " + Far(spawnRadius) + " of that.";
 			if (layer == null && v.heightFromTerrain > (FromAbove(s) ? spawnHeight : spawnRadius)) return "You are too high. They are there once you are within " + Far(FromAbove(s) ? spawnHeight : spawnRadius) + " of the ground.";
 			double alt = b.TerrainAltitude(lat, lon, true);
 			if (layer == null && !Stands(b, s, alt)) return s.SeaFloor ? "It walks on the sea floor, at least 2 m under water." : s.Stats.WaterDepth > 0 ? "It lives at the waterline: go to a beach." : s.Stats.Medium != Medium.Water ? "This is open water, and it lives on land." : "It needs water at least " + Math.Round(s.Stats.SwimDepth + s.Stats.DepthRange + 2) + " m deep.";
-			if (s.LivesAt != null && catalogue.Species.Find(p => Catalogue.Norm(p.Name) == Catalogue.Norm(s.LivesAt)) is SpeciesDef plant) return "It lives at the foot of one kind of plant. Look for that first: " + Known(plant) + ".";
 			if (s.Stats.WaterDepth > 0) { double la = lat, lo2 = lon; if (!Waterline(b, ref la, ref lo2)) return "It lives at the waterline: go to a beach."; }
 			string why = catalogue.Why(s, b.bodyName, ScienceUtil.GetExperimentBiome(b, lat, lon), alt, lat, s.Stats.Medium != Medium.Water && InClearing(b, lat, lon), () => Slope(b, lat, lon), d => SeaWithin(b, lat, lon, d));
 			if (why != null) return "Not where you are. " + why;
 			double part = Province(b, s, lat, lon);
-			if (part < 0.05) return "None live in this part of " + b.displayName.LocalizeRemoveGender() + "'s " + ScienceUtil.GetExperimentBiome(b, lat, lon) + ". Look 20 to 50 km further on.";
+			if (part < 0.05) return "None live in this part of " + b.displayName.LocalizeRemoveGender() + "'s " + ScienceUtil.GetExperimentBiome(b, lat, lon) + ".";
 			int alive = Counted(), most = (int)(maxAnimals * Detailed);
-			if (!s.Plant && alive + s.HerdMin > most) return "It lives here, but there are " + alive.ToString("#,0") + " animals round you already. The game keeps " + most.ToString("#,0") + " at most.";
+			full = !s.Plant && alive + s.HerdMin > most;
+			if (full) return "It lives here, but there are " + alive.ToString("#,0") + " animals round you already. The game keeps " + most.ToString("#,0") + " at most.";
 			double every = 1 / Math.Max(1e-6, Math.Min(1, Density(b, s, lat, lon) * part * densityScale * (player?.density ?? 1)));
-			return "It lives here, but none are within " + Far(spawnRadius) + ". There is about " + Lot(s) + " in every " + every.ToString(every < 10 ? "0.#" : "#,0", CultureInfo.InvariantCulture) + " km²: look further on.";
+			return "It lives here, but none are within " + Far(spawnRadius) + ". There is about " + Lot(s) + " in every " + every.ToString(every < 10 ? "0.#" : "#,0", CultureInfo.InvariantCulture) + " km².";
+		}
+
+		// The way to the nearest of a kind that is not near. The cells round the craft are asked, ring by ring out to `Rings` km, as they will be
+		// when you come, so the herd named is really there; beyond that it is the nearest place fit for it. A little each frame (Look).
+		// shortcut: 36 rays out there, a small home between two of them is missed; more rays if a kind with a tiny home is not found.
+		sealed class Search { internal SpeciesDef s; internal CelestialBody b; internal double lat, lon, off = double.MaxValue, toLat, toLon; internal bool herd; internal IEnumerator run; }
+		Search looking, found; const double Rings = 40000;
+
+		string Elsewhere(SpeciesDef s, Vessel v, out Vector3d? way)
+		{
+			way = null; CelestialBody b = v.mainBody; bool Old(Search q) => q == null || q.s != s || q.b != b;
+			string to = ""; double off = double.MaxValue;
+			if (!Old(found) && found.off < double.MaxValue) to = Toward(v, found.toLat, found.toLon, out off, out way);
+			if (Old(looking) && (Old(found) || Arc(b, found.lat, found.lon, v.latitude, v.longitude) is double gone && (gone > Math.Max(1000, 0.2 * Math.Min(found.off, 1e5)) || off < 0.6 * spawnRadius && gone > 200)))
+			{
+				looking = new Search { s = s, b = b, lat = v.latitude, lon = v.longitude }; looking.run = Seek(looking);
+			}
+			if (to.Length == 0) return Old(looking) ? "" : " Looking for the nearest ...";
+			string lot = Lot(s); lot = lot == "one" ? "one" : lot.Substring(4);
+			return (found.herd ? " The nearest " + lot + " is " : " The nearest place for it is about ") + to + ".";
+		}
+
+		/// <summary>Goes on with the search, 2 ms a frame.</summary>
+		internal void Look()
+		{
+			if (looking == null) return;
+			var clock = System.Diagnostics.Stopwatch.StartNew();
+			while (clock.Elapsed.TotalMilliseconds < 2) if (!looking.run.MoveNext()) { found = looking; looking = null; return; }
+		}
+
+		IEnumerator Seek(Search q)
+		{
+			CelestialBody b = q.b; double cellDeg = cellSize / b.Radius * (180 / Math.PI), cos = Math.Max(Math.Cos(q.lat * Math.PI / 180), 0.1);
+			int la0 = (int)Math.Floor(q.lat / cellDeg), lo0 = (int)Math.Floor(q.lon / cellDeg), last = (int)(Math.Min(Rings, 0.5 * b.Radius) / cellSize);
+			for (int r = Math.Max(1, (int)(spawnRadius / cellSize)); r <= last && q.off > (r - 1) * cellSize; r++)
+			{
+				int w = (int)Math.Ceiling(r / cos), inner = (int)Math.Ceiling((r - 1) / cos);
+				for (int i = -r; i <= r; i++)
+					for (int j = -w; j <= w; j++)
+					{
+						if (Math.Abs(i) < r && j == -inner) { j = inner; continue; }   // the rings before
+						int la = la0 + i, lo = lo0 + j; if (Math.Abs(la * cellDeg) > 89) continue;
+						string key = b.bodyName + "/" + la.ToString(CultureInfo.InvariantCulture) + "/" + lo.ToString(CultureInfo.InvariantCulture) + "/" + q.s.Name;
+						if (empty.Contains(key)) continue;
+						if (Rolled(b, q.s, key, la, lo, cellDeg, out double lat, out double lon, out _, out _, out System.Random rng))
+						{
+							if (Lies(q.s)) { double[] lair = LairOf(b, q.s, key, la, lo, cellDeg, rng, lat, lon); lat = lair[0]; lon = lair[1]; }
+							double d = Arc(b, q.lat, q.lon, lat, lon);
+							if (d > spawnRadius && d < q.off) { q.off = d; q.toLat = lat; q.toLon = lon; q.herd = true; }   // nearer: it would be there, and isn't
+						}
+						yield return null;
+					}
+			}
+			if (q.off < double.MaxValue || densityScale * (player?.density ?? 1) <= 0) yield break;
+			for (double d = last * cellSize; d < Math.PI * b.Radius; d *= 1.08)
+				for (int k = 0; k < 36; k++)
+				{
+					Vector3d u = b.GetSurfaceNVector(q.lat, q.lon), east = b.GetSurfaceNVector(0, q.lon + 90), north = Vector3d.Exclude(u, b.transform.up).normalized;
+					double t = k * Math.PI / 18, a = d / b.Radius; Vector3d at = b.position + b.Radius * (u * Math.Cos(a) + (north * Math.Cos(t) + east * Math.Sin(t)) * Math.Sin(a));
+					double lat = b.GetLatitude(at), lon = b.GetLongitude(at);
+					if ((q.s.Stats.WaterDepth <= 0 || Waterline(b, ref lat, ref lon)) && Province(b, q.s, lat, lon) > 0 && Density(b, q.s, lat, lon) > 0) { q.off = d; q.toLat = lat; q.toLon = lon; yield break; }
+					yield return null;
+				}
+		}
+
+		// along the ground
+		static double Arc(CelestialBody b, double la0, double lo0, double la1, double lo1) => b.Radius * Vector3d.Angle(b.GetSurfaceNVector(la0, lo0), b.GetSurfaceNVector(la1, lo1)) * Math.PI / 180;
+
+		// "14.2 km to the south-west". way: the place, or over the horizon the direction to it, that far off
+		static string Toward(Vessel v, double lat, double lon, out double off, out Vector3d? way)
+		{
+			CelestialBody b = v.mainBody; Vector3d u = b.GetSurfaceNVector(v.latitude, v.longitude), to = Vector3d.Exclude(u, b.GetSurfaceNVector(lat, lon)).normalized; off = Arc(b, v.latitude, v.longitude, lat, lon);
+			way = off < 20000 ? b.GetWorldSurfacePosition(lat, lon, b.ocean ? Math.Max(0, b.TerrainAltitude(lat, lon, true)) : b.TerrainAltitude(lat, lon, true)) : v.GetWorldPos3D() + to * off;
+			double east = Vector3d.Dot(to, b.GetSurfaceNVector(0, v.longitude + 90)), north = Vector3d.Dot(to, Vector3d.Exclude(u, b.transform.up).normalized);
+			return Far(off) + " to the " + winds[((int)Math.Round(Math.Atan2(east, north) / (Math.PI / 4)) + 8) % 8];
+		}
+
+		/// <summary>How well the animals here know the craft, once it stands still; "" where that says nothing.</summary>
+		internal static string Used()
+		{
+			Vessel v = FlightGlobals.ActiveVessel;
+			if (v == null || v.isEVA || !v.LandedOrSplashed || v.situation == Vessel.Situations.PRELAUNCH || Moves(v) || !faunaOn || Off(v.mainBody) || !catalogue.Species.Exists(s => catalogue.CanLiveOn(s, v.mainBody.bodyName))) return "";
+			double known = FaunaScenario.Tame.Of(v.id), days = Math.Ceiling(FaunaScenario.Tame.Left(v.id) / KSPUtil.dateTimeFormatter.Day);
+			string left = days.ToString("0") + (days == 1 ? " more quiet day here" : " more quiet days here");
+			return known >= 1 ? "Your craft: the animals here are used to it." : known < 0.01 ? "Your craft: new to the animals here. After " + left.Replace("more ", "") + " they no longer mind it."
+				: "Your craft: the animals here are " + Math.Floor(100 * known).ToString("0") + " % used to it. After " + left + " they no longer mind it.";
 		}
 
 		/// <summary>Creatures with a .glb of their own: saved in the editor now, or installed.</summary>
@@ -174,9 +270,9 @@ namespace KerbinFauna
 		public sealed class Finder : MonoBehaviour
 		{
 			internal static Finder Instance;
-			internal bool open; internal SpeciesDef who; internal string answer = "", said = "";
+			internal bool open; internal SpeciesDef who; internal string answer = "", said = "", used = "";
 			ApplicationLauncherButton button; Texture2D icon; GUIStyle text, row, far; Rect at = new Rect(10f, 60f, 400f, 0f);
-			Vector2 scroll; Vector3d? way; float shown, asked; bool here = true; double radius = 500; List<SpeciesDef> list; List<ConfigNode> own; Action next;
+			Vector2 scroll; internal Vector3d? way; internal float shown; float asked; bool here = true; double radius = 500; List<SpeciesDef> list; List<ConfigNode> own; Action next;
 
 			// a new player's first look: nothing lives round the pad, so say where to look
 			IEnumerator Hello()
@@ -214,9 +310,10 @@ namespace KerbinFauna
 				bool over = open && !hidden && at.Contains(mouse); if (over != locked) { locked = over; if (over) InputLockManager.SetControlLock(ControlTypes.CAMERACONTROLS, "kfFinder"); else InputLockManager.RemoveControlLock("kfFinder"); }
 				Action now = next; next = null;
 				try { if (now != null) { now(); at.height = 0f; } } catch (Exception e) { said = e.Message; Debug.LogWarning("[KerbinFauna] finder: " + e); }
-				shown -= Time.unscaledDeltaTime;
+				if (way == null || FlightGlobals.ActiveVessel == null || (way.Value - FlightGlobals.ActiveVessel.GetWorldPos3D()).sqrMagnitude < spawnRadius * spawnRadius) shown -= Time.unscaledDeltaTime;   // a longer way is shown until you are there
+				if ((open || shown > 0) && FaunaWorld.Instance != null) FaunaWorld.Instance.Look();
 				if (open && who == null && FaunaWorld.Instance != null && FaunaWorld.Instance.Nearest() is SpeciesDef first) Ask(first);   // the first question is "where is one?"
-				if ((open || shown > 0) && who != null && FaunaWorld.Instance != null && (asked -= Time.unscaledDeltaTime) < 0) { asked = 1f; string was = answer; answer = FaunaWorld.Instance.Where(who, out way); close = FaunaWorld.Instance.Near(); if (answer != was) at.height = 0f; }   // the window shrinks again
+				if ((open || shown > 0) && who != null && FaunaWorld.Instance != null && (asked -= Time.unscaledDeltaTime) < 0) { asked = 1f; string was = answer; answer = FaunaWorld.Instance.Where(who, out way); close = FaunaWorld.Instance.Near(); string knew = used; used = Used(); if (answer != was || used != knew) at.height = 0f; }   // the window shrinks again
 			}
 
 			internal void Ask(SpeciesDef s) { who = s; asked = 0f; way = null; answer = said = ""; shown = 0f; own = null; }
@@ -292,7 +389,7 @@ namespace KerbinFauna
 				{
 					GUILayout.Label(Known(who) + ": " + answer, text);
 					GUILayout.BeginHorizontal();
-					GUI.enabled = way != null; if (GUILayout.Button("Show me the way")) shown = 120f; GUI.enabled = true;
+					GUI.enabled = way != null; if (GUILayout.Button(shown > 0 ? "Hide the way" : "Show me the way")) shown = shown > 0 ? 0f : 120f; GUI.enabled = true;
 					if (FaunaParams.DebugPut() && GUILayout.Button("Put some here")) next = PutHere;   // a debug setting: it skips where they live
 					if (FaunaParams.DebugPut() && Migrations(who) != null && GUILayout.Button("Send a migration past")) next = () => said = FaunaWorld.Instance.SendMigration(who) ? "Look up: they come from 400 m off." : "They fly to the equator, and you are there. Try it further north or south.";
 					GUILayout.EndHorizontal();
@@ -306,6 +403,7 @@ namespace KerbinFauna
 					}
 				}
 				if ((own ?? (own = WithGlb())).Count > 0 && GUILayout.Button("Read my animals' files again")) next = () => StartCoroutine(ReadAgain());
+				if (used.Length > 0) GUILayout.Label(used, text);
 				if (said.Length > 0) GUILayout.Label(said, text);
 				GUILayout.BeginHorizontal(); GUILayout.FlexibleSpace(); bool shut = GUILayout.Button("Close", GUILayout.Width(100f)); GUILayout.EndHorizontal();
 				if (shut) { open = false; if (button != null) button.SetFalse(false); }

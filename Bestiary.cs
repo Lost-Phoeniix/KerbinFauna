@@ -3,13 +3,15 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using KerbinFauna.Logic;
+using KSP.UI;
+using KSP.UI.Screens;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace KerbinFauna
 {
 	// The Bestiary: every species, as "?" until one of the player's craft came near it, then a silhouette, then the full picture
-	// once photographed. Opened from a button while the R&D building is open; what was met and photographed is saved per game
+	// once photographed. The third page of the R&D building, beside Technology and Archives; what was met and photographed is saved per game
 	// (FaunaScenario). Card pictures are rendered from each species' own model in its idle pose, so modders' species get one too.
 	internal sealed class BestiaryEntry
 	{
@@ -28,7 +30,7 @@ namespace KerbinFauna
 		const float MetRange = 500;   // m: how close a craft must come to an animal to have met its species
 		static readonly Dictionary<string, Texture2D> pictures = new Dictionary<string, Texture2D>(), silhouettes = new Dictionary<string, Texture2D>(), photos = new Dictionary<string, Texture2D>();
 		static Bestiary instance;
-		PopupDialog button; static PopupDialog book;
+		UIRadioButton tab; RectTransform sheet; DialogGUIBase book;   // its tab in R&D, the page under the tabs, what is on it
 
 		// another save is loaded: its own notes and photos
 		internal static void Forget()
@@ -87,34 +89,65 @@ namespace KerbinFauna
 		void Start()
 		{
 			instance = this;
-			GameEvents.onGUIRnDComplexSpawn.Add(ShowButton);
-			GameEvents.onGUIRnDComplexDespawn.Add(HideButton);
+			GameEvents.onGUIRnDComplexSpawn.Add(Enter);
+			GameEvents.onGUIRnDComplexDespawn.Add(Leave);
 		}
 
 		void OnDestroy()
 		{
-			GameEvents.onGUIRnDComplexSpawn.Remove(ShowButton);
-			GameEvents.onGUIRnDComplexDespawn.Remove(HideButton);
-			HideButton();
+			GameEvents.onGUIRnDComplexSpawn.Remove(Enter);
+			GameEvents.onGUIRnDComplexDespawn.Remove(Leave);
 			if (instance == this) instance = null;
 		}
 
-		void ShowButton()
+		void Enter() { if (FaunaParams.Photography()) StartCoroutine(Entered()); }
+		System.Collections.IEnumerator Entered() { for (int k = 0; k < 300 && RDController.Instance == null; k++) yield return null; yield return null; if (tab == null && RDController.Instance != null) AddTab(); }   // the page is built after the event
+
+		// KSP's own Technology tab once more, in green; its page has the place and the background of the Archives'
+		void AddTab()
 		{
-			if (button != null || !FaunaParams.Photography()) return;
-			button = PopupDialog.SpawnPopupDialog(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-				new MultiOptionDialog("kfBestiaryButton", "", "", HighLogic.UISkin, new Rect(0.07f, 0.06f, 150f, 40f),
-					new DialogGUIButton("Bestiary", Open, 130f, 30f, false)), false, HighLogic.UISkin, false);
+			UIRadioButton first = RDController.Instance.GetComponentsInChildren<UIRadioButton>(true).FirstOrDefault(r => r.name == "TechTree"), second = RDController.Instance.GetComponentsInChildren<UIRadioButton>(true).FirstOrDefault(r => r.name == "Archives");
+			var archives = RDController.Instance.GetComponentInChildren<RDArchivesController>(true); UIStatePanel pages = first == null ? null : first.GetComponentInParent<UIStatePanel>(); Image back = archives == null ? null : archives.GetComponent<Image>();
+			if (first == null || second == null || back == null || pages == null) { Debug.LogWarning("[KerbinFauna] the R&D page is not KSP's own: no Bestiary tab"); return; }
+			RectTransform one = (RectTransform)first.transform, two = (RectTransform)second.transform; Vector2 step = two.anchoredPosition - one.anchoredPosition;
+			tab = Instantiate(first, one.parent); tab.name = "kfBestiary"; ((RectTransform)tab.transform).anchoredPosition = two.anchoredPosition + step;
+			object label = typeof(UIRadioButton).GetField("textLabel").GetValue(tab); label?.GetType().GetProperty("text").SetValue(label, "Bestiary", null);   // TextMeshPro lies in another DLL in Retooled
+			tab.GetComponent<Button>().onClick = new Button.ButtonClickedEvent();   // it opened the tech tree
+			Texture2D paw = FaunaWorld.Finder.Paw(); if (green == null || green[0] == null) green = new[] { Green(tab.stateTrue.normal, paw, tab.stateTrue.textColor), Green(tab.stateFalse.normal, paw, tab.stateFalse.textColor) };   // kept for the next visit
+			foreach (ButtonState s in new[] { tab.stateTrue, tab.stateFalse }) s.normal = s.highlight = s.pressed = s == tab.stateTrue ? green[0] : green[1];
+			Destroy(paw);
+			tab.SetState(UIRadioButton.State.False, UIRadioButton.CallType.APPLICATIONSILENT, null, false);
+			foreach (RectTransform r in one.parent.parent) if (r.name == "ClockBackground") r.anchoredPosition += new Vector2(step.x, 0f);
+			var like = (RectTransform)archives.transform;
+			sheet = (RectTransform)new GameObject("kfBestiaryPage", typeof(RectTransform), typeof(Image)).transform; sheet.SetParent(like.parent, false);
+			sheet.anchorMin = like.anchorMin; sheet.anchorMax = like.anchorMax; sheet.pivot = like.pivot; sheet.anchoredPosition = like.anchoredPosition; sheet.sizeDelta = like.sizeDelta;
+			Image ground = sheet.GetComponent<Image>(); ground.sprite = back.sprite; ground.type = back.type; ground.color = back.color; ground.material = back.material; sheet.gameObject.SetActive(false);
+			tab.onTrue.AddListener((d, c) => { pages.CurrentState?.Disable(); sheet.gameObject.SetActive(true); Show(); });
+			tab.onFalse.AddListener((d, c) => { sheet.gameObject.SetActive(false); Clear(); });
 		}
-		void HideButton() { if (button != null) button.Dismiss(); button = null; Close(); }
+		static Sprite[] green;
+		void Leave() { tab = null; sheet = null; book = null; }   // KSP destroys the page with the building's
 
-		internal static bool TestOpen() { if (instance == null || instance.button == null) return false; Open(); return true; }
-		internal static ScrollRect TestScroll() => book?.GetComponentInChildren<ScrollRect>();
-		internal static void TestPage(string body) { page = body; Show(); }
+		// a picture of the blue tab with green and blue swapped, and our paw where the atom is
+		static Sprite Green(Sprite s, Texture2D paw, Color ink)
+		{
+			if (s == null) return null;
+			Rect r = s.textureRect; int w = (int)r.width, h = (int)r.height; RenderTexture was = RenderTexture.active, rt = RenderTexture.GetTemporary(s.texture.width, s.texture.height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+			Graphics.Blit(s.texture, rt); RenderTexture.active = rt; var t = new Texture2D(w, h, TextureFormat.ARGB32, false); t.ReadPixels(SystemInfo.graphicsUVStartsAtTop ? new Rect(r.x, s.texture.height - r.y - h, w, h) : r, 0, 0);
+			RenderTexture.active = was; RenderTexture.ReleaseTemporary(rt);
+			Color[] p = t.GetPixels(); int from = Mathf.RoundToInt(0.065f * w), to = Mathf.RoundToInt(0.28f * w), size = Mathf.RoundToInt(0.8f * h);
+			for (int y = Mathf.RoundToInt(0.1f * h); y < h; y++) for (int x = from; x < to; x++) p[y * w + x] = p[y * w + to];
+			for (int y = 0; y < size; y++) for (int x = 0; x < size; x++) { int at = (y + (h - size) / 2 + 1) * w + from + x; Color c = paw.GetPixelBilinear((x + 0.5f) / size, (y + 0.5f) / size), under = p[at]; float a = c.a; p[at] = Color.Lerp(under, new Color(ink.r, ink.b, ink.g, under.a), a); }
+			for (int i = 0; i < p.Length; i++) p[i] = new Color(p[i].r, p[i].b, p[i].g, p[i].a);
+			t.SetPixels(p); t.Apply(); return Sprite.Create(t, new Rect(0, 0, w, h), new Vector2(0.5f, 0.5f), s.pixelsPerUnit, 0, SpriteMeshType.FullRect, s.border);
+		}
 
-		/// <summary>The book itself: any button or key can open it, it needs nothing of R&D.</summary>
-		internal static void Open() { if (book == null && FaunaParams.Photography()) Show(); }
-		internal static void Close() { if (book != null) book.Dismiss(); book = null; }
+		void Update() { if (book != null) book.Update(); }
+		void Clear() { if (sheet != null) foreach (Transform t in sheet) Destroy(t.gameObject); book = null; }
+
+		internal static bool TestOpen() { if (instance == null || instance.tab == null) return false; instance.tab.Value = true; return true; }
+		internal static ScrollRect TestScroll() => instance.sheet.GetComponentInChildren<ScrollRect>();
+		internal static void TestPage(string body) { page = body; instance.Show(); }
 
 		static bool Shot(SpeciesDef s) => Entries.TryGetValue(s.Name, out BestiaryEntry e) && (e.Camera || e.InPerson);
 		static bool HasMet(SpeciesDef s) => Entries.TryGetValue(s.Name, out BestiaryEntry e) && e.Met.Count > 0;
@@ -123,47 +156,45 @@ namespace KerbinFauna
 
 		// one world a page: what was photographed, what was met, how many are left, the moments. Choosing another world makes the window anew
 		static string page;
-		static void Show()
+		void Show()
 		{
-			Close();
+			Clear();
 			List<CelestialBody> worlds = FlightGlobals.Bodies.Where(b => FaunaWorld.SpeciesOn(b).Count > 0).ToList();
-			var items = new List<DialogGUIBase>();
-			if (worlds.Count == 0) items.Add(new DialogGUILabel(White("No world has animals: none are installed, or they are switched off in KSP's Difficulty Options."), 860f, 580f));
+			var items = new List<DialogGUIBase>(); float wide = sheet.rect.width - 230f, high = sheet.rect.height - 32f; int columns = Mathf.Max(1, (int)((wide - 40f) / 208f)); var list = new List<DialogGUIBase>();
+			if (worlds.Count == 0) items.Add(new DialogGUILabel(White("No world has animals: none are installed, or they are switched off in KSP's Difficulty Options."), wide, 60f));
 			else
 			{
 				CelestialBody b = worlds.Find(w => w.bodyName == page) ?? worlds.Find(w => w.isHomeWorld) ?? worlds[0];
-				float wide = Mathf.Clamp(850f / worlds.Count - 4f, 80f, 150f);
-				if (worlds.Count > 1) items.Add(new DialogGUIHorizontalLayout(-1f, 30f, 4f, new RectOffset(), TextAnchor.MiddleLeft, worlds.Select(w =>
+				list.AddRange(worlds.Select(w =>
 				{
 					List<SpeciesDef> all = FaunaWorld.SpeciesOn(w); string name = w.bodyName;
-					return (DialogGUIBase)new DialogGUIToggleButton(w == b, w.displayName.LocalizeRemoveGender() + "  " + all.Count(HasMet) + "/" + all.Count, on => { if (on && name != page) instance.StartCoroutine(Turn(name)); }, wide, 28f);
-				}).ToArray()));
+					return (DialogGUIBase)new DialogGUIToggleButton(w == b, w.displayName.LocalizeRemoveGender() + "  " + all.Count(HasMet) + "/" + all.Count, on => { if (on && name != page) StartCoroutine(Turn(name)); }, 180f, 32f);
+				}));
 				List<SpeciesDef> here = FaunaWorld.SpeciesOn(b).OrderBy(s => s.Title).ToList(), shot = here.Where(Shot).ToList(), met = here.Where(s => !Shot(s) && HasMet(s)).ToList(), left = here.Where(s => !Shot(s) && !HasMet(s)).ToList();
 				items.Add(new DialogGUILabel(White(here.Count + " species, " + (here.Count - left.Count) + " met, " + shot.Count + " photographed.") + (shot.Count == 0 ? Grey("  Come within 500 m of an animal to meet it, then photograph it.") : ""), true));
 				var rows = new List<DialogGUIBase> { new DialogGUIContentSizer(ContentSizeFitter.FitMode.Unconstrained, ContentSizeFitter.FitMode.PreferredSize, true) };
-				void Part(string title, params DialogGUIBase[] what) { rows.Add(new DialogGUIBox(title, 826f, 20f)); rows.AddRange(what); }
-				DialogGUIBase Grid(List<SpeciesDef> of, float height) => new DialogGUIGridLayout(new RectOffset(0, 0, 2, 8), new Vector2(158f, height), new Vector2(8f, 8f), GridLayoutGroup.Corner.UpperLeft,
-					GridLayoutGroup.Axis.Horizontal, TextAnchor.UpperLeft, GridLayoutGroup.Constraint.FixedColumnCount, 5, of.Select(s => Card(s, b, height)).ToArray());
-				if (shot.Count > 0) Part("Photographed", Grid(shot, 268f));
-				if (met.Count > 0) Part("Met, not photographed yet", Grid(met, 146f));
+				void Part(string title, params DialogGUIBase[] what) { rows.Add(new DialogGUIBox(title, wide - 34f, 20f)); rows.AddRange(what); }
+				DialogGUIBase Grid(List<SpeciesDef> of, float height) => new DialogGUIGridLayout(new RectOffset(0, 0, 2, 8), new Vector2(200f, height), new Vector2(8f, 8f), GridLayoutGroup.Corner.UpperLeft,
+					GridLayoutGroup.Axis.Horizontal, TextAnchor.UpperLeft, GridLayoutGroup.Constraint.FixedColumnCount, columns, of.Select(s => Card(s, b, height)).ToArray());
+				if (shot.Count > 0) Part("Photographed", Grid(shot, 285f));
+				if (met.Count > 0) Part("Met, not photographed yet", Grid(met, 178f));
 				if (left.Count > 0)
 				{
-					var kinds = new[] { left.Count(s => !s.Plant && s.Stats.Medium == Medium.Land) + " on land", left.Count(s => !s.Plant && s.Stats.Medium == Medium.Air) + " in the air", left.Count(s => !s.Plant && s.Stats.Medium == Medium.Water) + " in the water", left.Count(s => s.Plant) + " plants" };
-					Part("Not met yet", new DialogGUILabel(White(left.Count + " species: " + string.Join(", ", kinds.Where(k => !k.StartsWith("0 ")).ToArray()) + ". The paw button in flight shows the way to them."), 826f));
+					var kinds = new[] { left.Count(s => !s.Plant && s.Stats.Medium == Medium.Land) + " on land", left.Count(s => !s.Plant && s.Stats.Medium == Medium.Air) + " in the air", left.Count(s => !s.Plant && s.Stats.Medium == Medium.Water) + " in the water", left.Count(s => s.Plant) + (left.Count(s => s.Plant) == 1 ? " plant" : " plants") };
+					Part("Not met yet", new DialogGUILabel(White(left.Count + " species: " + string.Join(", ", kinds.Where(k => !k.StartsWith("0 ")).ToArray()) + ". The paw button in flight shows the way to them."), wide - 34f));
 				}
 				// a creator's 0 science switches a moment off
 				List<Moment> moments = Enumerable.Range(1, Photo.MomentTitle.Length - 1).Select(m => (Moment)m).Where(m => Photo.MomentScience[(int)m] > 0 && Can(m, here)).ToList();
 				bool Caught(Moment m) => Moments.Contains(b.bodyName + ":" + m);
-				if (moments.Count > 0) Part("Moments to photograph: " + moments.Count(Caught) + " of " + moments.Count, new DialogGUIGridLayout(new RectOffset(0, 0, 2, 8), new Vector2(200f, 20f), new Vector2(6f, 2f), GridLayoutGroup.Corner.UpperLeft,
-					GridLayoutGroup.Axis.Horizontal, TextAnchor.UpperLeft, GridLayoutGroup.Constraint.FixedColumnCount, 4, moments.Select(m => (DialogGUIBase)new DialogGUILabel(Caught(m) ? "<b>" + Photo.MomentBadge[(int)m] + "</b>" : Grey(Photo.MomentBadge[(int)m]), 200f)).ToArray()));
-				items.Add(new DialogGUIScrollList(new Vector2(860f, 520f), false, true, new DialogGUIVerticalLayout(10f, 100f, 6f, new RectOffset(6, 24, 6, 6), TextAnchor.UpperLeft, rows.ToArray())));
+				if (moments.Count > 0) Part("Moments to photograph: " + moments.Count(Caught) + " of " + moments.Count, new DialogGUIGridLayout(new RectOffset(0, 0, 2, 8), new Vector2(310f, 38f), new Vector2(6f, 2f), GridLayoutGroup.Corner.UpperLeft,
+					GridLayoutGroup.Axis.Horizontal, TextAnchor.UpperLeft, GridLayoutGroup.Constraint.FixedColumnCount, Mathf.Max(1, (int)((wide - 40f) / 316f)), moments.Select(m => (DialogGUIBase)new DialogGUILabel(Caught(m) ? "<b>" + Photo.MomentBadge[(int)m] + "</b>" : Grey(Photo.MomentBadge[(int)m] + "\n<size=11>" + Photo.MomentHint[(int)m] + "</size>"), 308f)).ToArray()));
+				items.Add(new DialogGUIScrollList(new Vector2(wide, high - 30f), false, true, new DialogGUIVerticalLayout(10f, 100f, 6f, new RectOffset(6, 24, 6, 6), TextAnchor.UpperLeft, rows.ToArray())));
 			}
-			items.Add(new DialogGUIHorizontalLayout(new DialogGUIFlexibleSpace(), new DialogGUIButton("Close", () => book = null, 100f, 30f, true)));
-			book = PopupDialog.SpawnPopupDialog(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-				new MultiOptionDialog("kfBestiary", "", "Bestiary", HighLogic.UISkin, new Rect(0.5f, 0.5f, 880f, 660f), items.ToArray()), false, HighLogic.UISkin, false);
-			Solid(book);
+			book = new DialogGUIHorizontalLayout(sheet.rect.width, sheet.rect.height, 10f, new RectOffset(10, 10, 22, 10), TextAnchor.UpperLeft,
+				new DialogGUIVerticalLayout(190f, high, 4f, new RectOffset(), TextAnchor.UpperLeft, list.ToArray()), new DialogGUIVerticalLayout(wide, high, 4f, new RectOffset(), TextAnchor.UpperLeft, items.ToArray()));
+			var into = new Stack<Transform>(); into.Push(sheet); book.Create(ref into, HighLogic.UISkin); book.Resize();
 		}
-		static System.Collections.IEnumerator Turn(string to) { yield return null; page = to; Show(); }   // not while the button that was clicked is still at work
+		System.Collections.IEnumerator Turn(string to) { yield return null; page = to; Show(); }   // not while the button that was clicked is still at work
 
 		/// <summary>The stock window sprite is see-through (the tech tree showed behind the cards): a solid panel under the content.</summary>
 		internal static void Solid(PopupDialog of)
@@ -194,23 +225,24 @@ namespace KerbinFauna
 			return true;
 		}
 
+		static string About(SpeciesDef s, BestiaryEntry e) => s.About.Length > 0 ? s.About : e.Note ?? "";
+
 		static DialogGUIBase Card(SpeciesDef s, CelestialBody b, float height)
 		{
 			BestiaryEntry e = Entries[s.Name]; bool shot = Shot(s);
-			string text = White("<b>" + s.Title + "</b>") + "\n<size=12>" + Grey("Met in: " + string.Join(", ", e.Met.Take(3).ToArray()) + (e.Met.Count > 3 ? " and " + (e.Met.Count - 3) + " more" : ""));
+			string text = White("<b>" + s.Title + "</b>") + "\n<size=12>" + (shot && About(s, e).Length > 0 ? White(About(s, e)) + "\n" : "") + Grey("Met in: " + string.Join(", ", e.Met.Take(3).ToArray()) + (e.Met.Count > 3 ? " and " + (e.Met.Count - 3) + " more" : ""));
 			if (shot)
 			{
 				text += "\n" + Grey("Photos: " + (e.Camera && e.InPerson ? "from a craft, in person" : e.Camera ? "from a craft, none in person" : "in person, none from a craft"));
 				double earned = Earned(s, b);
 				if (earned >= 0) text += "\n" + Grey(earned > 0 ? "Science: " + earned.ToString("0.#") : "No science yet: send the photo or bring it home.");
 				if (e.Rare) text += "\nRare colour photographed (" + Variety.RareNames[Variety.RareKind(s.Name)] + ")";
-				string about = s.About.Length > 0 ? s.About : e.Note; if (!string.IsNullOrEmpty(about)) text += "\n" + White(about);
 			}
 			// glow algae have no body to show: a question mark until the player's own picture of their light
 			Texture2D picture = FaunaWorld.BloomSize(s) > 0f && !(shot && HasPhoto(s)) ? null : Picture(s, !shot);
-			return new DialogGUIVerticalLayout(158f, height, 2f, new RectOffset(), TextAnchor.UpperLeft,
-				picture == null ? (DialogGUIBase)new DialogGUILabel("<align=center><size=64><color=#777777>?</color></size></align>", 158f, 108f) : new DialogGUIImage(new Vector2(158f, 108f), Vector2.zero, Color.white, picture),
-				new DialogGUILabel(text + "</size>", 158f, height - 112f));
+			return new DialogGUIVerticalLayout(200f, height, 2f, new RectOffset(), TextAnchor.UpperLeft,
+				picture == null ? (DialogGUIBase)new DialogGUILabel("<align=center><size=64><color=#777777>?</color></size></align>", 200f, 137f) : new DialogGUIImage(new Vector2(200f, 137f), Vector2.zero, Color.white, picture),
+				new DialogGUILabel(text + "</size>", 200f, height - 141f));
 		}
 
 		// both halves' science from this world so far; -1 without R&D (sandbox)
@@ -340,6 +372,15 @@ namespace KerbinFauna
 				foreach (Light l in off) l.enabled = false;
 				RenderSettings.ambientLight = new Color(0.42f, 0.42f, 0.45f); RenderSettings.fog = false; SkyLight(false);
 				cam.targetTexture = rt;
+				// once small, to see where it really is: the bounds hold every pose, and a fish filled a third of its frame
+				cam.backgroundColor = Color.white; cam.Render(); RenderTexture.active = rt; white.ReadPixels(new Rect(0, 0, w, h), 0, 0);
+				Color32[] first = white.GetPixels32(); int x0 = w, x1 = -1, y0 = h, y1 = -1;
+				for (int i = 0; i < first.Length; i++) if (first[i].r + first[i].g + first[i].b < 750) { int x = i % w, y = i / w; x0 = Math.Min(x0, x); x1 = Math.Max(x1, x); y0 = Math.Min(y0, y); y1 = Math.Max(y1, y); }
+				if (x1 >= x0)
+				{
+					float near = Mathf.Min(0.88f * w / (x1 - x0 + 1), 0.88f * h / (y1 - y0 + 1));
+					cam.projectionMatrix = Matrix4x4.TRS(new Vector3(-near * ((x0 + x1 + 1f) / w - 1f), -near * ((y0 + y1 + 1f) / h - 1f), 0f), Quaternion.identity, new Vector3(near, near, 1f)) * cam.projectionMatrix;
+				}
 				foreach (var pass in new[] { new { bg = Color.black, into = black }, new { bg = Color.white, into = white } })
 				{
 					cam.backgroundColor = pass.bg;

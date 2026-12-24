@@ -82,6 +82,9 @@ namespace KerbinFauna.Logic
 		double Ahead(double speed) => Math.Max(4 * wide, speed * look);
 		List<int> Near(double x, double y) => cells.TryGetValue(Key(At(x), At(y)), out List<int> l) ? l : null;
 
+		/// <summary>m to the nearest part of a craft (posts with Rock -1); double.MaxValue: none near.</summary>
+		public double ToHull(double x, double y) { double d = double.MaxValue; foreach (Post p in Posts) if (p.Rock == -1) d = Math.Min(d, Herd.Dist(p.X - x, p.Y - y) - p.R); return d; }
+
 		/// <summary>Room for an animal to stand at (x, y), whichever way it faces.</summary>
 		public bool Free(double x, double y)
 		{

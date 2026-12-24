@@ -63,7 +63,7 @@ namespace KerbinFauna
 			foreach (ConfigNode n in node.GetNodes("ScienceData")) photos.Add(new ScienceData(n));
 		}
 
-		/// <summary>The camera half of a species' science on this world: its value from the species, on the world's landed scale.</summary>
+		/// <summary>The camera half of a species' science on this world: its value from the species, more on other worlds.</summary>
 		internal static ScienceSubject Subject(ScienceExperiment exp, SpeciesDef sp, CelestialBody body, string half)
 		{
 			string how = half == "Camera" ? "camera" : "in person";
@@ -83,8 +83,9 @@ namespace KerbinFauna
 			return s;
 		}
 
-		// the world's landed science over the home world's: photos pay on the same scale as stock surface science
-		static float Scale(CelestialBody body) => body.scienceValues.LandedDataValue / Mathf.Max(0.01f, FlightGlobals.GetHomeBody().scienceValues.LandedDataValue);
+		// more on other worlds, by the root of KSP's landed science over the home world's (Duna 5, Laythe 7): at the full 27 to 47 times one landing
+		// with a camera brought half the tech tree, as their few animals are rare ones already. So a photo pays about what a thermometer does there
+		static float Scale(CelestialBody body) => Mathf.Sqrt(body.scienceValues.LandedDataValue / Mathf.Max(0.01f, FlightGlobals.GetHomeBody().scienceValues.LandedDataValue));
 
 		/// <summary>A good shot becomes data on this camera (a better shot of the same animal replaces a worse one), then the results.</summary>
 		internal void Record(SpeciesDef sp, bool alert, Moment moment, Texture2D picture, string note)
@@ -520,6 +521,8 @@ namespace KerbinFauna
 			RenderTexture.active = rt;
 			var pic = new Texture2D(pw, ph, TextureFormat.RGB24, false);
 			pic.ReadPixels(new Rect(0, 0, pw, ph), 0, 0);
+			Color32[] seen = pic.GetPixels32(); double gain = Photo.Exposure(seen.Select(p => Math.Max(p.r, Math.Max(p.g, p.b))));   // by night it exposes longer: half the animals are up then, and their pictures were black
+			if (gain > 1) { for (int i = 0; i < seen.Length; i++) seen[i] = new Color32((byte)Math.Min(255, seen[i].r * gain), (byte)Math.Min(255, seen[i].g * gain), (byte)Math.Min(255, seen[i].b * gain), 255); pic.SetPixels32(seen); }
 			pic.Apply();
 			RenderTexture.active = prev;
 			RenderTexture.ReleaseTemporary(rt);

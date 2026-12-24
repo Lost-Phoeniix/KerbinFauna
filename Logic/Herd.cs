@@ -46,6 +46,7 @@ namespace KerbinFauna.Logic
 		public bool Duels, Lookout;                      // two of the herd measure each other now and then; one stands guard on high ground (Company.cs)
 		public double WaterDepth, SwimSpeed = 1, Draft = 0.5; public bool Sinks;   // land animals that go into the sea (Shore.cs): how deep, how fast, how much of the body is under water afloat; too heavy to float, it walks on the bottom
 		public double SwimDepth = 6, DepthRange = 4;     // water: cruising depth, and how much deeper a scared one dives
+		public double Breathes, Breach = 0.5;            // water: comes up for air every so many s (0: a fish); how deep its feet are then: its back is out
 		public double HuntRadius = 250, ChaseRadius = 40, HungerTime = 1800, EatTime = 600;   // predators
 		public double Meal;   // kg a hunting group takes before it eats and rests (0: any kill); prey lighter than that are hunted on
 	}
@@ -67,6 +68,7 @@ namespace KerbinFauna.Logic
 		public bool Alive;
 		public bool Onto;                              // stalking: it has prey in sight
 		public bool Weak;                              // old or lame: runs at half the others' speed, and falls behind
+		public bool Watched;                           // game side: a body on the screen, near
 		public bool Carcass;                           // dead, its body still lies there; Timer: s since it was killed
 		public double Bed;                             // of an animal of land and water: the ground under it over the sea (m)
 		public double Left, Goal, Bite;                // of a body: the share of it left, what the ones eating now leave, and how fast they eat (1/s)
@@ -87,7 +89,10 @@ namespace KerbinFauna.Logic
 		public double Neck;
 		/// <summary>Land animals: the trees and big rocks round them (game side, FaunaWorld.Obstruct), or null.</summary>
 		public Obstacles Posts;
+		public readonly Herd Lead;               // the herd it goes with: its grazing area wanders as that one's
 		public double Time, Daylight = 1, Hunger;
+		public bool High = true;   // the sun stands high: the animals of the night sleep
+		public const double HighSun = 0.42;   // sine of 25 degrees
 		public bool Busy;   // someone runs, hunts, flies or dies: stepped every frame however far off (Ecosystem.Step)
 		public double Eaten;   // predators: kg caught this hunt (Ecosystem adds each kill's mass)
 		public double ThreatX, ThreatY, ThreatTimer;
@@ -108,6 +113,7 @@ namespace KerbinFauna.Logic
 
 		readonly Random rng;
 		readonly double p1, p2, p3, p4;
+		public double CentreX => centreX; public double CentreY => centreY;
 		double centreX, centreY, flightX, flightY, checkTimer;
 		int alive;
 		// neighbour grid, rebuilt every step: spacing and herding only look at the 3x3 cells round an animal, so their cost grows with
@@ -117,12 +123,12 @@ namespace KerbinFauna.Logic
 		readonly double cell;
 		double spread;            // the area it grazes over: the species' spread, or more for a big herd (about 50 m² a strider)
 
-		public Herd(SpeciesStats s, int count, int seed, double time)
+		public Herd(SpeciesStats s, int count, int seed, double time, Herd lead = null)
 		{
-			S = s; rng = new Random(seed); A = new Animal[count];
+			S = s; Lead = lead; rng = new Random(seed); A = new Animal[count];
 			cellNext = new int[count]; cellOf = new long[count];
 			int slots = 16; while (slots < 2 * count) slots *= 2;
-			cellHead = new int[slots];
+			cellHead = new int[slots]; for (int i = 0; i < slots; i++) cellHead[i] = -1;   // another herd may look before the first step
 			cell = Math.Max(s.BodyLength * 4, 0.5);
 			spread = Math.Max(s.Spread, s.BodyLength * 1.4 * Math.Sqrt(count));
 			p1 = rng.NextDouble() * 6.28; p2 = rng.NextDouble() * 6.28; p3 = rng.NextDouble() * 6.28; p4 = rng.NextDouble() * 6.28;
@@ -173,8 +179,10 @@ namespace KerbinFauna.Logic
 
 		public int AliveCount { get { int n = 0; foreach (var a in A) if (a.Alive) n++; return n; } }
 
-		public bool Awake => AwakeIn(S.Activity, Daylight);
-		public static bool AwakeIn(Activity a, double light) => a == Activity.Always || (a == Activity.Day ? light > 0.3 : light < 0.15);
+		public bool Awake => AwakeIn(S.Activity, Daylight, High);
+		/// <summary>Those of the day until the sun is 2 degrees under, those of the night from when it is 25 degrees up: morning and evening both are about, and
+		/// that is when most hunts are. (With the sun at 4 degrees the ground was black, at 12 still dim: KSP 2026-12-24.)</summary>
+		public static bool AwakeIn(Activity a, double light, bool high) => a == Activity.Always || (a == Activity.Day ? light > 0.3 : light < 0.9 || !high);
 
 		public static bool Airborne(in Animal a) => a.Z > 0.3;
 
@@ -186,11 +194,14 @@ namespace KerbinFauna.Logic
 			return Math.Pow(mass, 0.375) * Math.Sqrt(9.81) * Math.Pow(span, -23.0 / 24) * Math.Pow(area, -1.0 / 3) * Math.Pow(1.225, -0.375);
 		}
 
-		double CruiseZ(in Animal a) => S.Medium == Medium.Water ? -(S.SwimDepth + a.Lane * S.DepthRange * 0.4) : 0;
+		double CruiseZ(in Animal a) => S.Medium != Medium.Water ? 0 : Breathing(a) ? -S.Breach : -(S.SwimDepth + a.Lane * S.DepthRange * 0.4);
+		// on its way up, or 8 s at the surface; each at its own time, a few seconds apart in a herd
+		bool Breathing(in Animal a) => S.Breathes > 0 && (Time + 9 * a.Lane + 1e4 * S.Breathes) % S.Breathes < Math.Min(S.SwimDepth / Math.Max(S.ClimbRate, 0.1) + 10, 0.6 * S.Breathes);
 
 		/// <summary>Centre of the grazing area at universal time t: a smooth wander within `Range`, never faster than `RangeSpeed`.</summary>
 		public void AnchorAt(double t, out double x, out double y)
 		{
+			if (Lead != null) { Lead.AnchorAt(t, out x, out y); return; }
 			x = y = 0;
 			if (S.Range <= 0 || S.RangeSpeed <= 0) return;
 			if (patchX != null) { PatchAt(t, out x, out y); return; }
@@ -298,7 +309,7 @@ namespace KerbinFauna.Logic
 			}
 			if (n == 0) return;
 			alive = n; centreX = cx / n; centreY = cy / n;
-			if (Awake != wasAwake) { wasAwake = Awake; if (!Awake) dusk = Time; }
+			if (Awake != wasAwake) { wasAwake = Awake; if (!Awake) dusk = Time; else Hunger = Math.Min(Hunger, 240 * rng.NextDouble()); }   // a hunter wakes hungry
 			double fl = Dist(fx, fy);
 			flightX = fl > 1e-6 ? fx / fl : 0; flightY = fl > 1e-6 ? fy / fl : 0;
 			checkTimer -= dt;
@@ -427,6 +438,7 @@ namespace KerbinFauna.Logic
 			}
 			if (a.State == AnimalState.Walk && one >= 0 && (i == one || i == two)) Duel(i, ref a, ref dx, ref dy, ref want);
 			else if (a.State == AnimalState.Walk && i == guard) StandGuard(ref a, dt, ref dx, ref dy, ref want);
+			else if (a.State == AnimalState.Walk && i == curious) Visit(i, ref a, ref dx, ref dy, ref want);
 			else if (Young(i) && a.State != AnimalState.Flee && Follow(i, ref a, ref dx, ref dy, ref want)) { }
 			else switch (a.State)
 			{
@@ -439,7 +451,7 @@ namespace KerbinFauna.Logic
 						double share = Math.Min(0.9, S.Vigilance / Math.Sqrt(alive) * (Guarded ? 0.5 : 1)), meanLook = 3;
 						if (rng.NextDouble() < share / (meanLook * (1 - share)) * dt) a.Scan = meanLook * (0.6 + rng.NextDouble() * 0.8);
 					}
-					if (a.Timer <= 0)
+					if (a.Timer <= 0 || S.Medium == Medium.Water && Awake)
 					{
 						Family f = families?[familyOf[i]];
 						if (Amphibious) ToShoreSpot(ref a, i);
@@ -466,7 +478,12 @@ namespace KerbinFauna.Logic
 					break;
 				case AnimalState.Alert:
 					dx = ThreatX - a.X; dy = ThreatY - a.Y;   // stands and faces it, the head first
-					if (Neck > 0)
+					if (S.Medium == Medium.Water)   // a swimmer glides on round it, the way it was going
+					{
+						double side = dy * Math.Cos(a.Heading) - dx * Math.Sin(a.Heading) > 0 ? 1 : -1, away = dx; dx = dy * side; dy = -away * side;
+						want = 0.6 * S.WalkSpeed; if (check && !Open(a, Math.Atan2(dy, dx), 2 * S.BodyLength)) a.Timer = 0;   // too shallow there: off to a spot it can live at
+					}
+					else if (Neck > 0)
 					{
 						double off = Wrap(Math.Atan2(dy, dx) - a.Heading), t = a.Heading + off - Math.Sign(off) * 0.4 * Neck;   // turning, it comes round till it watches at ease
 						if (Math.Abs(off) < (Math.Abs(a.YawRate) > 0.02 ? 0.4 : 1) * Neck) dx = dy = 0; else { dx = Math.Cos(t); dy = Math.Sin(t); }
@@ -478,6 +495,7 @@ namespace KerbinFauna.Logic
 					dx = a.TargetX - a.X; dy = a.TargetY - a.Y;
 					double d = Dist(dx, dy);
 					want = Math.Min(S.WalkSpeed, d * 0.5);   // slow down on arrival
+					if (S.Medium == Medium.Water && !a.Settle && Awake && d < 2 * S.BodyLength + 1) { PickTarget(ref a, AnimalState.Walk, i); want = S.WalkSpeed; break; }   // a swimmer never stands: on to the next spot
 					if (a.Speed > S.WalkSpeed * 1.05) { want = Math.Max(want, a.Speed - S.RunSpeed / 5 * dt); dx = Math.Cos(a.Heading); dy = Math.Sin(a.Heading); }   // winding down straight on, from a run: gently
 					else if (check && !Room(a.TargetX, a.TargetY)) a.Timer = 0;   // a tree stands there: far enough
 					if (check && d > 1 && !Open(a, Math.Atan2(dy, dx), Math.Min(d, 5)))   // stepping onto ground it can't live on (a clearing, the shore):
@@ -732,7 +750,7 @@ namespace KerbinFauna.Logic
 			a.VZ += Clamp(vz - a.VZ, -(stoop ? 9.81 : S.Accel) * dt, (fast ? Pull : S.Accel) * dt);
 			a.Z += a.VZ * dt;
 			if (S.Medium == Medium.Air && a.Z < 0) { a.Z = 0; a.VZ = 0; }
-			if (S.Medium == Medium.Water && a.Z > -0.5) { a.Z = -0.5; a.VZ = Math.Min(a.VZ, 0); }   // stays under the surface
+			if (S.Medium == Medium.Water && a.Z > -S.Breach) { a.Z = -S.Breach; a.VZ = Math.Min(a.VZ, 0); }   // stays under the surface
 		}
 
 		void GiveUp(ref Animal a, double retry)
@@ -746,7 +764,7 @@ namespace KerbinFauna.Logic
 
 		const double SlideBrake = 6;   // m/s²: a body dragging over the ground (friction 0.6)
 
-		public const double Lies = 21600, Fades = 60;   // s a body lies there (a Kerbin day), then sinks into the ground
+		public const double Lies = 21600, Fades = 60;   // s a body lies there (a Kerbin day), and how long it takes at least from the last meal till it is gone
 		public const double Bones = 0.1;   // so little of it left: nobody eats there any more, it goes
 
 		/// <summary>Animal i is killed: a land animal's body slides to a stop and lies there; a fish is gone, a bird too unless it `falls` (a craft hit it).</summary>
@@ -778,7 +796,7 @@ namespace KerbinFauna.Logic
 
 		void Slide(ref Animal a, double dt)
 		{
-			a.Timer += dt;
+			a.Timer += dt; if (a.Watched) a.Timer = Math.Min(a.Timer, Lies + Fades);   // it goes while nobody looks
 			if (a.Left > a.Goal) a.Left = Math.Max(a.Goal, a.Left - a.Bite * dt);
 			Rot(ref a);
 			if (a.Z > 0) { a.VZ -= Gravity * dt; a.Z = Math.Max(0, a.Z + a.VZ * dt); }   // shortcut: no air drag on it, a few seconds' fall; add it if birds are hit from high up
@@ -894,6 +912,33 @@ namespace KerbinFauna.Logic
 			if (state == AnimalState.Walk) a.Timer = 5;   // nowhere to go: keep grazing
 		}
 
+		/// <summary>Other herds on the ground close by, whose animals keep out of each other's bodies too (set by Ecosystem).</summary>
+		internal readonly List<Guest> Guests = new List<Guest>();
+		internal struct Guest { public Herd Herd; public double X, Y; }   // X, Y: added to a place in this herd's frame gives the other's
+
+		// 0.6 of both lengths together keeps two bodies apart. The much bigger one does not step aside; a sleeper stays lying.
+		void AsideFor(int i, ref double px, ref double py)
+		{
+			if (A[i].Z > 0.3 || A[i].State == AnimalState.Rest || A[i].State == AnimalState.Chase || A[i].State == AnimalState.Stalk) return;
+			foreach (Guest g in Guests)
+			{
+				Herd h = g.Herd; if (S.BodyLength > 3 * h.S.BodyLength) continue;
+				double x = A[i].X + g.X, y = A[i].Y + g.Y, min = 0.6 * (S.BodyLength + h.S.BodyLength);   // at most 2.4 of its lengths: within the 3 x 3 cells
+				long cx = (long)Math.Floor(x / h.cell), cy = (long)Math.Floor(y / h.cell);
+				for (long gx = cx - 1; gx <= cx + 1; gx++)
+					for (long gy = cy - 1; gy <= cy + 1; gy++)
+					{
+						long k = Key(gx, gy);
+						for (int j = h.cellHead[h.Slot(k)]; j >= 0; j = h.cellNext[j])
+						{
+							if (h.cellOf[j] != k || !h.A[j].Alive || h.A[j].Z > 0.3 || h.A[j].State == AnimalState.Chase || h.A[j].State == AnimalState.Stalk) continue;   // a hunter at work is not politely made room for
+							double ox = x - h.A[j].X, oy = y - h.A[j].Y, d = Dist(ox, oy);
+							if (d < min && d > 1e-6) { px += ox / d * (min - d) / min; py += oy / d * (min - d) / min; }
+						}
+					}
+			}
+		}
+
 		// neighbours closer than 1.2 body lengths push the animal away (and get it moving if it stood); fliers keep more room
 		void Separate(int i, ref double dx, ref double dy, ref double want)
 		{
@@ -911,6 +956,7 @@ namespace KerbinFauna.Logic
 						if (d < (Kin(i, j) ? 0.6 * min : min) && d > 1e-6) { px += ox / d * (min - d) / min; py += oy / d * (min - d) / min; }
 					}
 				}
+			if (Guests.Count > 0) AsideFor(i, ref px, ref py);
 			if (px == 0 && py == 0) return;
 			double len = Dist(dx, dy);
 			if (len > 1e-6) { dx /= len; dy /= len; }
@@ -952,7 +998,7 @@ namespace KerbinFauna.Logic
 			if (Dist(dx, dy) > 1e-6)
 			{
 				double diff = Wrap(Math.Atan2(dy, dx) - a.Heading);
-				if (!aloft) want *= Math.Max(0, Math.Cos(diff));   // brake into a hard turn (a flier banks round instead)
+				if (!aloft) want *= Math.Max(S.Medium == Medium.Water && (a.State == AnimalState.Walk || a.State == AnimalState.Alert) ? 0.5 : 0, Math.Cos(diff));   // brake into a hard turn (a flier banks round instead, a swimmer at ease glides through it)
 				bool calm = S.Medium == Medium.Land && (a.State == AnimalState.Graze || a.State == AnimalState.Walk || a.State == AnimalState.Rest);   // no pirouettes
 				double maxRate = Math.Min(calm ? Math.Min(0.4 * S.PivotRate, Math.PI / 3) : S.PivotRate * strike, S.LateralAccel * strike / Math.Max(a.Speed, 1e-3));
 				// can still stop turning in time; the last small error closed over two steps: the braking curve alone overshot it every

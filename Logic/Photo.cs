@@ -31,6 +31,9 @@ namespace KerbinFauna.Logic
 		public static readonly double[] MomentScience = { 0, 15, 20, 10, 10, 15, 20, 25, 15, 20 };
 		public static readonly string[] MomentTitle = { "", "a hunt", "a kill", "a flock leaving its roost", "a stampede", "a migration", "a rare colour", "the only one of its kind", "a duel", "a hunter driven off" };
 		public static readonly string[] MomentBadge = { "", "Hunt", "Kill", "Flock leaving its roost", "Stampede", "Migration", "Rare colour", "The only one", "Duel", "Hunter driven off" };
+		/// <summary>How to come by a moment, in the Bestiary under one not caught yet.</summary>
+		public static readonly string[] MomentHint = { "", "Stay near a hunter. Many set out before dusk.", "Stay with a hunter until it has caught something.", "Come close to a small birds' flock at rest.", "Startle a herd of five or more.", "In the first tenth of the year, away from the equator.",
+			"Look for the odd one out in a herd.", "KerbNet shows its place as a \"?\".", "Watch a calm herd for a while.", "Stay near a flying hunter. Small birds go for it." };
 		public const int StampedeMin = 5;   // fleeing animals in one herd
 
 		/// <summary>The moment a herd animal is caught in: a predator chasing, or stalking prey it has in sight (`onto`), a predator eating its kill (Eat is only
@@ -75,7 +78,7 @@ namespace KerbinFauna.Logic
 		}
 
 		/// <summary>Science of one half of a species (by camera, or in person) on its home world's landed scale: rarer pays more
-		/// (fewer herds per km², fewer kinds of ground) and so does bigger. 1 to 15; Kerbin's 45 species come to about 350 for both halves. The game side multiplies it by settings.cfg `photoScience`.</summary>
+		/// (fewer herds per km², fewer kinds of ground) and so does bigger. 1 to 15; Kerbin's 55 species come to about 420 for both halves. The game side multiplies it by settings.cfg `photoScience`.</summary>
 		public static double HalfValue(SpeciesDef s)
 		{
 			if (s.Science > 0) return s.Science / 2;   // the creator's own figure (species key `science`)
@@ -88,6 +91,14 @@ namespace KerbinFauna.Logic
 		/// <summary>Data in a shot: the camera's quality (field 0.6, HD 1), halved if the animal had seen you. A later better shot
 		/// of the same subject pays only the rest (stock diminishing returns).</summary>
 		public static double DataAmount(double quality, bool alert) => quality * (alert ? 0.5 : 1);
+
+		/// <summary>How many times brighter a picture is made (1 to 5): until its brightest twentieth is at a good half of full. A daylight one stays as it is.</summary>
+		public static double Exposure(IEnumerable<byte> brightness)
+		{
+			var many = new int[256]; int n = 0; foreach (byte b in brightness) { many[b]++; n++; }
+			int at = 255; for (int above = many[255]; at > 1 && above < 0.05 * n; ) above += many[--at];
+			return Math.Max(1, Math.Min(5, 140.0 / at));
+		}
 
 		/// <summary>Why a fragile camera's lens cracks now (null: it holds): the airstream on it above `crackPressure` kPa (not inside a
 		/// fairing or bay), or more than `crackG` g. A limit of 0 never cracks.</summary>

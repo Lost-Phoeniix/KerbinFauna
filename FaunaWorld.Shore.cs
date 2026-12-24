@@ -42,6 +42,21 @@ namespace KerbinFauna
 			Splashes++; Play(h, i, "splash", eye);
 		}
 
+		// a swimmer comes up for air: foam round it, and its breath stands over it for a moment
+		void Blow(LiveHerd h, int i, in Animal a, Vector3d eye)
+		{
+			if (h.wet == null) { h.wet = new bool[h.herd.A.Length]; for (int k = 0; k < h.wet.Length; k++) h.wet[k] = true; }
+			double top = h.herd.S.Breach + 0.15; if (h.wet[i] ? a.Z < -top : a.Z > -1.5 * top) return;   // no change
+			h.wet[i] = !h.wet[i]; if (h.wet[i] || !MakeDust()) return;
+			Vector3d p = AnimalWorld(h, i); if (!Foam(h, p, eye, 24)) return;
+			Splashes++; Play(h, i, "splash", eye);
+			Vector3 up = (Vector3)(p - h.body.position).normalized, nose = (Vector3)(h.body.position + (p - h.body.position).normalized * h.body.Radius) + Rotation(h, i, p) * Vector3.forward * 0.35f * (float)h.sp.Length;
+			float k0 = (float)h.sp.Length, light = 0.15f + 0.85f * (float)h.herd.Daylight;
+			for (int n = 0; n < 16; n++)
+				dust.Emit(new ParticleSystem.EmitParams { position = nose, velocity = up * (0.5f + 0.9f * UnityEngine.Random.value) * Mathf.Sqrt(9.81f * k0) * 0.45f + UnityEngine.Random.insideUnitSphere * 0.08f * k0, startSize = (0.05f + 0.07f * UnityEngine.Random.value) * k0, startLifetime = 1f + UnityEngine.Random.value, rotation = 360f * UnityEngine.Random.value, startColor = new Color(light, light, light, 0.35f) }, 1);
+			if (stirred != null && h.herd.Daylight < 0.25) for (int n = 0; n < 12; n++) { float g = n * Mathf.PI / 6; Vector3d away = SpotWorld(h, a.X + 0.5 * k0 * Math.Cos(g), a.Y + 0.5 * k0 * Math.Sin(g), 0); Stir(away, (away - p) , 0.25f * k0, 0.9f, 1f); }   // a ring of light where it broke through
+		}
+
 		bool Foam(LiveHerd h, Vector3d p, Vector3d eye, int puffs)
 		{
 			Vector3d up = (p - h.body.position).normalized, at = h.body.position + up * h.body.Radius;

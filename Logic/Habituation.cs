@@ -25,6 +25,8 @@ namespace KerbinFauna.Logic
 		}
 
 		public double Of(Guid id) => crafts.TryGetValue(id, out Craft c) ? c.H : 0;
+		/// <summary>Seconds of quiet until they are used to it.</summary>
+		public double Left(Guid id) => (1 - Of(id)) * Days * Day;
 		/// <summary>What the craft's scare distances are multiplied by.</summary>
 		public double Scale(Guid id) => 1 - (1 - Floor) * Of(id);
 		/// <summary>dB off its noise: heard as from 1/Scale as far (spherical spreading), the same shrink for the ears as for the eyes.</summary>
