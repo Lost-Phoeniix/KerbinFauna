@@ -22,7 +22,7 @@
 - Herds eat their feeding grounds down in turns. With Parallax Continued its grass is drawn shorter there and grows back in weeks.
 - Plants: six kinds of their own on Kerbin and Eve. Striders, quillsnouts, bulb beetles, rustrunners and lampbeetles feed on them. A stand is eaten down while the herd is there and grows back when it has moved on.
 - Hornlings, ant-like and as long as a hand, live in hollowhorns in the desert and walk their trails from there by day.
-- Animals further off move smoothly. They used to jump between a few still poses. With Scatterer's temporal anti-aliasing they no longer smear when they move.
+- Animals further off move smoothly. They used to jump between a few still poses. With Scatterer's temporal anti-aliasing they, flocks and fish schools no longer smear when they move.
 - Two of a herd measure each other now and then: head to head, side by side, until the smaller one gives in and trots off. Mostly at dawn and dusk.
 - Striders, mossbacks, quillsnouts, bloatbacks, knuckletoads and rustrunners have young. They keep to their mothers, lie beside them at night and chase each other at dawn and dusk.
 - One of a herd stands guard on high ground, and the others feed with fewer glances. The guard changes every few minutes.

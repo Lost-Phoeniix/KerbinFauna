@@ -922,16 +922,23 @@ namespace KerbinFauna
 			double noon = b.GetLongitude(Planetarium.fetch.Sun.position) - 35;
 			if (!Find(w, b, w.TestSpecies("strider"), noon, out double lat, out double lon, 0, (x, y) => w.TestDensity(w.TestSpecies("foldcap"), b, x, y) > 0)) { Note("  WRONG: no spot"); yield break; }
 			Hold(b, lat, lon, false); holdUpright = true; FaunaWorld.TestCraftVelocity = Vector3d.zero; yield return Settle(w, 6f);
-			w.TestSpawn("strider", Pod() + 60 * Side(Pod()), 190, true); yield return new WaitForSeconds(6f);
-			FaunaWorld.LiveHerd h = w.TestPutHerd("strider"); FaunaWorld.LiveHerd[] food = w.TestLive.Where(q => q.eater == h).ToArray(); double ut = Planetarium.GetUniversalTime();
+			// a herd that is at one of its stands just now, not under way between them
+			FaunaWorld.LiveHerd h = null; FaunaWorld.LiveHerd[] food = null; double ut = 0, ax = 0, ay = 0;
+			double Way(FaunaWorld.LiveHerd q) { h.herd.Lawn(q.patch, ut, out double x, out double y, out _); return KerbinFauna.Logic.Herd.Dist(x - ax, y - ay); }
+			for (int go = 0; go < 12; go++)
+			{
+				if (go > 0) w.TestClearPut("strider");
+				w.TestSpawn("strider", Pod() + (60 + 25 * go) * Side(Pod()), 190, true); yield return new WaitForSeconds(4f);
+				h = w.TestPutHerd("strider"); food = w.TestLive.Where(q => q.eater == h).ToArray(); ut = Planetarium.GetUniversalTime(); h.herd.AnchorAt(ut, out ax, out ay);
+				if (food.Any(q => Way(q) < 20)) break;
+			}
 			Check(food.Length + " stands on its " + h.herd.Lawns + " patches", food.Length > 2);
 			foreach (FaunaWorld.LiveHerd q in food) { h.herd.Lawn(q.patch, ut, out _, out _, out double c); Note("    patch " + q.patch + ": grass " + (100 * c).ToString("F0", ci) + " %, " + q.herd.AliveCount + " plants, left " + string.Join(", ", Enumerable.Range(0, Math.Min(6, q.herd.A.Length)).Select(i => FaunaWorld.Grown(q, i).y.ToString("F2", ci)).ToArray())); }
-			h.herd.AnchorAt(ut, out double ax, out double ay);
-			FaunaWorld.LiveHerd here = food.OrderBy(q => { h.herd.Lawn(q.patch, ut, out double x, out double y, out _); return Herd.Dist(x - ax, y - ay); }).FirstOrDefault(), grown = food.OrderByDescending(q => FaunaWorld.Grown(q, 0).y).FirstOrDefault();
+			FaunaWorld.LiveHerd here = food.OrderBy(Way).FirstOrDefault(), grown = food.OrderByDescending(q => FaunaWorld.Grown(q, 0).y).FirstOrDefault();
 			Application.targetFrameRate = 25; yield return new WaitForSeconds(200f); Application.targetFrameRate = GameSettings.FRAMERATE_LIMIT;   // they come to them; slow pictures: less heat
 			if (here != null)
 			{
-				int at = Enumerable.Range(0, h.herd.A.Length).Count(i => h.herd.A[i].State == AnimalState.Graze && Enumerable.Range(0, here.herd.A.Length).Any(k => here.herd.A[k].Alive && (FaunaWorld.AnimalWorld(here, k) - FaunaWorld.AnimalWorld(h, i)).magnitude < 2)); Note("  " + at + " of them feed at a plant");
+				int at = Enumerable.Range(0, h.herd.A.Length).Count(i => h.herd.A[i].State == AnimalState.Graze && Enumerable.Range(0, here.herd.A.Length).Any(k => here.herd.A[k].Alive && (FaunaWorld.AnimalWorld(here, k) - FaunaWorld.AnimalWorld(h, i)).magnitude < 2)); Check(at + " of them feed at a plant, the stand is " + Way(here).ToString("F0", ci) + " m from the herd's middle", at > 0);
 				Func<Vector3d> mid = Fix(FaunaWorld.AnimalWorld(here, 0), 0.5); yield return Film("plants-eaten", mid, t => Light(mid()) * 12 + Side(mid()) * (6 - t) + Up(mid()) * 3, 10f);
 			}
 			if (grown != null && grown != here) { Func<Vector3d> mid = Fix(FaunaWorld.AnimalWorld(grown, 0), 0.4); Hold(b, b.GetLatitude(mid()), b.GetLongitude(mid()) + 0.01, false); yield return new WaitForSeconds(6f); mid = Fix(FaunaWorld.AnimalWorld(grown, 0), 0.4); yield return Film("plants-grown", mid, t => Light(mid()) * 6 + Side(mid()) * (3 - t) + Up(mid()) * 1.8, 5f); }
@@ -957,7 +964,7 @@ namespace KerbinFauna
 				Check("hornlings at the hollowhorn: " + (ants?.herd.AliveCount ?? 0), ants != null);
 				if (ants != null)
 				{
-					int Out() => ants.herd.A.Count(a => a.Alive && KerbinFauna.Logic.Herd.Dist(a.X, a.Y) > 1); Func<Vector3d> foot = Fix(FaunaWorld.AnimalWorld(q, 0), 0.6), trail = Fix(FaunaWorld.AnimalWorld(ants, Enumerable.Range(0, ants.herd.A.Length).OrderBy(i => Math.Abs(KerbinFauna.Logic.Herd.Dist(ants.herd.A[i].X, ants.herd.A[i].Y) - 3)).First()), 0.1);
+					int Out() => ants.herd.A.Count(a => a.Alive && KerbinFauna.Logic.Herd.Dist(a.X, a.Y) > 1); Func<Vector3d> foot = Fix(FaunaWorld.AnimalWorld(q, 0), 0.6); int one = Enumerable.Range(0, ants.herd.A.Length).OrderBy(i => Math.Abs(KerbinFauna.Logic.Herd.Dist(ants.herd.A[i].X, ants.herd.A[i].Y) - 3)).First(); Func<Vector3d> trail = () => FaunaWorld.AnimalWorld(ants, one);
 					Note("  " + Out() + " out on " + ants.sp.Trails + " trails");
 					yield return Film("ants-nest", foot, t => Light(foot()) * 5 + Side(foot()) * 2 + Up(foot()) * 2.2, 10f);
 					yield return Film("ants-trail", trail, t => Light(trail()) * 1.6 + Side(trail()) * 0.5 + Up(trail()) * 0.8, 10f);
