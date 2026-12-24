@@ -1,31 +1,28 @@
-// Shorter grass where a herd has grazed (GrassMarks.cs): the plants of one Parallax terrain quad, their heights in the buffer Parallax draws
-// from. A height is multiplied by what the marks ask for now over what they asked for last time, so no copy of the original is needed.
+// Bitten grass where a herd has grazed (FaunaWorld.Grass.cs): each picture Parallax lists the plants it is about to draw, a matrix each. Those in a
+// herd's patch are taken off its list and put on one of ours, by how low they were bitten; those are drawn with Parallax's own mesh, its top cut off.
 #pragma kernel Graze
 
-struct Plant { float3 pos, scale; float turn; uint index; };   // as Parallax lays them out (checked: ParallaxTrees)
-RWStructuredBuffer<Plant> _Plants;
-float4 _New[32], _Old[32];   // a mark: where (the quad's own space), radius
-float4 _NewCover[32], _OldCover[32];   // x: the height left, 1: untouched
-int _NewCount, _OldCount, _Count;
-
-float Hash(float3 p) { return frac(sin(dot(floor(p * 2.5), float3(12.99, 78.23, 37.72))) * 43758.5); }
-
-float Height(float3 p, float4 marks[32], float4 cover[32], int count)
-{
-	float h = 1, tuft = Hash(p), rag = Hash(p * 0.13 + 5) - 0.5;
-	for (int i = 0; i < count; i++)
-	{
-		float r = distance(p, marks[i].xyz) / marks[i].w + 0.3 * rag;   // a ragged edge
-		h = min(h, lerp(cover[i].x, 1, smoothstep(0.75, 1.05, r)));
-	}
-	return tuft > 0.93 ? max(h, 0.8) : h;   // here and there a tuft they left
-}
+RWStructuredBuffer<float4x4> _Plants;   // Parallax's list: the place in the last column, the colour in the last row
+ByteAddressBuffer _Had;                 // how many are on it
+AppendStructuredBuffer<float4x4> _Bitten0, _Bitten1, _Bitten2;   // lowest first
+float4 _At[32], _Left[32];   // a patch: where, radius; x: the height left there, 1: untouched
+float4 _Cuts;                // the heights of the three meshes
+int _Count;
 
 [numthreads(64, 1, 1)]
 void Graze(uint3 id : SV_DispatchThreadID)
 {
-	if ((int)id.x >= _Count) return;
-	Plant p = _Plants[id.x];
-	p.scale.y *= Height(p.pos, _New, _NewCover, _NewCount) / Height(p.pos, _Old, _OldCover, _OldCount);
-	_Plants[id.x] = p;
+	if (id.x >= _Had.Load(0)) return;
+	float4x4 m = _Plants[id.x];
+	float3 at = float3(m._m03, m._m13, m._m23);
+	// a plant's own numbers, out of its turn and size: they stay the same wherever the game moves its world to
+	float luck = frac(dot(m._m00_m01_m02 + m._m20_m21_m22, float3(37.7, 71.3, 53.9))), tuft = frac(luck * 57.3);
+	float left = 1;
+	for (int i = 0; i < _Count; i++)
+		left = min(left, lerp(_Left[i].x, 1, smoothstep(0.75, 1.05, distance(at, _At[i].xyz) / _At[i].w + 0.3 * (tuft - 0.5))));   // a ragged edge
+	left += (luck - 0.5) * 0.3 * (1 - left) + (frac(luck * 91.7) > 0.93 ? 0.6 : 0);   // not all as low, and here and there one they left
+	if (left > 0.5 * (_Cuts.z + 1)) return;
+	if (left > 0.5 * (_Cuts.y + _Cuts.z)) _Bitten2.Append(m); else if (left > 0.5 * (_Cuts.x + _Cuts.y)) _Bitten1.Append(m); else _Bitten0.Append(m);
+	m[0] = m[1] = m[2] = 0;   // all of it in one point: nothing to draw
+	_Plants[id.x] = m;
 }

@@ -67,13 +67,24 @@ namespace KerbinFauna
 		// m from a plant's middle to where its stem ends: what nobody walks through
 		static double Foot(SpeciesDef s) => 0.2 * Math.Min(s.Width, s.Length);
 
-		// a plant's size against its full one: wide, high
-		internal static Vector3 Grown(LiveHerd h, int i)
+		// how much of a plant still stands, 1: all of it
+		internal static float Grown(LiveHerd h, int i)
 		{
-			if (h.eater == null) return Vector3.one;
+			if (h.eater == null) return 1f;
 			h.eater.herd.Lawn(h.patch, Planetarium.GetUniversalTime(), out _, out _, out double cover);
-			float left = (float)Herd.PlantLeft(cover, Mathf.Repeat(i * 0.618f, 1f));
-			return new Vector3(0.5f + 0.5f * left, 0.25f + 0.75f * left, 0.5f + 0.5f * left);
+			return 0.25f + 0.75f * (float)Herd.PlantLeft(cover, Mathf.Repeat(i * 0.618f, 1f));
+		}
+
+		// the plane it is bitten off at (Shaders/Creature.shader): what is above isn't drawn
+		static Vector4 BittenAt(LiveHerd h, int i, Visual vis, Vector3 foot)
+		{
+			if (!vis.bitten)
+			{
+				vis.bitten = true;
+				foreach (Level lv in vis.levels) foreach (DrawPart part in lv.parts) foreach (Material m in part.mats) if (m != null) { m.EnableKeyword("_BITTEN"); m.SetFloat("_Cull", 0f); }
+			}
+			float left = Grown(h, i); Vector3 up = ((Vector3d)foot - h.body.position).normalized;
+			return new Vector4(up.x, up.y, up.z, left > 0.99f ? 1e9f : Vector3.Dot(up, foot) + left * (float)h.sp.Height * SizeOf(h, i));
 		}
 
 		void Walk(float dt)

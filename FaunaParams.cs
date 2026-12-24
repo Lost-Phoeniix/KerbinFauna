@@ -53,7 +53,7 @@ namespace KerbinFauna
 		public bool birdStrikes = true;
 		[GameParameters.CustomParameterUI("Craft hit animals", toolTip = "A rover or a landing craft pushes the land animals it touches aside; a hard hit (over 10 m/s) kills them. The craft feels it, and can lose a part")]
 		public bool craftHit = true;
-		[GameParameters.CustomParameterUI("Herds crop the grass", toolTip = "With Parallax Continued: big herds eat the grass short where they feed. Off: Parallax's grass stays as it is (what is short already until you come back)")]
+		[GameParameters.CustomParameterUI("Herds crop the grass", toolTip = "With Parallax Continued: big herds bite the grass off where they feed. Off: Parallax's grass stays as it is")]
 		public bool lawns = true;
 		[GameParameters.CustomParameterUI("Pack animals push craft", toolTip = "Planet-pack animals made to (pushesCraft) shove a landed craft they walk into; a charging one can break a part. None of Kerbin Fauna's own do")]
 		public bool animalsPush = true;

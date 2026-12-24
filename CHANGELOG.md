@@ -19,8 +19,8 @@
 - Glow algae: on some nights the sea flashes blue wherever a craft, a Kerbal or a fish stirs it.
 - A rover or a landing craft pushes land animals aside, over 10 m/s it kills them. A parked craft is walked round.
 - Hunters and some birds find bodies and feed on them, also those a craft left behind.
-- Herds eat their feeding grounds down in turns. With Parallax Continued its grass is drawn shorter there and grows back in weeks.
-- Plants: six kinds of their own on Kerbin and Eve. Striders, quillsnouts, bulb beetles, rustrunners and lampbeetles feed on them. A stand is eaten down while the herd is there and grows back when it has moved on.
+- Herds eat their feeding grounds down in turns. With Parallax Continued its grass is bitten off there, torn tops and all, and grows back in weeks.
+- Plants: six kinds of their own on Kerbin and Eve. Striders, quillsnouts, bulb beetles, rustrunners and lampbeetles feed on them. A stand is bitten off lower and lower while the herd is there and grows back when it has moved on.
 - Hornlings, ant-like and as long as a hand, live in hollowhorns in the desert and walk their trails from there by day.
 - Animals further off move smoothly. They used to jump between a few still poses. With Scatterer's temporal anti-aliasing they, flocks and fish schools no longer smear when they move.
 - Two of a herd measure each other now and then: head to head, side by side, until the smaller one gives in and trots off. Mostly at dawn and dusk.

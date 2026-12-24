@@ -41,6 +41,7 @@ namespace KerbinFauna
 		sealed class Visual
 		{
 			public GameObject prefab;   // null: no animated near tier
+			public bool bitten;   // a plant whose materials can show it bitten off (FaunaWorld.Plants.cs)
 			public readonly List<Level> levels = new List<Level> { new Level() };   // of detail: the model itself, then MODEL lods
 			public List<DrawPart> parts => levels[0].parts;
 			public List<Drawn> draw => levels[0].draw;
@@ -202,7 +203,7 @@ namespace KerbinFauna
 		void OnDestroy()
 		{
 			if (Instance == this) Instance = null;
-			Motion(null);
+			Motion(null); EndGrass();
 			foreach (LiveHerd h in herds) { EndBehaviour(h); ReleaseNear(h); h.school?.Dispose(); h.flock?.Dispose(); }
 			ForgetSwarms();
 			foreach (Voice v in voices) if (v != null && v.src != null) Destroy(v.src.gameObject);
@@ -1612,7 +1613,7 @@ namespace KerbinFauna
 					float loom = FromAbove(h.sp) && !h.sp.Plant && minAngle > 0f ? (float)Variety.Loom(1.5 * size / Math.Max(minAngle * d, 1e-6), d) : 1f;
 					if (size * loom < minAngle * d) { if (h.near[i] != null) Release(h, i); if (!a.Carcass) Dot(h, i, vis, (Vector3)p, rot, loom); continue; }
 					if (h.near[i] != null) { Detail(vis, h.near[i], share); Pose(h, i, (Vector3)p, rot); h.doing[i] = new Doing { clip = h.near[i].clip }; continue; }
-					FarOne(h, i, vis, Lods.Pick(share * loom, vis.levels.Count - 1), Matrix4x4.TRS((Vector3)p, rot, (h.sp.Plant ? Vector3.Scale(Shape(h, i, vis), Grown(h, i)) : Shape(h, i, vis)) * (loom * Mathf.Max(h.grow, 0.01f))) * vis.fix, dt);
+					FarOne(h, i, vis, Lods.Pick(share * loom, vis.levels.Count - 1), Matrix4x4.TRS((Vector3)p, rot, Shape(h, i, vis) * (loom * Mathf.Max(h.grow, 0.01f))) * vis.fix, dt, h.sp.Plant ? BittenAt(h, i, vis, (Vector3)p) : default(Vector4));
 				}
 				// a calm herd beyond 500 m is stepped 20 times a second, beyond 1200 m 10 times: at a walk that is under a third of a pixel a step.
 				// Through a long lens it is near
@@ -1643,9 +1644,9 @@ namespace KerbinFauna
 		}
 
 		// one far animal, put with those in the same pose and level of detail
-		static void FarOne(LiveHerd h, int i, Visual vis, int level, Matrix4x4 m, float dt)
+		static void FarOne(LiveHerd h, int i, Visual vis, int level, Matrix4x4 m, float dt, Vector4 cut = default(Vector4))
 		{
-			var at = new Drawn { at = m, tint = h.tint != null ? h.tint[i] : new Vector4(1, 1, 1, 0) };
+			var at = new Drawn { at = m, pose = cut, tint = h.tint != null ? h.tint[i] : new Vector4(1, 1, 1, 0) };
 			float speed = 0f;
 			string clip = vis.flips.Count > 0 || vis.levels.Count > 1 ? Clip(h, i, vis, null, level, out speed) : null;
 			Level now = vis.levels[level];

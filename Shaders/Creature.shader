@@ -22,11 +22,13 @@ Shader "KerbinFauna/Creature"
 		Tags { "RenderType" = "Opaque" }
 		Cull [_Cull]
 		CGPROGRAM
-		#pragma surface surf Standard vertex:pose finalcolor:fog addshadow exclude_path:deferred
+		#pragma surface surf Creature vertex:pose finalcolor:fog addshadow exclude_path:deferred
 		#pragma multi_compile_instancing
 		#pragma shader_feature _EMISSION
 		#pragma multi_compile_local _ _ALPHATEST_ON
+		#pragma multi_compile_local _ _BITTEN
 		#pragma target 3.0
+		#include "UnityPBSLighting.cginc"
 		#include "UnderwaterFog.cginc"
 
 		sampler2D _MainTex, _EmissionMap;
@@ -35,7 +37,7 @@ Shader "KerbinFauna/Creature"
 
 		UNITY_INSTANCING_BUFFER_START(Variety)
 			UNITY_DEFINE_INSTANCED_PROP(half4, _Tint)
-			UNITY_DEFINE_INSTANCED_PROP(float4, _Pose)   // which pose, the one it fades from, how much of that
+			UNITY_DEFINE_INSTANCED_PROP(float4, _Pose)   // which pose, the one it fades from, how much of that; with _BITTEN: the plane a plant is bitten off at
 		UNITY_INSTANCING_BUFFER_END(Variety)
 
 		#include "Poses.cginc"
@@ -48,7 +50,23 @@ Shader "KerbinFauna/Creature"
 			v.vertex.xyz = at; v.normal = normalize(n);
 		}
 
-		struct Input { float2 uv_MainTex; float3 worldPos; };
+		struct Input
+		{
+			float2 uv_MainTex; float3 worldPos;
+			#ifdef _BITTEN
+			float side : VFACE;
+			#endif
+		};
+
+		// Unity's Standard. Setting o.Normal in surf instead would need tangents, which these models don't have: everything turned white (2026-12-24)
+		half4 LightingCreature(SurfaceOutputStandard s, float3 viewDir, UnityGI gi)
+		{
+			#ifdef _BITTEN
+			if (s.Alpha < 0) s.Normal = UNITY_ACCESS_INSTANCED_PROP(Variety, _Pose).xyz;
+			#endif
+			return LightingStandard(s, viewDir, gi);
+		}
+		void LightingCreature_GI(SurfaceOutputStandard s, UnityGIInput data, inout UnityGI gi) { LightingStandard_GI(s, data, gi); }
 
 		void surf(Input IN, inout SurfaceOutputStandard o)
 		{
@@ -58,6 +76,23 @@ Shader "KerbinFauna/Creature"
 			#endif
 			half4 t = UNITY_ACCESS_INSTANCED_PROP(Variety, _Tint);
 			o.Albedo = lerp(c.rgb * t.rgb, 0.55 + 0.45 * dot(c.rgb, half3(0.3, 0.59, 0.11)), t.a);
+			#ifdef _BITTEN
+			// a plant eaten down: nothing above the plane, its edge in bites as wide as a mouth, browned
+			float4 cut = UNITY_ACCESS_INSTANCED_PROP(Variety, _Pose); float3 on = (IN.worldPos - unity_ObjectToWorld._m03_m13_m23) * 14, bite = abs(sin(on + float3(1, 2, 3)));
+			float under = cut.w - dot(cut.xyz, IN.worldPos) - 0.12 * bite.x * bite.y * bite.z; clip(under);
+			o.Albedo *= lerp(half3(0.5, 0.36, 0.22), 1, smoothstep(0.005, 0.04, under));
+			#ifndef _ALPHATEST_ON
+			if (IN.side < 0)
+			{
+				// its hollow inside is seen: shown as if full, the pale flesh where the line of sight meets the plane, flecked, its rings faint
+				float3 sight = IN.worldPos - _WorldSpaceCameraPos, r = IN.worldPos + sight * (cut.w - dot(cut.xyz, IN.worldPos)) / min(dot(cut.xyz, sight), -1e-4) - unity_ObjectToWorld._m03_m13_m23;
+				r -= cut.xyz * dot(cut.xyz, r); float far = length(r);
+				o.Albedo = t.rgb * lerp(half3(0.42, 0.47, 0.24), half3(0.66, 0.68, 0.44), 0.55 + 0.25 * sin(dot(r, float3(23, 31, 17)) + 2 * sin(dot(r, float3(-41, 19, 37)))) * sin(dot(r, float3(13, -29, 43)) + 2 * sin(dot(r, float3(47, 11, -31))))
+					+ 0.12 * sin(dot(r, float3(170, 90, -130))) * sin(dot(r, float3(-110, 160, 140))) + 0.08 * sin(70 * far + 3 * sin(dot(r, float3(9, 7, -8)))));
+				o.Alpha = -1;   // lit as the plane (below)
+			}
+			#endif
+			#endif
 			o.Smoothness = _Glossiness;
 			o.Metallic = _Metallic;
 			#ifdef _EMISSION
