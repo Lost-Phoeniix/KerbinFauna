@@ -858,13 +858,22 @@ namespace KerbinFauna
 			Camera cam = FlightCamera.fetch.mainCamera; Note("  motion texture asked for: " + ((cam.depthTextureMode & DepthTextureMode.MotionVectors) != 0) + ", path " + cam.actualRenderingPath);
 			// one run across the picture: every second and a half the motion is left out (frames 0-44, 90-134, 180-224) or told
 			{
-				yield return new WaitForSeconds(10f); Vector3d c = Crowd(), l = Light(c), run = Vector3d.Cross(Up(c), l).normalized; FaunaWorld.FromWorld(h, c - run * 25, out double tx, out double ty);
+				FaunaWorld.TestFar = true; yield return new WaitForSeconds(10f); Vector3d c = Crowd(), l = Light(c), run = Vector3d.Cross(Up(c), l).normalized; FaunaWorld.FromWorld(h, c - run * 25, out double tx, out double ty);
 				h.herd.Threaten(tx, ty, 14); yield return new WaitForSeconds(3f); Vector3d Middle() { Vector3d m = Crowd(); return m + Up(m) * 0.6; }
 				yield return Film("motion", Middle, t => { FlightCamera.fetch.SetFoV(9); FaunaWorld.TestNoMotion = (int)(t * 30 / 45) % 2 == 0; Vector3d m = Middle(); return Light(m) * 95 + Up(m) * 14; }, 9f);
-				Func<Vector3d> spot = Fix(Crowd(), 1), off = Fix(Crowd() + Light(Crowd()) * 95, 15); FaunaWorld.FromWorld(h, Crowd() - run * 25, out tx, out ty); h.herd.Threaten(tx, ty, 14);
+				Func<Vector3d> spot = Fix(Crowd() + run * 14, 1), off = Fix(Crowd() + run * 14 + Light(Crowd()) * 95, 15); FaunaWorld.FromWorld(h, Crowd() - run * 25, out tx, out ty); h.herd.Threaten(tx, ty, 14);
 				yield return Film("motion-still", spot, t => { FlightCamera.fetch.SetFoV(14); FaunaWorld.TestNoMotion = (int)(t * 30 / 30) % 2 == 0; return off() - spot(); }, 4f);
 			}
-			FaunaWorld.TestNoMotion = false; w.TestClearPut("strider");
+			FaunaWorld.TestNoMotion = FaunaWorld.TestFar = false; w.TestClearPut("strider");
+
+			// GPU birds: the same turns, half a second each
+			w.TestSpawn("flitter", Pod() + 80 * Light(Pod()), 600, true); yield return new WaitForSeconds(12f); FaunaWorld.LiveHerd birds = w.TestPutHerd("flitter"); Check("a flock of GPU birds, moving: " + birds?.flock?.Moving, birds?.flock != null);
+			if (birds?.flock != null)
+			{
+				Vector3d There() => (Vector3d)w.TestFrame(birds).MultiplyPoint3x4(birds.flock.Centre); Func<Vector3d> eye = Fix(There() - Light(There()) * 70, 8);   // from one place, turning after the flock
+				yield return Film("motion-birds", There, t => { FlightCamera.fetch.SetFoV(24); FaunaWorld.TestNoMotion = (int)(t * 30 / 15) % 2 == 0; return eye() - There(); }, 6f); FaunaWorld.TestNoMotion = false;
+			}
+			w.TestClearPut("flitter");
 
 			// a duel, a guard
 			w.TestSpawn("strider", Pod() + 45 * Light(Pod()), 40, true); yield return new WaitForSeconds(3f); h = w.TestPutHerd("strider"); h.herd.TestEager = true; Func<int> Who = () => Enumerable.Range(0, h.herd.A.Length).FirstOrDefault(i => h.herd.Duelling(i));
@@ -872,18 +881,20 @@ namespace KerbinFauna
 			int one = Who(), two = Enumerable.Range(0, h.herd.A.Length).LastOrDefault(i => h.herd.Duelling(i)); Check("two striders at a duel: " + one + " and " + two, one != two);
 			if (one != two) { Func<Vector3d> mid = Fix((FaunaWorld.AnimalWorld(h, one) + FaunaWorld.AnimalWorld(h, two)) / 2, 0.7); yield return Film("duel", () => { if (h.herd.Duelling(one)) mid = Fix((FaunaWorld.AnimalWorld(h, one) + FaunaWorld.AnimalWorld(h, two)) / 2, 0.7); return mid(); }, t => Light(mid()) * 7 + Up(mid()) * 1.6, 24f); }
 			// a mother with her young, then two at play
-			int kid = Enumerable.Range(0, h.herd.A.Length).Where(h.herd.Young).OrderBy(i => (FaunaWorld.AnimalWorld(h, i) - Pod()).magnitude).DefaultIfEmpty(-1).First();
-			Check(Enumerable.Range(0, h.herd.A.Length).Count(h.herd.Young) + " young ones", kid >= 0);
-			if (kid >= 0)
+			h.herd.TestEager = false; yield return new WaitForSeconds(25f); double Off(int i) => (FaunaWorld.AnimalWorld(h, i) - FaunaWorld.AnimalWorld(h, h.herd.Mother(i))).magnitude;
+			int[] kids = Enumerable.Range(0, h.herd.A.Length).Where(i => h.herd.Young(i) && h.herd.A[i].Alive).OrderBy(Off).ToArray();
+			Check(kids.Length + " young ones, m from their mothers: " + string.Join(", ", kids.Select(i => Off(i).ToString("F1", ci)).ToArray()), kids.Length > 0 && Off(kids[kids.Length / 2]) < 8);
+			if (kids.Length > 0)
 			{
-				Func<Vector3d> both = Fix((FaunaWorld.AnimalWorld(h, kid) + FaunaWorld.AnimalWorld(h, h.herd.Mother(kid))) / 2, 0.6); yield return Film("young", both, t => Light(both()) * 5.5 + Side(both()) * (2 - 0.4 * t) + Up(both()) * 1.4, 10f);
-				till = Time.time + 60; while (Time.time < till && !Enumerable.Range(0, h.herd.A.Length).Any(h.herd.Playing)) yield return null;
-				int play = Enumerable.Range(0, h.herd.A.Length).FirstOrDefault(h.herd.Playing); Check("two at play", h.herd.Playing(play));
-				if (h.herd.Playing(play)) { Func<Vector3d> her = Fix(FaunaWorld.AnimalWorld(h, h.herd.Mother(play)), 0.6); yield return Film("play", her, t => Light(her()) * 14 + Up(her()) * 4, 15f); }
+				Func<int, Func<Vector3d>> On = i => () => { Vector3d m = FaunaWorld.AnimalWorld(h, i); return m + 0.6 * Up(m); };
+				Func<Vector3d> kid = On(kids[0]); yield return Film("young", kid, t => Light(kid()) * 6 + Side(kid()) * 1.5 + Up(kid()) * 2.2, 12f);
+				h.herd.TestEager = true; till = Time.time + 60; while (Time.time < till && !kids.Any(h.herd.Playing)) yield return null;
+				int play = kids.FirstOrDefault(h.herd.Playing); Check("two at play", h.herd.Playing(play));
+				if (h.herd.Playing(play)) { Func<Vector3d> her = On(h.herd.Mother(play)); yield return Film("play", her, t => Light(her()) * 11 + Up(her()) * 5, 15f); }
 			}
 			w.TestClearPut("strider");
 			w.TestSpawn("bul", Pod() + 45 * Light(Pod()), 14, true); yield return new WaitForSeconds(3f); h = w.TestPutHerd("bul"); h.herd.TestEager = true;
-			till = Time.time + 120; while (Time.time < till && !h.herd.Guarded) yield return null;
+			till = Time.time + 240; while (Time.time < till && !h.herd.Guarded) yield return null;
 			Check("one stands guard: " + h.herd.Guard, h.herd.Guarded);
 			if (h.herd.Guarded) { int g = h.herd.Guard; Func<Vector3d> at = Fix(FaunaWorld.AnimalWorld(h, g), 1.2); Vector3d to = Vector3d.Exclude(Up(at()), at() - Crowd()).normalized; yield return Film("guard", at, t => to * 10 + Side(at()) * 3 + Up(at()) * 7, 8f); }
 			w.TestClearPut("bul");

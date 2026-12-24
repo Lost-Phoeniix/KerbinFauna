@@ -1550,7 +1550,7 @@ namespace KerbinFauna
 
 		// ---- drawing ----
 
-		internal static bool TestHidden;   // the in-game test: what the far animals cost
+		internal static bool TestHidden, TestFar;   // the in-game test: what the far animals cost; all of them drawn as far ones
 		void Draw(float dt)
 		{
 			foreach (Visual v in visuals.Values) ClearFar(v);
@@ -1862,6 +1862,7 @@ namespace KerbinFauna
 			h.school.Draw(toWorld, cam, far, drawLayer, ShadowCastingMode.Off);   // fish shadows: barely seen under water, double the cost
 		}
 
+		internal Matrix4x4 TestFrame(LiveHerd h) => SchoolFrame(h);
 		static Matrix4x4 SchoolFrame(LiveHerd h)
 		{
 			Vector3d o = HerdWorld(h, 0, 0);
@@ -2214,7 +2215,7 @@ namespace KerbinFauna
 		void UpdateNear()
 		{
 			nearCandidates.Sort((p, q) => p.Key.CompareTo(q.Key));
-			int keep = Math.Min(nearCandidates.Count, (int)Math.Ceiling(nearMax * Detailed));
+			int keep = TestFar ? 0 : Math.Min(nearCandidates.Count, (int)Math.Ceiling(nearMax * Detailed));
 			for (int k = 0; k < keep; k++) { LiveHerd h = nearCandidates[k].Value.Key; (h.keep ?? (h.keep = new int[h.near.Length]))[nearCandidates[k].Value.Value] = Time.frameCount; }
 			foreach (LiveHerd h in herds)
 				for (int i = 0; i < h.near.Length; i++)

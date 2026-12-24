@@ -131,7 +131,7 @@ namespace KerbinFauna
 		public void Advance(float frameDt, Vector4[] predators, int predatorCount, Vector4[] predatorVel = null)
 		{
 			float h = 1f / SimHz;
-			ahead += frameDt;
+			ahead += frameDt; since = frameDt;
 			for (int k = 0; k < 3 && ahead >= h; k++) { Step(h, predators, predatorCount, predatorVel); ahead -= h; }
 			if (ahead >= h) ahead = 0;
 		}
@@ -176,11 +176,23 @@ namespace KerbinFauna
 			t = vel; vel = velNext; velNext = t;
 		}
 
+		Matrix4x4 drawn, drawnWas; int drawnFrame = -9; float since;   // the school frame of this picture and the last; s between them
+
+		// the fish of this frame's Draw into the camera's motion texture (FaunaWorld.Motion.cs, which sets the target)
+		public bool Moving => drawnFrame == Time.frameCount && levels > 0;
+		public void Motion(CommandBuffer to)
+		{
+			int pass = Material.FindPass("KFMOTION"); if (pass < 0) return;
+			Material.SetMatrix("_ToWorldWas", drawnWas); Material.SetFloat("_Since", since);
+			for (int k = 0; k < levels; k++) to.DrawMeshInstancedIndirect(levelMesh[k], 0, Material, pass, args, k * 20, levelProps[k]);
+		}
+
 		// once a frame per camera. toWorld: the school frame to world (rebuilt each frame by the caller: the floating origin moves the
 		// world). maxDistance: nothing farther is drawn (under water: FaunaWorld.FogFar, where the fog is complete).
 		public void Draw(Matrix4x4 toWorld, Camera camera, float maxDistance, int layer, ShadowCastingMode shadows)
 		{
 			if (camera == null) return;
+			if (drawnFrame != Time.frameCount) { drawnWas = drawnFrame == Time.frameCount - 1 ? drawn : toWorld; drawn = toWorld; drawnFrame = Time.frameCount; }
 			GeometryUtility.CalculateFrustumPlanes(camera, planes);
 			for (int k = 0; k < 6; k++) planeVecs[k] = new Vector4(planes[k].normal.x, planes[k].normal.y, planes[k].normal.z, planes[k].distance);
 			float pixel = camera.fieldOfView * Mathf.Deg2Rad / Mathf.Max(camera.pixelHeight, 1);   // radians a pixel covers

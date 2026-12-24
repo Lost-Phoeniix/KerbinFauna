@@ -47,16 +47,12 @@ namespace KerbinFauna
 							n = 0;
 						}
 				}
-			foreach (LiveHerd h in AllFlocks())
-			{
-				if (!h.flock.Moving) continue;
-				if (!any) { any = true; motion.SetRenderTarget(BuiltinRenderTextureType.MotionVectors); }
-				h.flock.Motion(motion);
-			}
+			void Aim() { if (!any) { any = true; motion.SetRenderTarget(BuiltinRenderTextureType.MotionVectors); } }
+			foreach (LiveHerd h in AllFlocks()) if (h.flock.Moving) { Aim(); h.flock.Motion(motion); }
+			foreach (LiveHerd h in herds) if (h.school != null && h.school.Moving) { Aim(); h.school.Motion(motion); }
 			if (any) motion.SetRenderTarget(BuiltinRenderTextureType.CameraTarget);
 		}
 
-		// shortcut: GPU fish have none (their fog hides most of it), when a school is seen to smear: the birds' way
 		static void MotionView(Camera cam)
 		{
 			if (cam != motionCam) return;

@@ -27,23 +27,14 @@ Shader "KerbinFauna/FishSchool"
 		#pragma target 4.5
 		#pragma only_renderers d3d11
 
-		#ifdef SHADER_TARGET_SURFACE_ANALYSIS   // the surface analysis compile has no structured buffers: stand-ins
-		float4 _Pos[1], _Vel[1]; float _Roll[1]; uint _Visible[1];
-		#else
-		StructuredBuffer<float4> _Pos;
-		StructuredBuffer<float4> _Vel;
-		StructuredBuffer<uint> _Visible;
-		StructuredBuffer<float> _Roll;   // its roll into the turn (FishSchool.compute)
-		#endif
-		float4x4 _ToWorld;   // school frame (x east, y north, z up) to world
-		float _Scale, _Wave, _Ahead;   // _Ahead: seconds since the last simulation step (FishSchool.Advance)
 		fixed4 _Color, _Belly, _Glow;
 		half _Gloss;
 		sampler2D _MainTex, _EmissionMap;
 		half _Cutoff;
-		float _Model, _GlowGain, _VisBase;   // _VisBase: where this draw's level starts in _Visible   // per draw (FishSchool): 1 for the species' own model, textured
+		float _Model, _GlowGain;   // per draw (FishSchool): 1 for the species' own model, textured
 		#include "UnderwaterFog.cginc"   // KSP's underwater fog
 		#include "Variety.cginc"   // each fish's own size and shade
+		#include "FishPose.cginc"
 
 		// the vertex works in world space already: identity object matrices
 		void setup()
@@ -64,31 +55,10 @@ Shader "KerbinFauna/FishSchool"
 		#else
 			uint fish = 0;
 		#endif
-			float4 p = _Pos[fish];
-			float4 vel = _Vel[fish];
-			float k = KFSize(fish); o.tint = KFTint(fish);
-			// between simulation steps: on along its velocity, the tail beat on at the compute shader's rate
-			p.xyz += vel.xyz * _Ahead;
-			vel.w += _Ahead * (1.5 + length(vel.xyz) / max(_Scale * k, 0.01) * 0.8);
-			float along = v.vertex.x + 0.5;   // from the shape, not the uv: the model's uv is its texture's
-			o.along = along; o.side = saturate(0.5 + v.vertex.z * 2.5); o.tex = v.texcoord.xy;
-			// local fish shape: x forward, y left, z up (metres before _Scale); the rear half swings in a travelling wave
-			float3 local = v.vertex.xyz * _Scale * k;
-			float rear = saturate(1 - along * 1.6);
-			local.y += sin(vel.w * 6.2832 - along * 7) * _Wave * _Scale * k * rear * rear;
-			float3 f = vel.xyz;
-			float fl = length(f);
-			f = fl > 1e-4 ? f / fl : float3(1, 0, 0);
-			float3 left = normalize(cross(float3(0, 0, 1), f) + float3(0, 1e-5, 0));
-			float3 up = cross(f, left);
-			// rolled a little into its turn: a silvery flank catches the light
-			float bank = _Roll[fish];
-			float cb = cos(bank), sb = sin(bank);
-			float3 l2 = left * cb - up * sb, u2 = up * cb + left * sb;
-			left = l2; up = u2;
-			float3 pos = p.xyz + f * local.x + left * local.y + up * local.z;
+			float3 pos, n;
+			KFFish(v.vertex.xyz, v.normal, fish, o.along, pos, n); o.tint = KFTint(fish);
+			o.side = saturate(0.5 + v.vertex.z * 2.5); o.tex = v.texcoord.xy;
 			v.vertex = mul(unity_WorldToObject, mul(_ToWorld, float4(pos, 1)));
-			float3 n = f * v.normal.x + left * v.normal.y + up * v.normal.z;
 			float3x3 m3 = (float3x3)_ToWorld;
 			n *= sign(determinant(m3));
 			v.normal = normalize(mul((float3x3)unity_WorldToObject, mul((float3x3)_ToWorld, n)));
@@ -120,5 +90,38 @@ Shader "KerbinFauna/FishSchool"
 		}
 		void fog(Input IN, SurfaceOutputStandard o, inout fixed4 color) { KFUnderwaterFog(IN.worldPos, color); }
 		ENDCG
+
+		// how each pixel of a fish moved since the last picture (FaunaWorld.Motion.cs): its way through the water, not its tail beat
+		Pass
+		{
+			Name "KFMOTION"
+			Tags { "LightMode" = "KFMotion" }
+			ZTest Always ZWrite Off
+			CGPROGRAM
+			#pragma vertex vert
+			#pragma fragment frag
+			#pragma multi_compile_instancing
+			#pragma instancing_options procedural:setup
+			#pragma target 4.5
+			#pragma only_renderers d3d11
+			#include "UnityCG.cginc"
+			#include "Variety.cginc"
+			#include "FishPose.cginc"
+			#include "Motion.cginc"
+			float4x4 _ToWorldWas; float _Since;   // the school's frame then; s since the last picture
+			void setup() { }
+			KFLook vert(appdata_full v)
+			{
+				UNITY_SETUP_INSTANCE_ID(v);
+				#ifdef UNITY_PROCEDURAL_INSTANCING_ENABLED
+				uint fish = _Visible[(uint)_VisBase + unity_InstanceID];
+				#else
+				uint fish = 0;
+				#endif
+				float along; float3 pos, n; KFFish(v.vertex.xyz, v.normal, fish, along, pos, n);
+				return KFMoved(mul(_ToWorld, float4(pos, 1)), mul(_ToWorldWas, float4(pos - _Vel[fish].xyz * _Since, 1)));
+			}
+			ENDCG
+		}
 	}
 }
