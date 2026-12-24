@@ -1,6 +1,7 @@
 // Glow algae: a bloom in the sea (MODEL bloom = its radius, m) lights up at night where the water is stirred. Each cell flashes once, for a
 // moment, and stays where it was: what swims through draws a streak of hundreds of short flashes behind it. Still water stays dark.
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using System.Globalization;
 using KerbinFauna.Logic;
@@ -45,11 +46,12 @@ namespace KerbinFauna
 				float speed = (float)VelocityOf(v).magnitude; Vector3d at = v.GetWorldPos3D();
 				if (v.mainBody != b || speed < 0.4f || (at - eye).magnitude > 8 * GlowReach || !v.Splashed && b.GetAltitude(at) > 0) continue;
 				float thick = Bloom(at); if (thick <= 0f) continue;
+				int wet = Math.Max(1, v.parts.Count(q => q != null && q.WaterContact));
 				foreach (Part part in v.parts)
 				{
 					if (part == null || !part.WaterContact && b.GetAltitude(part.transform.position) > 0) continue;
 					Collider hull = part.collider; Bounds box = hull != null ? hull.bounds : new Bounds(part.transform.position, Vector3.one);
-					float wide = Mathf.Max(box.extents.x, Mathf.Max(box.extents.y, box.extents.z)); int n = Count(Mathf.Min(speed * 18f * wide, 500f) * thick * dt);
+					float wide = Mathf.Max(box.extents.x, Mathf.Max(box.extents.y, box.extents.z)); int n = Count(Mathf.Min(speed * 18f * wide, 500f, 2000f / wet) * thick * dt);
 					for (int k = 0; k < n; k++)
 					{
 						Vector3 q = box.center + UnityEngine.Random.onUnitSphere * wide * 1.1f; if (hull != null && !(hull is MeshCollider mc && !mc.convex)) q = hull.ClosestPoint(q);

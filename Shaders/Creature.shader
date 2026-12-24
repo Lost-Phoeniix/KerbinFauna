@@ -32,7 +32,7 @@ Shader "KerbinFauna/Creature"
 		#include "UnderwaterFog.cginc"
 
 		sampler2D _MainTex, _EmissionMap;
-		fixed4 _Color, _EmissionColor;
+		fixed4 _Color, _EmissionColor; float _KFDay;   // _KFDay: 1 in full daylight, 0 at night (FaunaWorld.SkyLight)
 		half _Glossiness, _Metallic, _Cutoff;
 
 		UNITY_INSTANCING_BUFFER_START(Variety)
@@ -52,7 +52,7 @@ Shader "KerbinFauna/Creature"
 
 		struct Input
 		{
-			float2 uv_MainTex; float3 worldPos;
+			float2 uv_MainTex; float3 worldPos; float3 worldNormal;
 			#ifdef _BITTEN
 			float side : VFACE;
 			#endif
@@ -79,7 +79,7 @@ Shader "KerbinFauna/Creature"
 			#ifdef _BITTEN
 			// a plant eaten down: nothing above the plane, its edge in bites as wide as a mouth, browned
 			float4 cut = UNITY_ACCESS_INSTANCED_PROP(Variety, _Pose); float3 on = (IN.worldPos - unity_ObjectToWorld._m03_m13_m23) * 14, bite = abs(sin(on + float3(1, 2, 3)));
-			float under = cut.w - dot(cut.xyz, IN.worldPos) - 0.12 * bite.x * bite.y * bite.z; clip(under);
+			float under = cut.w - dot(cut.xyz, IN.worldPos) - 0.12 * bite.x * bite.y * bite.z - 0.16 * abs(sin(on.x * 0.31 + 0.7) * sin(on.z * 0.27 + on.y * 0.2)); clip(under);
 			o.Albedo *= lerp(half3(0.5, 0.36, 0.22), 1, smoothstep(0.005, 0.04, under));
 			#ifndef _ALPHATEST_ON
 			if (IN.side < 0)
@@ -98,9 +98,9 @@ Shader "KerbinFauna/Creature"
 			#ifdef _EMISSION
 			// the glow fades out from 30 to 60 m: further off a glowing patch is a pixel or two, white specks on a far herd (2026-12-10)
 			half nearGlow = saturate((60.0 - distance(IN.worldPos, _WorldSpaceCameraPos)) / 30.0);
-			o.Emission = tex2D(_EmissionMap, IN.uv_MainTex).rgb * _EmissionColor.rgb * nearGlow;
+			o.Emission = tex2D(_EmissionMap, IN.uv_MainTex).rgb * _EmissionColor.rgb * nearGlow * lerp(1, 0.08, _KFDay);
 			#endif
-			o.Emission += KFAmbient(o.Albedo);
+			o.Emission += KFAmbient(o.Albedo, IN.worldNormal);
 		}
 
 		void fog(Input IN, SurfaceOutputStandard o, inout fixed4 color) { KFUnderwaterFog(IN.worldPos, color); }

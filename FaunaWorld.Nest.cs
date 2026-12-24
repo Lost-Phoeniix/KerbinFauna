@@ -91,7 +91,7 @@ namespace KerbinFauna
 		void DrawNests(LiveHerd h, float dt, Camera cam)
 		{
 			if (cam == null || !NestMeshes(NestSize(h.sp))) return;
-			Vector3d eye = cam.transform.position, o = HerdWorld(h, 0, 0); if ((AnimalWorld(h, 0) - eye).magnitude > 1500) return;
+			Vector3d eye = cam.transform.position, o = HerdWorld(h, 0, 0); if ((AnimalWorld(h, 0) - eye).magnitude > 1500) { foreach (Nest q in h.nests) Unsolid(q); return; }
 			Vector3d up = (o - h.body.position).normalized; Matrix4x4 frame = SchoolFrame(h); Vector4 east = frame.GetColumn(0), north = frame.GetColumn(1), high = frame.GetColumn(2);
 			float day = Mathf.Clamp01((float)h.herd.Daylight * 3f), share = 0.12f + 0.88f * day; bool built = false;
 			for (int i = 0; i < h.nests.Length; i++)

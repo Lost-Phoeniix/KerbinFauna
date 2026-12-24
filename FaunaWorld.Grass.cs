@@ -131,7 +131,7 @@ namespace KerbinFauna
 		{
 			Vector3[] v = whole.vertices, n = whole.normals; Vector4[] t = whole.tangents; Vector2[] uv = whole.uv; float top = Mathf.Max(whole.bounds.max.y, 1e-4f);
 			float size = Mathf.Max(whole.bounds.size.x, whole.bounds.size.z, 1e-4f);
-			var high = new float[v.Length]; for (int i = 0; i < v.Length; i++) high[i] = v[i].y - top * left * (0.75f + 0.5f * Mathf.PerlinNoise(v[i].x / size * 9f + 20f, v[i].z / size * 9f + 20f));
+			var high = new float[v.Length]; for (int i = 0; i < v.Length; i++) high[i] = v[i].y - top * left * (0.75f + 0.5f * Mathf.PerlinNoise(v[i].x / size * 9f + 20f, v[i].z / size * 9f + 20f) + 0.25f * Mathf.Sin(v[i].x / size * 40f + v[i].z / size * 27f));   // slanting across each blade
 			List<Crop.Corner> to = Crop.Below(whole.triangles, high); var m = new Mesh { name = whole.name + " bitten", indexFormat = IndexFormat.UInt32 };
 			m.vertices = to.Select(k => v[k.A] + (v[k.B] - v[k.A]) * k.OnB + (v[k.C] - v[k.A]) * k.OnC).ToArray();
 			if (n.Length == v.Length) m.normals = to.Select(k => (n[k.A] + (n[k.B] - n[k.A]) * k.OnB + (n[k.C] - n[k.A]) * k.OnC).normalized).ToArray();

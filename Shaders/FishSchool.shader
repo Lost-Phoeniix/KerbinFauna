@@ -45,7 +45,7 @@ Shader "KerbinFauna/FishSchool"
 		#endif
 		}
 
-		struct Input { float along; float side; float2 tex; float3 worldPos; float3 tint; };
+		struct Input { float along; float side; float2 tex; float3 worldPos; float3 worldNormal; float3 tint; };
 
 		void vert(inout appdata_full v, out Input o)
 		{
@@ -77,7 +77,7 @@ Shader "KerbinFauna/FishSchool"
 				o.Emission = eye ? 0 : tex2D(_EmissionMap, IN.tex).rgb * _GlowGain;
 				o.Smoothness = eye ? 0.95 : _Gloss;
 				o.Metallic = 0.1;
-				o.Emission += KFAmbient(o.Albedo);
+				o.Emission += KFAmbient(o.Albedo, IN.worldNormal);
 				return;
 			}
 			float belly = saturate((0.35 - IN.side) * 4);
@@ -86,7 +86,7 @@ Shader "KerbinFauna/FishSchool"
 			o.Emission = _Glow.rgb * stripe;
 			o.Smoothness = lerp(_Gloss, 0.85, belly);   // a wet, silvery flank and belly: they flash as the fish roll
 			o.Metallic = lerp(0.1, 0.45, belly);
-			o.Emission += KFAmbient(o.Albedo);
+			o.Emission += KFAmbient(o.Albedo, IN.worldNormal);
 		}
 		void fog(Input IN, SurfaceOutputStandard o, inout fixed4 color) { KFUnderwaterFog(IN.worldPos, color); }
 		ENDCG

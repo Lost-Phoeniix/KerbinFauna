@@ -24,7 +24,7 @@ namespace KerbinFauna
 		{
 			Camera cam = FlightCamera.fetch != null ? FlightCamera.fetch.mainCamera : null;
 			if (cam == null) return;
-			if (!FaunaParams.Sounds()) { Hush(); return; }
+			if (!FaunaParams.Sounds() || MapView.MapIsEnabled) { Hush(); return; }
 			Vector3d ear = cam.transform.position;
 			for (int k = 0; k < voices.Length; k++)
 			{
@@ -39,8 +39,7 @@ namespace KerbinFauna
 			{
 				Dictionary<string, SoundDef> s = h.sp.Sounds;
 				if (s.Count == 0) continue;
-				bool swarm = h.school != null || h.flock != null, scared = h.herd.ThreatTimer > 0 || h.flock != null && h.flockWas == BirdFlock.Mode.Landed && h.flock.Now == BirdFlock.Mode.Flying;
-				if (h.flock != null) h.flockWas = h.flock.Now;
+				bool swarm = h.school != null || h.flock != null, scared = h.herd.ThreatTimer > 0 || h.flock != null && h.flock.Scared;
 				if (scared && !h.scared) Play(h, One(h), "alarm", ear);
 				else if (!scared && h.herd.Awake && soundRng.NextDouble() < dt * Sounds.CallRate(h.herd.Daylight) * (swarm ? 10 : 1) * TestCalls) Play(h, One(h), "call", ear);
 				h.scared = scared;

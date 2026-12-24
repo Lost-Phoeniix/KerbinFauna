@@ -9,9 +9,10 @@ namespace KerbinFauna
 	// What a wildlife camera can photograph (FieldCamera.cs asks; Logic/Photo.cs judges the shot).
 	public sealed partial class FaunaWorld
 	{
-		internal struct Subject { public SpeciesDef sp; public Vector3d at; public double size; public bool alert; public Moment moment; }
+		internal struct Subject { public SpeciesDef sp; public Vector3d at; public double size; public bool alert, many; public Moment moment; }
 
-		IEnumerable<LiveHerd> AllFlocks() => herds.Concat(swarms.SelectMany(w => w.flocks).Select(g => g.frame)).Where(h => h != null && h.flock != null);
+		IEnumerable<LiveHerd> Passing() => swarms.SelectMany(w => w.flocks).Select(g => g.frame).Where(h => h != null && h.flock != null);   // the migrating flocks: no herds
+		IEnumerable<LiveHerd> AllFlocks() => herds.Where(h => h.flock != null).Concat(Passing());
 		IEnumerable<LiveHerd> Flocks() => AllFlocks().Where(h => !Put(h));   // photos and tests: a flock put here by hand counts for nothing
 
 		/// <summary>Everything within range of eye: each animal at its middle, sized by its biggest dimension; each GPU flock as its centre.</summary>
@@ -21,7 +22,14 @@ namespace KerbinFauna
 			double r2 = range * range;
 			foreach (LiveHerd h in herds)
 			{
-				if (h.school != null || h.flock != null || h.body != FlightGlobals.currentMainBody || Put(h)) continue;   // schools: under water, not photographed; flocks below
+				if (OnRails && !h.sp.Plant) continue;   // not drawn, not photographed
+				if (h.flock != null || h.body != FlightGlobals.currentMainBody || Put(h)) continue;   // flocks below
+				if (h.school != null)   // as a flock, but only from under water and near: it can't be seen through the waves
+				{
+					Vector3d m = (Vector3d)SchoolFrame(h).MultiplyPoint3x4(h.school.Centre);
+					if (h.body.GetAltitude(eye) < 0 && (m - eye).sqrMagnitude <= Math.Min(r2, 100 * 100)) into.Add(new Subject { sp = h.sp, at = m, size = 10, many = true, alert = h.herd.ThreatTimer > 0, moment = Moment.None });
+					continue;
+				}
 				Herd hd = h.herd;
 				if (h.colony != null)
 				{
@@ -39,24 +47,25 @@ namespace KerbinFauna
 				if ((d - up * Vector3d.Dot(d, up)).magnitude > range + hd.S.Range + 500) continue;   // the whole herd is out of reach
 				double size = Math.Max(h.sp.Height, Math.Max(h.sp.Length, h.sp.Width));
 				int fleeing = 0;   // a stampede is a land herd's (fliers fleeing take off: no stampede)
-				if (h.sp.Stats.Medium == Medium.Land) foreach (Animal a in hd.A) if (a.Alive && a.State == AnimalState.Flee) fleeing++;
+				if (h.sp.Stats.Medium == Medium.Land && h.trails == null) foreach (Animal a in hd.A) if (a.Alive && a.State == AnimalState.Flee) fleeing++;
 				for (int i = 0; i < hd.A.Length; i++)
 				{
 					if (!hd.A[i].Alive) continue;
-					Vector3d p = AnimalWorld(h, i) + up * (h.sp.Height / 2 * SizeOf(h, i));
+					double tall = SizeOf(h, i) * (h.sp.Plant ? Grown(h, i) : 1);   // a plant eaten down is that small
+					Vector3d p = AnimalWorld(h, i) + up * (h.sp.Height / 2 * tall);
 					if ((p - eye).sqrMagnitude > r2) continue;
 					AnimalState s = hd.A[i].State;
-					into.Add(new Subject { sp = h.sp, at = p, size = size * SizeOf(h, i), alert = hd.ThreatTimer > 0 || s == AnimalState.Alert || s == AnimalState.Flee, moment = h.sp.Unique ? Moment.OnlyOne : i == h.rare ? Moment.Rare : hd.Duelling(i) ? Moment.Duel : hd.AtHunter(i) ? Moment.Mobbing : Photo.MomentOf(s, fleeing) });   // the rare one, the only one: their own moments
+					into.Add(new Subject { sp = h.sp, at = p, size = size * tall, alert = hd.ThreatTimer > 0 || s == AnimalState.Alert || s == AnimalState.Flee, moment = h.sp.Unique ? Moment.OnlyOne : i == h.rare ? Moment.Rare : hd.Duelling(i) ? Moment.Duel : hd.AtHunter(i) ? Moment.Mobbing : Photo.MomentOf(s, fleeing, hd.A[i].Onto) });   // the rare one, the only one: their own moments
 				}
 			}
-			foreach (LiveHerd h in Flocks())
+			if (!OnRails) foreach (LiveHerd h in Flocks())
 			{
 				if (h.body != FlightGlobals.currentMainBody || h.flock.Alive == 0) continue;
 				Vector3d c = (Vector3d)SchoolFrame(h).MultiplyPoint3x4(h.flock.Centre);
-				// shortcut: a flock counts as one 10 m subject at its centre, calm; upgrade when flocks are photographed as birds (GPU readback of a few positions)
+				// shortcut: a flock counts as one subject at its centre, as wide as its thick middle; upgrade when flocks are photographed as birds (GPU readback of a few positions)
 				// a migrating swarm's flock (not one of the herds); a roost lifting: flying again with part of it still on its perches
 				Moment m = !herds.Contains(h) ? Moment.Migration : h.flock.Now == BirdFlock.Mode.Flying && h.flock.Grounded > 0 && h.flock.Grounded < h.flock.Alive ? Moment.RoostLifting : Moment.None;
-				if ((c - eye).sqrMagnitude <= r2) into.Add(new Subject { sp = h.sp, at = c, size = 10, alert = false, moment = m });
+				if ((c - eye).sqrMagnitude <= r2) into.Add(new Subject { sp = h.sp, at = c, size = Math.Max(10, 1.2 * h.flock.Width), many = true, alert = h.flock.Scared || h.herd?.ThreatTimer > 0, moment = m });
 			}
 		}
 	}

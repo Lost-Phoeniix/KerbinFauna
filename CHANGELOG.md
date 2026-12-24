@@ -2,39 +2,48 @@
 
 ## 1.3.0 (not released)
 
-- Grazing animals stay in one spot longer and move on a few steps at a time. They used to walk about three quarters of the time.
-- Animals far off graze too, each at its own pace. They used to stand like statues.
-- Something that stays near is stared at once. After that the animals feed again and look up at it in turns, until it comes nearer.
-- Hunters stand next to each other at a kill, no longer inside one another, and don't all stop eating at the same moment.
-- Calm animals turn slowly.
-- Less work each frame: herds far off are worked out less often, the ground under a herd is looked up once, and a full scene no longer
-  stutters every second.
-- Big land herds live in families: four or five clumps with open ground between them, that wander apart and meet again, and lie down for the night one family after the other.
-- Some kinds have small groups a few hundred metres round the big herd (`groups` in a species file).
-- Kinds no longer live everywhere in their biome: each is missing from some parts and denser in others (`provinces`). Within 60 km of the Space Center everything is still there. "Why don't I see it?" says so.
-- New homes and numbers for 38 kinds: slopes, heights and latitudes that fit each one.
-- Kerbin's animals have relatives on Duna, Eve and Laythe: 19 new kinds with homes, sizes and gravity of their own.
-- Animals of land and water: the mudknuckle rests on the beach, feeds in the sea and bolts into it, the wallowback wades in the shallows.
-- The Bandpaddle, a new swimmer.
-- Glow algae: on some nights the sea flashes blue wherever a craft, a Kerbal or a fish stirs it.
-- A rover or a landing craft pushes land animals aside, over 10 m/s it kills them. A parked craft is walked round.
-- Hunters and some birds find bodies and feed on them, also those a craft left behind.
-- Herds eat their feeding grounds down in turns. With Parallax Continued its grass is bitten off there, torn tops and all, and grows back in weeks.
-- Plants: six kinds of their own on Kerbin and Eve. Striders, quillsnouts, bulb beetles, rustrunners and lampbeetles feed on them. A stand is bitten off lower and lower while the herd is there and grows back when it has moved on.
-- Hornlings, ant-like and as long as a hand, live in hollowhorns in the desert and walk their trails from there by day.
-- Animals further off move smoothly. They used to jump between a few still poses. With Scatterer's temporal anti-aliasing they, flocks and fish schools no longer smear when they move.
-- Two of a herd measure each other now and then: head to head, side by side, until the smaller one gives in and trots off. Mostly at dawn and dusk.
-- Striders, mossbacks, quillsnouts, bloatbacks, knuckletoads and rustrunners have young. They keep to their mothers, lie beside them at night and chase each other at dawn and dusk.
-- One of a herd stands guard on high ground, and the others feed with fewer glances. The guard changes every few minutes.
-- A few birds of a flock fly up at a hunter that has come down low and dive at its back until it leaves.
-- Two new photo moments: a duel, and a hunter driven off.
-- The creature editor makes plants too (any `.glb` without animations), and has controls for what a grazer feeds on, living at a plant,
-  living on land and in water, great gatherings, small groups round a herd, missing in some regions and coming down to the dead.
-- Runners raise dust on dry ground, and swimmers and waders splash.
-- A few plains hold a gathering: more than a thousand striders, many herds side by side.
-- From an aircraft: land animals are there up to 5 km over the ground and further out, the giants from 10 km. Far ones are drawn a little larger than life, those too
-  small for a model as a soft dot with a shadow. A herd of small animals can still not be made out from more than about 2 km.
-- Bird models repaired: gyrewing (another model), dunewing, sailcrest, duskvane, emberkite and plumebeak. New clips for standing, landing and feeding.
+Settings: the page now has three columns. In existing saves the switches that moved (sounds, shadows, photography, rare
+colours, bird strikes and the other craft settings) are back at their defaults once; set them again if you had changed them.
+
+### New
+- Animals on other worlds: 20 relatives of Kerbin's species on Duna, Eve and Laythe, each with a home and a size of its own.
+- Plants: five on Kerbin, one on Eve. Big herds feed on them and bite them off. They grow back when the herd has moved on.
+- Beach animals: the Mudknuckle and the Saltclaw rest on land and feed in the sea, the Wallowback wades in the shallows.
+- Hornlings, as long as a hand, live in hollowhorns in the desert and walk their trails by day.
+- The Bandpaddle, a new swimmer, and glow algae: at night the sea flashes blue where something stirs it.
+- The Gathering: on a few plains more than a thousand Striders stand together.
+
+### What animals do
+- Big herds live in families that wander apart and meet again. Some have small groups round them.
+- Six species have young that keep to their mothers. Some keep a lookout on high ground. Two of a herd now and then fight a duel.
+- Birds drive off a hunter of the air that comes down low.
+- Hunters and some birds find dead animals and feed on them.
+- Animals stare at something that comes near and stays. After a while they feed again and look up at it in turns.
+- Grazing animals stay in one spot longer, and those far off graze too.
+- Herds eat their feeding grounds down in turns. With Parallax Continued its grass is bitten short there and grows back in weeks.
+- Many species are missing from some regions of their biome. Within 60 km of the Space Center all of them live.
+
+### Craft and photos
+- A rover or a landing craft pushes animals aside, and kills them over 10 m/s.
+- Animals can be seen from the air: up to 5 km above the ground, the giants from 10 km.
+- Two new photo moments: a duel, and a hunter driven off. A hunt counts only while the hunter has prey in sight.
+- The Bestiary has a page for each world with what you found on top, and a line about each species you photographed.
+- The paw button in flight ("Find animals") starts with the nearest animals and shows the way to them.
+- The Field Camera comes earlier in the tech tree (Space Exploration). A Kerbal's photo is sent or brought home by craft.
+- A parked craft and a Kerbal standing still no longer scare birds and fish.
+
+### Looks
+- Six birds repaired, the Gyrewing with a new model. New animations for standing, landing and feeding.
+- Animals far off move smoothly, and no longer smear with Scatterer's temporal anti-aliasing.
+- Runners raise dust, swimmers and waders splash.
+- Animals are lit like the ground they stand on, also with the Deferred mod, and glowing skin glows only in the dark.
+- Large scenes run faster and no longer stutter every second.
+
+### For creators
+- The editor makes plants, and has controls for everything new above.
+- `description` in a species file: a line for its card in the Bestiary.
+- Species files: `groups`, `provinces`, `young`, `duels`, `lookout`, `gathering`, `eats`, `eatenBy`, `livesAt`, `trails`, `waterDepth`,
+  `swimSpeed`, `draft`, `sinks`, `scavenger`.
 
 ## 1.2.0 "Living herds"
 

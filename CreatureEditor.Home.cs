@@ -102,16 +102,16 @@ namespace KerbinFauna
 			void HomeTab()
 			{
 				bool air = node.GetValue("medium") == "air", water = node.GetValue("medium") == "water", one = node.GetValue("unique") == "true";
-				if (Nesting) { GUILayout.Label("It lives wherever " + node.GetValue("livesAt") + " grows" + (worlds.Length > 0 ? ": " + worlds : "") + ". There is nothing to choose here. To give it a home of its own, take that plant off under Behaviour.", good); return; }
+				if (Nesting) { GUILayout.Label("It lives wherever " + TitleOf(node.GetValue("livesAt")) + " grows" + (worlds.Length > 0 ? ": " + worlds : "") + ". There is nothing to choose here. To give it a home of its own, take that plant off under Behaviour.", good); return; }
 				ConfigNode any = node.GetNodes("HABITAT").FirstOrDefault(n => !n.HasValue("body")), t = any ?? new ConfigNode("HABITAT"); HashSet<string> noted = Noted();
-				GUILayout.Label(worlds.Length > 0 ? "It lives on: " + worlds : noRoom.Count > 0 ? Cramped() : (one || node.GetNode("HABITAT") == null ? "It has no home yet. " : "This home hardly suits it. ") + (one ? "Click the map to give it its spot." : Wet ? "Choose \"ocean\" below, or tick a world with an ocean." : "Choose a landscape below, or tick a world."), worlds.Length > 0 ? good : warn);
+				GUILayout.Label(worlds.Length > 0 ? "It lives on: " + worlds : noRoom.Count > 0 ? Cramped() : (one || node.GetNode("HABITAT") == null ? "It has no home yet. " : "It can't live in this home. ") + (one ? "Click the map to give it its spot." : Wet ? "Choose \"ocean\" below, or tick a world with an ocean." : "Choose a landscape below, or tick a world."), worlds.Length > 0 ? good : warn);
 				CelestialBody shown = Worlds().FirstOrDefault(b => b.bodyName == looking) ?? Worlds().FirstOrDefault(b => livesOn.Contains(b.bodyName) && b.hasSolidSurface) ?? Worlds().FirstOrDefault(b => b.isHomeWorld);
 				if (shown != null) Map(shown);
 				if (shown != null && looking == shown.bodyName) WorldPart(shown, one, water);
 				if (!one)
 				{
 					Head("Landscapes");
-					GUILayout.Label("It lives in these on every world that has them. For now that is " + string.Join(", ", Nodes("FAUNA_BIOMES").Select(n => n.Get("body")).Distinct().ToArray()) + ". The grey ones are on no world you have installed.", small);
+					GUILayout.Label("It lives in these landscapes on every world that has them. Now that is: " + string.Join(", ", Nodes("FAUNA_BIOMES").Select(n => n.Get("body")).Distinct().ToArray()) + ". No world you have installed has the grey ones.", small);
 					string[] kinds = Kinds(Listed(t, "tags")); Color was = GUI.backgroundColor; if (Time.unscaledTime < lit) GUI.backgroundColor = Color.Lerp(was, new Color(1f, 0.65f, 0.15f), 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 8f));
 					for (int i = 0; i < kinds.Length; i += 4)
 					{
@@ -128,16 +128,19 @@ namespace KerbinFauna
 				}
 
 				Head("Worlds");
-				GUILayout.Label(one ? "One spot on each world you like: open the world, then click its map." : "Tick a world to let it live there whatever its landscapes are. \"Open\" shows its map and settings.", small);
+				GUILayout.Label(one ? "One spot on each world you like: press \"Show\", then click the map." : "Tick a world to let it live there whatever its landscapes are. \"Show\" opens its map and settings.", small);
 				foreach (CelestialBody b in Worlds().Where(w => !w.isStar))   // a sun: nothing lives in it
 				{
 					ConfigNode own = HomeOn(b); List<ConfigNode> spots = SpotsOn(b); bool lives = own != null || spots.Count > 0, open = looking == b.bodyName;
 					GUILayout.BeginHorizontal();
 					GUI.enabled = b.hasSolidSurface || air || lives;   // no ground: fliers only, in its air
-					bool ticked = GUILayout.Toggle(lives, " " + Called(b), GUILayout.Width(120));
-					if (ticked != lives) next = () => { if (!ticked) { if (own != null) node.RemoveNode(own); foreach (ConfigNode s in spots) node.RemoveNode(s); } else if (one) { looking = b.bodyName; scroll.y = 0f; status = "Now click the map to give it its spot on " + Called(b) + "."; } else Settle(b); };
-					bool full = noRoom.Contains(b.bodyName); GUILayout.Label(full ? "no place there fits its limits" : !lives && livesOn.Contains(b.bodyName) ? "already, by its landscapes" : About(b), full ? warn : small);
-					if (GUILayout.Button(open ? "Close" : "Open", quiet, GUILayout.Width(52))) next = () => { looking = open ? null : b.bodyName; if (!open) scroll.y = 0f; };
+					bool byLand = !lives && livesOn.Contains(b.bodyName), usable = GUI.enabled, ticked = lives;   // byLand: its landscapes are there, so the lamp is lit; a home of its own is under "Show"
+					GUI.enabled = usable && !byLand;
+					if (one) GUILayout.Label(Called(b), GUILayout.Width(120)); else ticked = GUILayout.Toggle(lives || byLand, " " + Called(b), GUILayout.Width(120)) && !byLand;
+					GUI.enabled = usable;
+					if (ticked != lives) next = () => { if (!ticked) { if (own != null) node.RemoveNode(own); foreach (ConfigNode s in spots) node.RemoveNode(s); } else Settle(b); };
+					bool full = noRoom.Contains(b.bodyName); GUILayout.Label(full ? "no place there fits its limits" : byLand ? "lives here by its landscapes" : one && lives ? "its spot is set" : About(b), full ? warn : small);
+					if (GUILayout.Button(open ? "Hide" : "Show", quiet, GUILayout.Width(52))) next = () => { looking = open ? null : b.bodyName; if (!open) scroll.y = 0f; };
 					GUI.enabled = true;
 					GUILayout.EndHorizontal();
 					if (lives && air && !b.atmosphere) GUILayout.Label(Called(b) + " has no air to fly in. It will fly there all the same.", warn);
@@ -170,7 +173,7 @@ namespace KerbinFauna
 					if (spots.Count > 0 && GUILayout.Button("Only at the spots below", quiet)) next = () => node.RemoveNode(own);
 				}
 				else if (!one && (b.hasSolidSurface || node.GetValue("medium") == "air") && GUILayout.Button("Let it live all over " + Called(b), quiet)) next = () => Settle(b);
-				if (b.hasSolidSurface) GUILayout.Label(one ? "Its spot: click the map above." : "Spots: a herd that is always at the same place. Click the map above to add one.", small);
+				if (b.hasSolidSurface) GUILayout.Label(one ? "Its spot: click the map above." : "Spots: a " + Crowd + " that is always at the same place. Click the map above to add one.", small);
 				foreach (ConfigNode s in spots)
 				{
 					double[] v = Catalogue.Vec(s.GetValue("spot")); if (v == null || v.Length != 3) continue;
@@ -198,11 +201,11 @@ namespace KerbinFauna
 					else if (high) Range("Lowest", "Highest", h, "minHeight", "maxHeight", Top(b) * 0.2f, Top(b) * 0.3f, 0f, Top(b), " m");
 					if (high) Heights(h, b);
 				}
-				Slide("How common", h, "density", 0.1f, 0.005f, 1f, "", true);
+				Slide("How common", h, "density", 0.1f, 0.005f, 1f, " per km²", true);
 				float within = F(h, "density", 0.1f) * Mathf.PI * (float)(spawnRadius * spawnRadius / 1e6);   // one roll per km² and species: 1 is the most
-				GUILayout.Label(within < 0.95f ? "Rare: you find a herd at about one in " + Mathf.Max(2, Mathf.Round(1f / within)) + " places." : "About " + Mathf.Round(within) + (Mathf.Round(within) == 1f ? " herd" : " herds") + " near you at any time.", small);
+				if (livesOn.Count > 0) GUILayout.Label(within < 0.95f ? "Rare: you find a " + Crowd + " at about one in " + Mathf.Max(2, Mathf.Round(1f / within)) + " places." : "About " + Mathf.Round(within) + " " + (Mathf.Round(within) == 1f ? Crowd : Crowd == "school" ? "schools" : Crowd + "s") + " near you at any time.", small);
 				string[] all = { "minAltitude", "maxAltitude", "minSlope", "maxSlope", "maxCoast", "launchSites", "minLatitude", "maxLatitude" }; int set = all.Count(k => h.HasValue(k) && !(water && k == "maxAltitude"));   // a swimmer's is worked out from its depth
-				if (!Fold("limits", "Limits: height, slope, coast, latitude" + (set > 0 ? " (" + set + " set)" : ""))) return;
+				if (!Fold("limits", (water ? "Limits: latitude" : "Limits: height, slope, coast, latitude") + (set > 0 ? " (" + set + " set)" : ""))) return;
 				if (!water && b?.hasSolidSurface != false)
 				{
 					if (node.GetValue("seaFloor") == "true") Range("Deepest", "Shallowest", h, "minAltitude", "maxAltitude", -1000f, -2f, -1000f, -2f, " m");
@@ -211,7 +214,7 @@ namespace KerbinFauna
 					bool coast = h.HasValue("maxCoast");
 					if (Switch("Only near the sea", coast) != coast) next = () => { if (coast) h.RemoveValue("maxCoast"); else h.SetValue("maxCoast", "2000", true); };
 					if (coast) Slide("Distance to the sea", h, "maxCoast", 2000f, 100f, 20000f, " m", true);
-					Flag("At the space centre too", h, "launchSites");
+					Flag("At the Space Center too", h, "launchSites");
 				}
 				Range("Latitude from", "Latitude to", h, "minLatitude", "maxLatitude", 0f, 90f, 0f, 90f, "°");
 			}

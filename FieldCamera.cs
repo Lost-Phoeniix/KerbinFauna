@@ -97,13 +97,13 @@ namespace KerbinFauna
 			ScienceExperiment exp = ResearchAndDevelopment.Instance != null ? ResearchAndDevelopment.GetExperiment(ExperimentId) : null;
 			if (exp == null)   // sandbox: no science, the Bestiary keeps it
 			{
-				ScreenMessages.PostScreenMessage("Photographed: " + sp.Title + (moment != Moment.None ? ", " + Photo.MomentTitle[(int)moment] : "") + ". It is in the Bestiary now.", 4f, ScreenMessageStyle.UPPER_CENTER);
+				ScreenMessages.PostScreenMessage("Photographed: " + sp.Title + (moment != Moment.None ? ", " + Photo.MomentTitle[(int)moment] : "") + ".", 4f, ScreenMessageStyle.UPPER_CENTER);
 				Destroy(picture);
 				return;
 			}
-			Store(Subject(exp, sp, b, Half), (float)Photo.DataAmount(dataQuality, alert), picture, note, "a picture of the " + sp.Title, 0.8f);
+			Store(Subject(exp, sp, b, Half), (float)Photo.DataAmount(dataQuality, alert), picture, note, "a photo of the " + sp.Title, 0.8f);
 			// a moment: one more subject of its own with the same picture, its dialog left of the frame; not halved (a stampede is alarm)
-			if (moment != Moment.None) Store(MomentSubject(exp, moment, b), dataQuality, Instantiate(picture), note, "a picture of " + Photo.MomentTitle[(int)moment], 0.2f);
+			if (moment != Moment.None) Store(MomentSubject(exp, moment, b), dataQuality, Instantiate(picture), note, "a photo of " + Photo.MomentTitle[(int)moment], 0.2f);
 		}
 
 		// keeps the shot as this subject's data unless the camera holds as good a one (then the picture goes); the results dialog at x
@@ -112,7 +112,7 @@ namespace KerbinFauna
 			ScienceData had = photos.Find(d => d.subjectID == subject.id);
 			if (had != null && had.dataAmount >= amount)
 			{
-				ScreenMessages.PostScreenMessage("The camera already holds as good " + what + ".", 4f, ScreenMessageStyle.UPPER_CENTER);
+				ScreenMessages.PostScreenMessage("This shot is no better than the one in the camera (" + what + ").", 4f, ScreenMessageStyle.UPPER_CENTER);
 				Destroy(picture);
 				return;
 			}
@@ -143,11 +143,11 @@ namespace KerbinFauna
 		[KSPEvent(guiActive = true, guiName = "Review photos", active = false)]
 		public void Review() => ReviewData();
 
-		[KSPEvent(guiActive = false, guiActiveUnfocused = true, externalToEVAOnly = true, unfocusedRange = 1.5f, guiName = "Take photos", active = false)]
+		[KSPEvent(guiActive = false, guiActiveUnfocused = true, externalToEVAOnly = true, unfocusedRange = 1.5f, guiName = "Collect photos", active = false)]
 		public void TakePhotos()
 		{
 			ModuleScienceContainer box = FlightGlobals.ActiveVessel.FindPartModuleImplementing<ModuleScienceContainer>();
-			if (box != null && box.StoreData(new List<IScienceDataContainer> { this }, false)) ScreenMessages.PostScreenMessage("Photos taken.", 3f, ScreenMessageStyle.UPPER_LEFT);
+			if (box != null && box.StoreData(new List<IScienceDataContainer> { this }, false)) ScreenMessages.PostScreenMessage("Photos collected.", 3f, ScreenMessageStyle.UPPER_LEFT);
 			Refresh();
 		}
 
@@ -350,7 +350,7 @@ namespace KerbinFauna
 		}
 		void OnGUI()
 		{
-			if (cam != null && cam.Ready && FieldCameraView.Active == null && GUI.Button(FieldCameraView.GUIArea(), "Camera view")) FieldCameraView.Toggle(cam);
+			if (cam != null && cam.Ready && FieldCameraView.Active == null && FieldCameraView.Button("Camera view")) FieldCameraView.Toggle(cam);
 		}
 	}
 
@@ -388,7 +388,7 @@ namespace KerbinFauna
 		public static void Toggle(ModuleFaunaCamera m)
 		{
 			if (view != null && view.cam == m) { Destroy(view.gameObject); return; }
-			if (!m.Ready) { ScreenMessages.PostScreenMessage("The camera does not respond.", 3f, ScreenMessageStyle.UPPER_CENTER); return; }
+			if (!m.Ready) { ScreenMessages.PostScreenMessage("This camera can't be used here.", 3f, ScreenMessageStyle.UPPER_CENTER); return; }
 			if (view == null) view = new GameObject("KerbinFauna camera view").AddComponent<FieldCameraView>();
 			view.cam = m; view.inside = m is ModuleFaunaWindowCamera;
 			if (view.inside && view.seat == null) { view.seat = InternalCamera.Instance; view.seatPitch = view.seat.minPitch; view.seat.minPitch = Mathf.Min(view.seatPitch, -60f); }   // up to the window over the instruments (the seat's own limit is 30 degrees)
@@ -404,7 +404,7 @@ namespace KerbinFauna
 			{
 				bool drag = Input.GetMouseButton(1);
 				if (!inside) cam.Steer(drag ? Input.GetAxis("Mouse X") : 0f, drag ? Input.GetAxis("Mouse Y") : 0f, GameSettings.AXIS_MOUSEWHEEL.GetAxis());
-				if (Input.GetMouseButtonDown(0) && !GUIArea().Contains(new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y))) Shoot();   // not the click on "Leave camera"
+				if (Input.GetMouseButtonDown(0) && !FlightDriver.Pause && !GUIArea().Contains(new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y))) Shoot();   // not the click on "Leave camera"
 			}
 			if (Input.GetKeyDown(exitKey)) { Destroy(gameObject); return; }
 			if (!cam.Eye(out eye, out look)) return;
@@ -433,7 +433,7 @@ namespace KerbinFauna
 			foreach (FaunaWorld.Subject s in subjects)
 			{
 				Vector3 at = s.at, local = inv * (at - eye);
-				var c = new PhotoCandidate { Species = s.sp.Title, Distance = local.z, Alert = s.alert, Moment = s.moment };
+				var c = new PhotoCandidate { Species = s.sp.Title, Distance = local.z, Alert = s.alert, Moment = s.moment, Many = s.many };
 				if (local.z > 0.1f)
 				{
 					c.X = 0.5 + local.x / (2 * local.z * tanH * aspect);
@@ -495,8 +495,8 @@ namespace KerbinFauna
 			LastSpecies = best >= 0 ? subjects[best].sp : null;
 			LastShot = best >= 0 ? cands[best] : default;
 			LastMoment = moment;
-			LastLine = best >= 0 ? "Photographed: " + cands[best].Species + (cands[best].Alert ? " (it had seen you)" : "") + (moment != Moment.None ? ", and " + Photo.MomentTitle[(int)moment] + "!" : "") : "No subject: " + hint;
-			ScreenMessages.PostScreenMessage(LastLine, 4f, ScreenMessageStyle.UPPER_CENTER);
+			LastLine = best >= 0 ? "Photographed: " + cands[best].Species + (cands[best].Alert ? " (it had seen you)" : "") + (moment != Moment.None ? ", and " + Photo.MomentTitle[(int)moment] + "!" : "") : "No photo: " + hint;
+			// said on screen by the hint, the results window or, in Sandbox, by Record
 			Debug.Log("[KerbinFauna] photo: " + LastLine + (best >= 0 ? ", " + (LastShot.HeightFrac * 100).ToString("F0", CultureInfo.InvariantCulture) + " % of the frame at " + LastShot.Distance.ToString("F0", CultureInfo.InvariantCulture) + " m" : ""));
 		}
 
@@ -534,9 +534,9 @@ namespace KerbinFauna
 			CelestialBody b = cam.vessel.mainBody;
 			string biome = ScienceUtil.GetExperimentBiome(b, b.GetLatitude(s.at), b.GetLongitude(s.at));
 			CultureInfo ci = CultureInfo.InvariantCulture;
-			return s.sp.Title + ", " + b.bodyName + " " + biome + ", " + c.Distance.ToString("F0", ci) + " m, " + cam.Zoom.Power.ToString("0.0", ci) + "x zoom. "
-				+ (s.alert ? "It had already seen us: head up, ready to bolt. A calm shot would tell more." : "Calm, going about its day: it never knew we were there.")
-				+ (moment != Moment.None ? " Caught on the picture: " + Photo.MomentTitle[(int)moment] + "." : "");
+			return s.sp.Title + ", " + b.bodyName + " " + biome + ", " + c.Distance.ToString("F0", ci) + " m, " + cam.Zoom.Power.ToString("0.0", ci) + "x zoom."
+				+ (s.sp.Plant || FaunaWorld.BloomSize(s.sp) > 0f || moment != Moment.None && moment != Moment.Rare && moment != Moment.OnlyOne ? "" : s.alert ? " It had already seen us. A calm one would tell more." : " Calm: it never knew we were there.")
+				+ (moment != Moment.None ? " In the picture: " + Photo.MomentTitle[(int)moment] + "." : "");
 		}
 
 		internal static string TestAim() => view == null ? "no view" : view.subjects.Count + " animals in reach, " + view.cands.Count(c => Photo.InFrame(c)) + " in the frame"
@@ -561,17 +561,19 @@ namespace KerbinFauna
 		internal static void TestShoot() { if (view != null) view.Shoot(); }
 
 		// the viewfinder's text lines and button sit top left, clear of KSP's navball, staging, portraits and toolbar
-		static int FontSize() => Mathf.Max(12, Mathf.RoundToInt(Screen.height / 1080f * 20f));
-		internal static Rect GUIArea() { float lh = FontSize() * 1.4f, pad = Screen.height * 0.03f; return new Rect(pad, pad + 3.2f * lh, 150, 36); }   // "Leave camera" (screen space, top left origin)
+		static int FontSize() => Mathf.RoundToInt(16f * Mathf.Clamp(GameSettings.UI_SCALE, 0.8f, 2f));   // as KSP scales its own
+		static Rect Block() { float fs = FontSize(); return new Rect(fs, 3.2f * fs, 27f * fs, 5.4f * fs); }   // under KSP's clock
+		internal static Rect GUIArea() { float fs = FontSize(); Rect b = Block(); return new Rect(b.x, view == null ? b.y : b.yMax + 0.4f * fs, 9f * fs, 2f * fs); }   // "Leave camera" (screen space, top left origin)
 
 		void OnGUI()
 		{
 			if (!taken && !inside || cam == null || capturing) return;
 			float w = Screen.width, h = Screen.height;
-			if (style == null) style = new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold };
+			GUI.skin = FaunaWorld.CreatureEditor.Shared;
+			if (style == null) style = new GUIStyle(GUI.skin.label) { wordWrap = false };
 			style.fontSize = FontSize();
-			float lh = style.fontSize * 1.4f, pad = h * 0.03f;
-			if (GUI.Button(GUIArea(), "Leave camera")) { Destroy(gameObject); return; }
+			float lh = style.fontSize * 1.6f, pad = style.fontSize * 0.5f; Rect top = Block();
+			if (GUI.Button(GUIArea(), "Leave camera", Key())) { Destroy(gameObject); return; }
 			if (Event.current.type != EventType.Repaint) return;
 			Color old = GUI.color;
 			// the central frame: corner marks, and a small cross in the middle
@@ -586,13 +588,21 @@ namespace KerbinFauna
 			GUI.DrawTexture(new Rect(w / 2 - len / 4, h / 2 - t / 2, len / 2, t), Texture2D.whiteTexture);
 			GUI.DrawTexture(new Rect(w / 2 - t / 2, h / 2 - len / 4, t, len / 2), Texture2D.whiteTexture);
 			CultureInfo ci = CultureInfo.InvariantCulture;
-			Label(new Rect(pad, pad, w * 0.5f, lh), cam.CameraName.ToUpperInvariant());
-			if (!inside) Label(new Rect(pad, pad + lh, w * 0.5f, lh), "AZ " + cam.Pan.Value.ToString("+000;-000", ci) + "   EL " + cam.Tilt.Value.ToString("+00;-00", ci) + "   " + cam.Zoom.Power.ToString("0.0", ci) + "x");
-			Label(new Rect(w * 0.25f, y0 - lh * 1.4f, w * 0.5f, lh), hint, TextAnchor.UpperCenter);
-			Label(new Rect(pad, pad + 2 * lh, w * 0.5f, lh), (inside ? "click: shoot   aim through the window   " : "click: shoot   right drag: aim   wheel: zoom   ") + exitKey + ": leave");
+			Color ink = GUI.color; GUI.color = Color.white;
+			GUI.Box(top, GUIContent.none);
+			float wide = style.CalcSize(new GUIContent(hint)).x + 4 * pad; var said = new Rect((w - wide) / 2, y0 + pad, wide, lh + pad);
+			GUI.Box(said, GUIContent.none);
+			Label(new Rect(top.x + pad, top.y + pad * 0.6f, top.width, lh), cam.CameraName);
+			if (!inside) Label(new Rect(top.x + pad, top.y + pad * 0.6f + lh, top.width, lh), "Zoom " + cam.Zoom.Power.ToString("0.0", ci) + "x, turned " + cam.Pan.Value.ToString("+0;-0;0", ci) + "°, tilted " + cam.Tilt.Value.ToString("+0;-0;0", ci) + "°");
+			Label(new Rect(top.x + pad, top.y + pad * 0.6f + 2 * lh, top.width, lh), (inside ? "Click: photo   Aim through the window   " : "Click: photo   Right drag: aim   Wheel: zoom   ") + exitKey + ": leave");
+			GUI.color = ink; Label(said, hint, TextAnchor.MiddleCenter);
 			if (flash > 0f) { GUI.color = new Color(1f, 1f, 1f, flash * 3f); GUI.DrawTexture(new Rect(0, 0, w, h), Texture2D.whiteTexture); }
 			GUI.color = old;
 		}
+
+		static GUIStyle key;
+		static GUIStyle Key() { key = key ?? new GUIStyle(FaunaWorld.CreatureEditor.Shared.button); key.fontSize = FontSize(); return key; }
+		internal static bool Button(string text) => GUI.Button(GUIArea(), text, Key());
 
 		void Label(Rect r, string text, TextAnchor a = TextAnchor.UpperLeft)
 		{
@@ -627,20 +637,21 @@ namespace KerbinFauna
 			ScienceSubject subject = ResearchAndDevelopment.GetSubjectByID(data.subjectID);
 			float mult = HighLogic.CurrentGame != null ? HighLogic.CurrentGame.Parameters.Career.ScienceGainMultiplier : 1f;
 			string value = subject != null && HighLogic.CurrentGame != null && HighLogic.CurrentGame.Mode != Game.Modes.SANDBOX
-				? "Science: " + (ResearchAndDevelopment.GetScienceValue(data.dataAmount, subject) * mult).ToString("0.0", CultureInfo.InvariantCulture)
-					+ " (this subject so far: " + (subject.science * mult).ToString("0.0", CultureInfo.InvariantCulture) + " of " + (subject.scienceCap * mult).ToString("0.0", CultureInfo.InvariantCulture) + ")"
+				? "Science now: " + (ResearchAndDevelopment.GetScienceValue(data.dataAmount, subject) * mult).ToString("0.0", CultureInfo.InvariantCulture)
+					+ "\nEarned with such photos so far: " + (subject.science * mult).ToString("0.0", CultureInfo.InvariantCulture) + " of " + (subject.scienceCap * mult).ToString("0.0", CultureInfo.InvariantCulture)
 				: "";
 			var items = new List<DialogGUIBase>();
 			if (pic != null) items.Add(new DialogGUIImage(new Vector2(480f, 480f * pic.height / pic.width), Vector2.zero, Color.white, pic));
-			items.Add(new DialogGUILabel((note ?? data.title) + "\n" + value, true, true));
-			items.Add(new DialogGUIHorizontalLayout(
-				new DialogGUIButton("Keep", () => { }, true),
-				new DialogGUIButton("Transmit", () => cam.Transmit(data), true),
-				new DialogGUIButton("Discard", () => cam.DumpData(data), true)));
+			bool carried = cam is ModuleFaunaEyeCamera;   // a Kerbal on foot has no antenna
+			items.Add(new DialogGUILabel("<size=14><color=#ffffff>" + (note ?? data.title) + "</color></size>\n<color=#b4b4b4>" + value + (carried ? "\nTake it aboard a craft to send it, or bring it home." : "") + "</color>", true, true));
+			var keys = new List<DialogGUIBase> { new DialogGUIFlexibleSpace(), new DialogGUIButton("Discard", () => cam.DumpData(data), 100f, 30f, true) };
+			if (!carried) keys.Add(new DialogGUIButton("Transmit", () => cam.Transmit(data), 100f, 30f, true));
+			keys.Add(new DialogGUIButton("Keep", () => { }, 100f, 30f, true));
+			items.Add(new DialogGUIHorizontalLayout(keys.ToArray()));
 			// one name per subject: KSP closes an open dialog of the same name (a moment's would close its species' one)
 			// beside the viewfinder's frame (x, y: screen fractions; a species right, a moment left), so the animal stays in view; not modal: aiming goes on
-			PopupDialog.SpawnPopupDialog(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-				new MultiOptionDialog("kfPhotoResult " + data.subjectID, "", data.title, HighLogic.UISkin, new Rect(x, 0.5f, 500f, 100f), items.ToArray()), false, HighLogic.UISkin, false);
+			Bestiary.Solid(PopupDialog.SpawnPopupDialog(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+				new MultiOptionDialog("kfPhotoResult " + data.subjectID, "", data.title, HighLogic.UISkin, new Rect(x, 0.5f, 500f, 100f), items.ToArray()), false, HighLogic.UISkin, false));
 		}
 	}
 }

@@ -1,4 +1,4 @@
-// A worked example of an own behaviour (README: "Own behaviour (code)"). Our clapclap, a pack hunter of the shallows, circles under a
+// A worked example of an own behaviour (CREATORS.md: "Own behaviour (code)"). Our clapclap, a pack hunter of the shallows, circles under a
 // boat that comes near, and after a while one of the pack rams it; then they back off and behave as the mod's own again.
 // The same hooks would make a big sea serpent: OwnsMotion for its own way of swimming, Touch and Hit for its attack.
 using System;

@@ -41,7 +41,7 @@ Shader "KerbinFauna/BirdFlock"
 		#endif
 		}
 
-		struct Input { float2 tex; float3 worldPos; float3 tint; };
+		struct Input { float2 tex; float3 worldPos; float3 worldNormal; float3 tint; };
 
 		void vert(inout appdata_full v, out Input o)
 		{
@@ -65,6 +65,7 @@ Shader "KerbinFauna/BirdFlock"
 			#endif
 			o.Albedo = (_Model > 0.5 ? c.rgb : _Color.rgb) * IN.tint;
 			o.Smoothness = _Gloss;
+			o.Emission = KFAmbient(o.Albedo, IN.worldNormal);
 		}
 		void fog(Input IN, SurfaceOutputStandard o, inout fixed4 color) { KFUnderwaterFog(IN.worldPos, color); }
 		ENDCG

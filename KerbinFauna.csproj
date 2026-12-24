@@ -5,6 +5,8 @@
     <RootNamespace>KerbinFauna</RootNamespace>
     <TargetFramework>net40</TargetFramework>
     <LangVersion>12.0</LangVersion>
+    <Version>1.3.0</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <PathMap>$(MSBuildProjectDirectory)=KerbinFauna</PathMap>
     <Deterministic>true</Deterministic>
     <KspManaged Condition="'$(KSP_ROOT)' != ''">$(KSP_ROOT)\KSP_x64_Data\Managed</KspManaged>
@@ -13,6 +15,8 @@
   <ItemGroup>
     <Compile Remove="tests\**" />
     <Compile Remove="Examples\**" />
+    <!-- package.ps1 -Zip: no test driver in a release -->
+    <Compile Remove="FaunaWorld.Test.cs" Condition="'$(NoTests)' == 'true'" />
   </ItemGroup>
   <ItemGroup Condition="'$(KSP_ROOT)' != ''">
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />

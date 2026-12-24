@@ -12,10 +12,17 @@ namespace KerbinFauna
 		{
 			// ---- plants: made, eaten and lived at; and the ways of life only some animals have ----
 
+			bool Clash => FileName((node.GetValue("title") ?? "").Trim()) is string id && id.Length > 0 && (Home(node) ?? "").IndexOf('/') < 0 && Others().Any(n => string.Equals(n.Get("name"), id, StringComparison.OrdinalIgnoreCase));
+			string Taken => "There is already a creature called " + Called(node) + ". Give this one another name.";
+			string Eaters => string.Join(", ", Others().Where(n => Feeds(n) && (Habitat.Names(n.Get("eats")).Contains(Catalogue.Norm(node.GetValue("name"))) || Listed(node, "eatenBy").Contains(n.Get("name")))).Select(Named).ToArray());
+			string Crowd => Rooted ? "stand" : node.GetValue("medium") == "air" ? "flock" : node.GetValue("medium") == "water" ? "school" : "herd";
 			bool Rooted => node.GetValue("diet") == "plant";
 			bool Nesting => !string.IsNullOrEmpty(node.GetValue("livesAt"));
 			IEnumerable<CfgNode> Plants() => Others().Where(n => n.Get("diet") == "plant" && n.Get("name") != null);
 			static string Named(CfgNode n) => n.Get("title") ?? n.Get("name");
+			// an animal's name on screen, not its file's
+			string TitleOf(string id) => Others().Concat(Plants()).FirstOrDefault(n => Catalogue.Norm(n.Get("name")) == Catalogue.Norm(id)) is CfgNode n1 ? Named(n1) : id;
+			string Titles(string key) => string.Join(", ", Listed(node, key).Select(TitleOf).ToArray());
 			// land herds that feed on patches: only they eat a plant down
 			static bool Feeds(CfgNode n) => (n.Get("diet") ?? "grazer") == "grazer" && (n.Get("medium") ?? "land") == "land" && n.Get("seaFloor") != "true" && n.Get("waterDepth") == null && n.Get("livesAt") == null && int.TryParse(n.Get("herdMax"), out int most) && most >= 20;
 
@@ -41,10 +48,10 @@ namespace KerbinFauna
 				GUILayout.Space(8);
 				string id = Catalogue.Norm(node.GetValue("name")); List<CfgNode> herds = Others().Where(n => Feeds(n) && n.Get("name") != null).ToList(); bool Theirs(CfgNode n) => Habitat.Names(n.Get("eats")).Contains(id);
 				int eaters = herds.Count(n => Theirs(n) || Listed(node, "eatenBy").Contains(n.Get("name")));
-				if (Fold("eaters", "Who eats it (" + (eaters > 0 ? eaters + " chosen" : "nobody") + ")"))
+				if (Fold("eaters", "Who eats it (" + (eaters > 0 ? eaters.ToString() : "nobody") + ")"))
 				{
 					GUILayout.Label("Big herds feed from patch to patch. This plant then grows on their patches, is eaten down while they are there, and grows back when they have moved on.", small);
-					foreach (CfgNode n in herds.Where(Theirs)) GUILayout.Label(Named(n) + " (says so itself)", small);
+					foreach (CfgNode n in herds.Where(Theirs)) GUILayout.Label(Named(n) + " eats it already.", small);
 					scroll2 = GUILayout.BeginScrollView(scroll2, GUILayout.Height(150));
 					foreach (CfgNode n in herds.Where(n => !Theirs(n))) Tick(node, "eatenBy", n.Get("name"), Named(n), true);
 					GUILayout.EndScrollView();
@@ -61,7 +68,7 @@ namespace KerbinFauna
 					int n = Listed(node, "eats").Count;
 					if (Fold("food", "Plants it feeds on (" + (n > 0 ? n + " chosen" : "only grass") + ")"))
 					{
-						GUILayout.Label("They grow where the herd feeds and where the plant itself can live. The herd eats them down, moves on, and they grow back.", small);
+						GUILayout.Label("They grow where the herd feeds, if the plant can live there. The herd eats them down, moves on, and they grow back.", small);
 						if (F(node, "herdMax", 10f) < 20f) GUILayout.Label("Only herds of 20 and more feed from patch to patch. Raise \"Biggest herd\".", warn);
 						foreach (CfgNode p in Plants()) Tick(node, "eats", p.Get("name"), Named(p), true);
 					}
@@ -87,20 +94,21 @@ namespace KerbinFauna
 			// ways of life under Special
 			void SpecialWays(bool hunts, bool air, bool water)
 			{
-				if (air) { Flag("Comes down to the dead", node, "scavenger"); return; }
+				if (air) { Flag("Eats dead animals", node, "scavenger"); return; }
 				if (water || Nesting || node.GetValue("seaFloor") == "true" || node.GetValue("unique") == "true") return;
 				bool both = node.HasValue("waterDepth");
-				if (Switch("Lives on land and in water", both) != both) next = () => { if (both) foreach (string k in new[] { "waterDepth", "swimSpeed", "sinks", "draft" }) node.RemoveValue(k); else { node.SetValue("waterDepth", "4", true); node.SetValue("swimSpeed", "0.8", true); node.RemoveValue("gathering"); } };
+				if (Switch("Lives on land and in water", both) != both) next = () => { if (both) foreach (string k in new[] { "waterDepth", "swimSpeed", "sinks", "draft" }) node.RemoveValue(k); else { node.SetValue("waterDepth", "4", true); node.SetValue("swimSpeed", "1", true); node.RemoveValue("gathering"); } };
 				if (both)
 				{
-					Slide("Down to a depth of", node, "waterDepth", 4f, 0.5f, 40f, " m", true); Slide("Speed in the water", node, "swimSpeed", 1.5f, 0.1f, 8f, " m/s", true); Flag("Walks on the bottom", node, "sinks");
-					if (node.GetValue("sinks") != "true") Slide("Floats with its feet", node, "draft", 0.8f * (float)def.Height, 0.05f, 2f * (float)def.Height, " m down");
+					Slide("Down to a depth of", node, "waterDepth", 4f, 0.5f, 40f, " m", true); Slide("Speed in the water", node, "swimSpeed", 1f, 0.1f, 8f, " m/s", true); Flag("Walks on the bottom", node, "sinks");
+					if (node.GetValue("sinks") != "true") Slide("Feet below the surface", node, "draft", 0.8f * (float)def.Height, 0.05f, 2f * (float)def.Height, " m");
 				}
-				Slide("Small groups round a herd", node, "groups", 0f, 0f, 6f, "", false, true);
-				Flag("Missing in some regions", node, "provinces");
+				GUILayout.Label("You see these only in flight, not in the preview:", small);
+				Slide("Small groups nearby", node, "groups", 0f, 0f, 6f, "", false, true);
+				Flag("Lives only in some regions", node, "provinces");
 				if (hunts || both) return;
-				Flag("Two of a herd measure each other", node, "duels"); Flag("One stands guard on high ground", node, "lookout");
-				Slide("Share of young ones", node, "young", 0f, 0f, 0.4f, "", true);
+				Flag("Two of a herd fight now and then", node, "duels"); Flag("One keeps a lookout", node, "lookout");
+				Slide("Share of young ones", node, "young", 0f, 0f, 0.4f);
 				Gathering g = Gathering.Parse(node.GetValue("gathering"));
 				if (Switch("Great gatherings", g != null) != (g != null)) next = () => { if (g != null) node.RemoveValue("gathering"); else node.SetValue("gathering", "1000, 1600, 40", true); };
 				if (g == null) return;

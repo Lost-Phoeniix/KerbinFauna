@@ -61,18 +61,19 @@ namespace KerbinFauna
 			return behaviourTypes[s.Behaviour] = t;
 		}
 
+		static bool Moved(LiveHerd h) => h.Rooted || h.trails != null;   // not by the herd's own step
 		void StartBehaviour(LiveHerd h)
 		{
 			Type t = BehaviourType(h.sp); if (t == null) return;
-			try { h.behaviour = (FaunaBehaviour)Activator.CreateInstance(t); h.view = new FaunaHerd(h); h.member.OwnsMotion = h.behaviour.OwnsMotion; h.behaviour.Start(h.view); }
+			try { h.behaviour = (FaunaBehaviour)Activator.CreateInstance(t); h.view = new FaunaHerd(h); h.member.OwnsMotion = Moved(h) || h.behaviour.OwnsMotion; h.behaviour.Start(h.view); }
 			catch (Exception e) { BehaviourFailed(h, "Start", e); }
 		}
 
 		void BehaviourFailed(LiveHerd h, string where, Exception e)
 		{
 			if (brokenBehaviours.Add(h.sp.Name)) Debug.LogError("[KerbinFauna] " + h.sp.Name + ": its behaviour " + h.sp.Behaviour + " failed in " + where + " and is switched off: " + e);
-			foreach (LiveHerd o in herds) if (o.sp == h.sp) { o.behaviour = null; o.member.OwnsMotion = false; }
-			h.behaviour = null; h.member.OwnsMotion = false;
+			foreach (LiveHerd o in herds) if (o.sp == h.sp) { o.behaviour = null; o.member.OwnsMotion = Moved(o); }
+			h.behaviour = null; h.member.OwnsMotion = Moved(h);
 		}
 
 		void EndBehaviour(LiveHerd h)
@@ -231,11 +232,11 @@ namespace KerbinFauna
 		void Contacts(float dt)
 		{
 			if (partColliders.Count > 4000) partColliders.Clear();   // parts of craft long gone
-			bool strikes = FaunaParams.Strikes(), pushes = FaunaParams.Pushes(), rams = FaunaParams.Rams(), hits = FaunaParams.CraftHit();
+			bool strikes = FaunaParams.Strikes(), pushes = FaunaParams.PacksAttack(), rams = pushes, hits = FaunaParams.CraftHit();
 			foreach (LiveHerd h in AllFlocks()) h.flock.TrackAll = false;
-			foreach (Vessel v in FlightGlobals.VesselsLoaded)
+			foreach (Vessel v in FlightGlobals.VesselsLoaded.ToArray())   // a copy: a part that breaks off makes a new vessel
 			{
-				if (v == null || v.mainBody != frameBody || v.parts.Count == 0) continue;   // a craft on rails too: it is touched, but a push does nothing to it
+				if (v == null || v.state == Vessel.State.DEAD || v.mainBody != frameBody || v.parts.Count == 0) continue;   // a craft on rails too: it is touched, but a push does nothing to it
 				Vector3d c = v.CoMD, sv = VelocityOf(v);
 				double vr = Math.Max(v.vesselSize.magnitude * 0.5, 2) + 1;
 				if (strikes && sv.magnitude > Impact.StrikeSpeed) foreach (LiveHerd h in AllFlocks()) FlockStrikes(h, v, c, vr, sv, dt);   // a flock put here by hand strikes too
@@ -243,7 +244,8 @@ namespace KerbinFauna
 				{
 					if (h.body != v.mainBody || h.school != null || h.flock != null || h.Rooted) continue;
 					Medium m = h.sp.Stats.Medium;
-					bool strike = strikes && m == Medium.Air, push = pushes && m == Medium.Land && h.sp.PushesCraft, hit = hits && !push && m == Medium.Land && !v.isEVA && sv.magnitude > 1;
+					bool strike = strikes && m == Medium.Air, push = pushes && m == Medium.Land && h.sp.PushesCraft, hit = hits && !push && m != Medium.Water &&   // a bird on the ground too
+						 !v.isEVA && sv.magnitude > 1;
 					if (!strike && !push && !hit && h.behaviour == null) continue;
 					if ((HerdWorld(h, 0, 0) - c).magnitude > h.herd.S.Range + h.herd.S.Spread + vr + 2000) continue;   // the whole herd far off (the centre at sea level: generous)
 					Vector3d up = (c - h.body.position).normalized;
@@ -267,7 +269,7 @@ namespace KerbinFauna
 							KillAnimal(h, i);
 						}
 						else if (push) Shove(h, i, part, at, p, meet, kg);
-						else if (hit) RunInto(h, i, v, part, at, p, c, sv, kg, k, dt);
+						else if (hit && (m == Medium.Land || a.Z <= 1)) RunInto(h, i, v, part, at, p, c, sv, kg, k, dt);
 					}
 				}
 				if (rams && (v.Splashed || v.altitude < 0)) RamFrom(v, c);
@@ -294,7 +296,7 @@ namespace KerbinFauna
 			{
 				Runover++;
 				FromWorld(h, p + sv.normalized, out double fx, out double fy); FromWorld(h, p, out double px, out double py);
-				a.Heading = Math.Atan2(fy - py, fx - px); a.Speed = Vector3d.Exclude(up, sv).magnitude * craft / (kg + craft);
+				a.Heading = Math.Atan2(fy - py, fx - px) + 0.6 * (2 * Mathf.Repeat(i * 0.618f, 1f) - 1); a.Speed = Vector3d.Exclude(up, sv).magnitude * craft / (kg + craft);
 				KillAnimal(h, i);
 			}
 			else

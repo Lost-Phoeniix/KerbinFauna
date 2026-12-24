@@ -47,6 +47,7 @@ namespace KerbinFauna
 				{
 					case AnimalState.Alert: want = Side(a, h.herd.ThreatX, h.herd.ThreatY); break;
 					case AnimalState.Stalk: want = Side(a, a.TargetX, a.TargetY); break;
+					case AnimalState.Walk when h.herd.Duelling(i) && a.Speed < 0.1: { Animal o = h.herd.A[h.herd.Rival(i)]; want = Side(a, o.X, o.Y); break; }
 					case AnimalState.Walk: case AnimalState.Flee: case AnimalState.Chase: want = -(float)a.YawRate * Mathf.Rad2Deg * 0.7f; break;   // where it will head in 0.7 s
 				}
 			// it looks as far as the neck goes, and gives up on what lies behind it; heavier heads turn slower

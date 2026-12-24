@@ -19,8 +19,8 @@ void Graze(uint3 id : SV_DispatchThreadID)
 	float luck = frac(dot(m._m00_m01_m02 + m._m20_m21_m22, float3(37.7, 71.3, 53.9))), tuft = frac(luck * 57.3);
 	float left = 1;
 	for (int i = 0; i < _Count; i++)
-		left = min(left, lerp(_Left[i].x, 1, smoothstep(0.75, 1.05, distance(at, _At[i].xyz) / _At[i].w + 0.3 * (tuft - 0.5))));   // a ragged edge
-	left += (luck - 0.5) * 0.3 * (1 - left) + (frac(luck * 91.7) > 0.93 ? 0.6 : 0);   // not all as low, and here and there one they left
+		left = min(left, lerp(_Left[i].x, 1, smoothstep(0.45, 1.1, distance(at, _At[i].xyz) / _At[i].w + 0.5 * (tuft - 0.5))));   // a ragged edge
+	left += (luck - 0.5) * 0.3 * (1 - left) + (frac(luck * 91.7) > 0.97 ? 0.6 : 0);   // not all as low, and here and there one they left
 	if (left > 0.5 * (_Cuts.z + 1)) return;
 	if (left > 0.5 * (_Cuts.y + _Cuts.z)) _Bitten2.Append(m); else if (left > 0.5 * (_Cuts.x + _Cuts.y)) _Bitten1.Append(m); else _Bitten0.Append(m);
 	m[0] = m[1] = m[2] = 0;   // all of it in one point: nothing to draw

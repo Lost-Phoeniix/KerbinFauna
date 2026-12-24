@@ -33,19 +33,27 @@ namespace KerbinFauna
 		{
 			bool under = a.Bed < -0.3 * h.herd.S.Draft;
 			if (h.wet == null) { h.wet = new bool[h.herd.A.Length]; for (int k = 0; k < h.wet.Length; k++) h.wet[k] = h.herd.A[k].Bed < -0.3 * h.herd.S.Draft; }
+			double out0 = h.herd.S.Draft * SizeOf(h, i);
+			if (under && a.Speed > 0.6 && a.Bed > -out0 && a.Z <= 0 && Time.deltaTime > 0f && UnityEngine.Random.value < 6f * Time.deltaTime && MakeDust()) Foam(h, AnimalWorld(h, i), eye, 1);   // wading
 			if (under == h.wet[i]) return;
 			h.wet[i] = under;
 			if (a.Speed < 0.6 || !MakeDust()) return;
-			Vector3d p = AnimalWorld(h, i), up = (p - h.body.position).normalized, at = h.body.position + up * h.body.Radius;
-			if ((p - eye).magnitude > 600) return;
+			if (!Foam(h, AnimalWorld(h, i), eye, 10)) return;
+			Splashes++; Play(h, i, "splash", eye);
+		}
+
+		bool Foam(LiveHerd h, Vector3d p, Vector3d eye, int puffs)
+		{
+			Vector3d up = (p - h.body.position).normalized, at = h.body.position + up * h.body.Radius;
+			if ((p - eye).magnitude > 600) return false;
 			float k0 = (float)h.sp.Length, light = 0.15f + 0.85f * (float)h.herd.Daylight; Vector3 on = (Vector3)up;
-			for (int n = 0; n < 10; n++)
+			for (int n = 0; n < puffs; n++)
 				dust.Emit(new ParticleSystem.EmitParams
 				{
 					position = (Vector3)at + Vector3.ProjectOnPlane(UnityEngine.Random.insideUnitSphere, on) * 0.4f * k0, velocity = on * (0.6f + 1.2f * UnityEngine.Random.value) * Mathf.Sqrt(k0) + UnityEngine.Random.insideUnitSphere * 0.6f,
 					startSize = 0.18f * k0, startLifetime = 0.6f + 0.5f * UnityEngine.Random.value, rotation = 360f * UnityEngine.Random.value, startColor = new Color(light, light, light, 0.5f)
 				}, 1);
-			Splashes++; Play(h, i, "splash", eye);
+			return true;
 		}
 	}
 }

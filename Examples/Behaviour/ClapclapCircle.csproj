@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- A worked example of an own behaviour for Kerbin Fauna (README: "Own behaviour (code)"). Build: dotnet build -c Release
+  <!-- A worked example of an own behaviour for Kerbin Fauna (CREATORS.md: "Own behaviour (code)"). Build: dotnet build -c Release
        (KSP_ROOT set to your KSP folder, Kerbin Fauna installed there). Then copy bin\Release\net40\KerbinFaunaExample.dll and
-       GameData\KerbinFaunaExample\*.cfg into your KSP's GameData\KerbinFaunaExample. -->
+       ClapclapCircle.cfg.txt, renamed to ClapclapCircle.cfg, into your KSP's GameData\KerbinFaunaExample. -->
   <PropertyGroup>
     <AssemblyName>KerbinFaunaExample</AssemblyName>
     <TargetFramework>net40</TargetFramework>

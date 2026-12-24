@@ -3,7 +3,7 @@
 param([switch]$Zip)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
-dotnet build KerbinFauna.csproj -c Release -v q -o "$PSScriptRoot\bin" | Out-Null
+dotnet build KerbinFauna.csproj -c Release -v q -o "$PSScriptRoot\bin" "-p:NoTests=$($Zip.IsPresent.ToString().ToLower())" --no-incremental | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "build failed" }
 $dst = "$PSScriptRoot\out\GameData\KerbinFauna"
 if (Test-Path "$PSScriptRoot\out") { Remove-Item -Recurse -Force "$PSScriptRoot\out" }
@@ -19,7 +19,7 @@ if ($Zip -and -not (Select-String -Quiet -SimpleMatch "// bundle $((Get-FileHash
 # KSP Retooled's (Unity 6) builds of it, by work\kk\fauna-tools\build-fauna-bundle6.ps1; FaunaWorld.ForThisUnity picks one there
 $six = Get-ChildItem "$PSScriptRoot\..\..\work\kk\fauna-bundle6\fauna-unity6-*.bundle" -ErrorAction SilentlyContinue
 if ($six) { Copy-Item $six.FullName $dst }
-Copy-Item "$PSScriptRoot\LICENSE", "$PSScriptRoot\CREDITS.md", "$PSScriptRoot\README.md" $dst
+Copy-Item "$PSScriptRoot\LICENSE", "$PSScriptRoot\CREDITS.md", "$PSScriptRoot\README.md", "$PSScriptRoot\CREATORS.md", "$PSScriptRoot\CHANGELOG.md" $dst
 # the worked own-behaviour example as source; its cfg as .txt (KSP reads every .cfg in GameData, and the example's DLL isn't there)
 New-Item -ItemType Directory -Force "$dst\Examples\Behaviour" | Out-Null
 Copy-Item "$PSScriptRoot\Examples\Behaviour\ClapclapCircle.cs", "$PSScriptRoot\Examples\Behaviour\ClapclapCircle.csproj" "$dst\Examples\Behaviour\"

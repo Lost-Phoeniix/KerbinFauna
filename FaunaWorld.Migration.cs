@@ -14,7 +14,7 @@ namespace KerbinFauna
 	public sealed partial class FaunaWorld
 	{
 		sealed class Migrant { public double lat, lon; public LiveHerd frame; public BirdFlock flock; }   // one flock of a swarm
-		sealed class Swarm { public SpeciesDef sp; public MigrationDef def; public CelestialBody body; public double bearing; public Migrant[] flocks; }
+		sealed class Swarm { public SpeciesDef sp; public MigrationDef def; public CelestialBody body; public double bearing; public Migrant[] flocks; public string put = ""; }
 
 		readonly List<Swarm> swarms = new List<Swarm>();
 		readonly Dictionary<SpeciesDef, double> nextSwarm = new Dictionary<SpeciesDef, double>();
@@ -60,6 +60,7 @@ namespace KerbinFauna
 			if (place == null) return false;
 			Vector3d at = place.At; CelestialBody b = place.mainBody;
 			Spawn(s, b, b.GetLatitude(at), b.GetLongitude(at), 400, 150);
+			foreach (Swarm w in swarms) w.put = "/put/";   // photos of them bring nothing
 			return swarms.Count > 0;
 		}
 
@@ -102,7 +103,7 @@ namespace KerbinFauna
 			if ((c - eye).magnitude > Migration.DropAt)
 			{
 				g.lat = b.GetLatitude(c); g.lon = b.GetLongitude(c);
-				g.flock.Dispose(); g.flock = null;
+				g.flock.Dispose(); g.flock = g.frame.flock = null;
 				return true;
 			}
 			g.flock.Advance(dt, flockThreats, CraftThreats(g.flock, b, toWorld.inverse, 1e5f, true));
@@ -113,7 +114,7 @@ namespace KerbinFauna
 
 		void Make(Swarm w, Migrant g)
 		{
-			g.frame = new LiveHerd { sp = w.sp, body = w.body, lat0 = g.lat, lon0 = g.lon, key = w.sp.Name + " migrant" };
+			g.frame = new LiveHerd { sp = w.sp, body = w.body, lat0 = g.lat, lon0 = g.lon, key = w.sp.Name + " migrant" + w.put };
 			BirdFlock f = NewFlock(g.frame, swarmRng.Next(), w.def.Birds);
 			if (f == null) return;   // no compute shaders: it stays a point, unseen
 			var along = new Vector2((float)Math.Sin(w.bearing), (float)Math.Cos(w.bearing));   // frame x east, y north
@@ -121,7 +122,7 @@ namespace KerbinFauna
 			// its ground: the way ahead while it is near, from here to past the camera.
 			// shortcut: nodes about 180 m apart (hills between them smoothed under a 40 m floor), regrid as it flies if birds meet a hillside
 			f.Regrid(1600, along * 2000);
-			g.flock = f;
+			g.flock = g.frame.flock = f;
 		}
 	}
 }

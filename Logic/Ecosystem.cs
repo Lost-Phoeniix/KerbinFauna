@@ -47,7 +47,7 @@ namespace KerbinFauna.Logic
 		{
 			foreach (Member m in Members)
 			{
-				if (m.OwnsMotion) continue;
+				if (m.OwnsMotion) { m.Herd.Rest(dt); continue; }
 				if (m.Every <= 0) m.Owed = 0;   // just come near: what it was owed is a tenth of a second at most
 				m.Owed += dt;
 				if (m.Every > 0 && !m.Herd.Busy && m.Owed < m.Every) continue;

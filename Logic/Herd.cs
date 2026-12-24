@@ -65,6 +65,7 @@ namespace KerbinFauna.Logic
 		public AnimalState State;
 		public bool Settle, ToFood;                            // walking to the herd's centre to lie down
 		public bool Alive;
+		public bool Onto;                              // stalking: it has prey in sight
 		public bool Weak;                              // old or lame: runs at half the others' speed, and falls behind
 		public bool Carcass;                           // dead, its body still lies there; Timer: s since it was killed
 		public double Bed;                             // of an animal of land and water: the ground under it over the sea (m)
@@ -227,6 +228,7 @@ namespace KerbinFauna.Logic
 		/// away. Anything else is stared at once, and again when it has come a fifth nearer; till then they feed on and glance at it in turns.</summary>
 		public void Threaten(double x, double y, double seconds, double radius = 0, double scale = 1, bool alertOnly = false, double up = 0, bool hold = false)
 		{
+			if (S.Diet == Diet.Plant) return;
 			bool asleep = true;
 			foreach (var a in A) if (a.Alive && a.State != AnimalState.Rest) asleep = false;
 			scale *= asleep ? 0.6 : Watchful() || Time < watchTill ? 1 : 0.75;
@@ -269,6 +271,13 @@ namespace KerbinFauna.Logic
 					else if (A[i].Notice <= 0 && st != AnimalState.Rest) A[i].Notice = (6 + rng.NextDouble() * 8) * (Away(A[i], x, y, up) < 1.25 * near ? 0.5 : 1);   // the nearest glance twice as often
 				}
 			}
+		}
+
+		/// <summary>All that goes on by itself in a herd something else moves (OwnsMotion): its fright passes, its dead lie down and go.</summary>
+		public void Rest(double dt)
+		{
+			ThreatTimer -= dt;
+			for (int i = 0; i < A.Length; i++) if (A[i].Carcass) Slide(ref A[i], dt);
 		}
 
 		/// <summary>Advance by dt to universal time `time`. A jump (warp, long gap) moves the herd with its grazing area, unseen.</summary>
@@ -380,6 +389,7 @@ namespace KerbinFauna.Logic
 		{
 			AnchorAt(Time, out double x0, out double y0);
 			AnchorAt(time, out double x1, out double y1);
+			if (S.Medium == Medium.Air) { GroupX += x1 - x0; GroupY += y1 - y0; }   // where they settle goes with them
 			for (int i = 0; i < A.Length; i++)
 			{
 				if (A[i].Carcass) { A[i].Timer += time - Time; A[i].Left = A[i].Goal; A[i].Speed = A[i].Z = A[i].VZ = 0; Rot(ref A[i]); if (A[i].Carcass) continue; }
@@ -531,10 +541,10 @@ namespace KerbinFauna.Logic
 				{
 					if (check && FindPrey != null && FindPrey(a.X, a.Y, S.HuntRadius, out double px, out double py, out _, out _, out _, out _, out bool charge))
 					{
-						a.TargetX = px; a.TargetY = py;
+						a.TargetX = px; a.TargetY = py; a.Onto = true;
 						if (charge) a.State = AnimalState.Chase;
 					}
-					else if (check && Dist(a.TargetX - a.X, a.TargetY - a.Y) < 2) PickTarget(ref a, AnimalState.Stalk);   // nothing in sight: roam
+					else if (check) { a.Onto = false; if (Dist(a.TargetX - a.X, a.TargetY - a.Y) < 2) PickTarget(ref a, AnimalState.Stalk); }   // nothing in sight: roam
 					dx = a.TargetX - a.X; dy = a.TargetY - a.Y;
 					want = Dist(dx, dy) > S.ChaseRadius * 4 ? S.WalkSpeed : S.StalkSpeed;   // walks in, creeps the last stretch
 					if (a.Timer <= 0) GiveUp(ref a, 300);
@@ -631,9 +641,10 @@ namespace KerbinFauna.Logic
 					if (Hunger > 0 || !Awake || a.Timer <= 0) { a.State = AnimalState.Fly; if (a.Timer <= 0) Hunger = 300; break; }
 					if (check)
 					{
-						a.TargetX = GroupX; a.TargetY = GroupY;
+						a.TargetX = GroupX; a.TargetY = GroupY; a.Onto = false;
 						if (FindPrey(a.X, a.Y, S.HuntRadius, out double px, out double py, out double pz, out _, out _, out _, out _))
 						{
+							a.Onto = true;
 							double d = Dist(px - a.X, py - a.Y);
 							a.TargetX = px; a.TargetY = py;
 							if (d < Math.Max(2 * (a.Z - pz), S.ChaseRadius) && Math.Abs(Wrap(Math.Atan2(py - a.Y, px - a.X) - a.Heading)) < 0.6) { a.State = AnimalState.Chase; a.Timer = 20; }
@@ -781,7 +792,7 @@ namespace KerbinFauna.Logic
 		{
 			Hunger = S.HungerTime; FoodX = x; FoodY = y;
 			var taken = new bool[Math.Max(3, alive)];
-			double step = 2 * Math.PI / taken.Length, r = S.BodyLength / 2 + Math.Max(S.BodyLength / 4, S.BodyWidth / (2 * Math.Sin(step / 2)));   // their heads have room side by side
+			double step = 2 * Math.PI / taken.Length, r = S.BodyLength / 2 + Math.Max(S.BodyLength / 10, S.BodyWidth / (2 * Math.Sin(step / 2)));   // their heads have room side by side
 			for (int i = 0; i < A.Length; i++)
 			{
 				if (!A[i].Alive) continue;

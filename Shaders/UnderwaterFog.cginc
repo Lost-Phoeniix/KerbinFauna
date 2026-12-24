@@ -27,6 +27,14 @@ void KFUnderwaterFog(float3 worldPos, inout fixed4 color)
 // KSP sets a flat ambient (RenderSettings.ambientLight, read here as UNITY_LIGHTMODEL_AMBIENT) but leaves the ambient probe the
 // Standard lighting reads at zero (measured in game): without this the side the sun misses is pitch black. Add as Emission (base pass only).
 // shortcut: assumes the probe stays zero, if a mod ever fills it this counts the sky twice: then read ShadeSH9 instead
-inline half3 KFAmbient(half3 albedo) { return albedo * UNITY_LIGHTMODEL_AMBIENT.rgb; }
+// The Deferred mod lights ground, plants and craft by the picture of the sky round them (KSP's reflection probe) instead: then the
+// animals too (FaunaWorld.SkyLight sets it), or they stand black on bright grass. _KFSkyHow: brightness (0: no such mod), share of its colour, blur
+samplerCUBE _KFSky; float4 _KFSkyHow;
+inline half3 KFAmbient(half3 albedo, float3 normal)
+{
+	if (_KFSkyHow.x <= 0) return albedo * UNITY_LIGHTMODEL_AMBIENT.rgb;
+	half3 sky = texCUBElod(_KFSky, float4(normal, _KFSkyHow.z)).rgb;
+	return albedo * max(lerp(dot(sky, half3(0.3, 0.59, 0.11)), sky, _KFSkyHow.y) * _KFSkyHow.x, UNITY_LIGHTMODEL_AMBIENT.rgb);
+}
 
 #endif

@@ -68,7 +68,7 @@ namespace KerbinFauna.Logic
 
 	public sealed class SpeciesDef
 	{
-		public string Name, Title;
+		public string Name, Title, About = "";
 		public readonly SpeciesStats Stats = new SpeciesStats();
 		public readonly List<Habitat> Habitats = new List<Habitat>();
 		public HashSet<string> Prey = Habitat.Names(null);   // predators: species names; empty = every grazer
@@ -104,7 +104,7 @@ namespace KerbinFauna.Logic
 
 		static readonly HashSet<string> SpeciesKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
 		{
-			"name", "title", "diet", "prey", "eats", "eatenBy", "livesAt", "trails", "activity", "size", "mass", "science", "regrowTime", "herdMin", "herdMax", "groups", "provinces", "duels", "lookout", "young", "scavenger", "gathering", "colour",
+			"name", "title", "description", "diet", "prey", "eats", "eatenBy", "livesAt", "trails", "activity", "size", "mass", "science", "regrowTime", "herdMin", "herdMax", "groups", "provinces", "duels", "lookout", "young", "scavenger", "gathering", "colour",
 			"walkSpeed", "runSpeed", "trotSpeed", "stalkSpeed", "accel", "lateralAccel", "pivotRate", "fleeRadius", "alertRadius",
 			"calmAfter", "spread", "range", "rangeSpeed", "endurance", "recovery", "huntRadius", "chaseRadius", "hungerTime", "eatTime", "meal",
 			"yawAccel", "vigilance", "cohesion", "escapeUphill", "alertNoise", "fleeNoise",
@@ -164,7 +164,7 @@ namespace KerbinFauna.Logic
 			var s = new SpeciesDef { Name = n.Get("name") };
 			if (string.IsNullOrEmpty(s.Name)) { Warn(n, "FAUNA_SPECIES without name (skipped)"); return null; }
 			foreach (var kv in n.Values) if (!SpeciesKeys.Contains(kv.Key)) Warn(n, s.Name + ": unknown key '" + kv.Key + "'");
-			s.Title = n.Get("title") ?? s.Name;
+			s.Title = n.Get("title") ?? s.Name; s.About = n.Get("description") ?? "";
 			SpeciesStats t = s.Stats;
 			Enum(n, "diet", ref t.Diet); Enum(n, "activity", ref t.Activity); Enum(n, "medium", ref t.Medium); Enum(n, "flight", ref t.Flight);
 			s.Prey = Habitat.Names(n.Get("prey")); s.Eats = Habitat.Names(n.Get("eats")); s.EatenBy = Habitat.Names(n.Get("eatenBy"));
@@ -325,16 +325,19 @@ namespace KerbinFauna.Logic
 				case Miss.None: return null;
 				case Miss.World: return "It doesn't live on this world.";
 				case Miss.Place:
-					if (near.Body == null && map == null) return "It lives where there is " + string.Join(", ", new List<string>(near.Tags).ToArray()) + ", but nobody noted such places for this world.";
-					return "This is " + biome + ". It lives in: " + string.Join(", ", new List<string>(near.Body != null ? near.Biomes : near.Tags).ToArray()) + ".";
+					if (near.Body == null && map == null) return "It lives in these landscapes: " + string.Join(", ", new List<string>(near.Tags).ToArray()) + ". Nobody has said yet where this world has them.";
+					return "This is " + biome + ". It lives in " + (near.Body != null ? "these biomes: " : "these landscapes: ") + string.Join(", ", new List<string>(near.Body != null ? near.Biomes : near.Tags).ToArray()) + ".";
 				case Miss.Latitude: return "It lives between " + N(near.MinLatitude) + "° and " + N(near.MaxLatitude) + "° from the equator; this is " + N(Math.Abs(latitude)) + "°.";
-				case Miss.Low: return "The land is too low here (" + N(altitude) + " m). It lives above " + N(near.MinAltitude) + " m.";
+				case Miss.Low:
+					if (altitude < 0) return "The water is too deep here (" + N(-altitude) + " m). It lives where it is at most " + N(-near.MinAltitude) + " m deep.";
+					return "The land is too low here (" + N(altitude) + " m). It lives above " + N(near.MinAltitude) + " m.";
 				case Miss.High: if (near.Heights(body, out double lo, out double hi) && altitude > hi) return "The land here (" + N(altitude) + " m) reaches above the air it lives in (" + N(lo) + " to " + N(hi) + " m).";
+					if (altitude < 0) return "The water is too shallow here (" + N(-altitude) + " m). It lives where it is at least " + N(-near.MaxAltitude) + " m deep.";
 					return "The land is too high here (" + N(altitude) + " m). It lives below " + N(near.MaxAltitude) + " m.";
 				case Miss.Flat: return "It is too flat here. It lives on slopes over " + N(near.MinSlope) + "°.";
 				case Miss.Steep: return "It is too steep here. It lives on slopes under " + N(near.MaxSlope) + "°.";
 				case Miss.Inland: return "The sea is too far from here. It lives within " + N(near.MaxCoast) + " m of the sea.";
-				default: return "The space centre and the launch sites are kept clear of animals.";
+				default: return "The Space Center and the launch sites are kept clear of animals.";
 			}
 		}
 
@@ -404,7 +407,7 @@ namespace KerbinFauna.Logic
 		/// <summary>Whether `prey` is on the predator's menu.</summary>
 		public static bool Eats(SpeciesDef predator, SpeciesDef prey) =>
 			predator.Stats.Diet == Diet.Predator && prey != predator &&
-			(predator.Prey.Count == 0 ? prey.Stats.Diet == Diet.Grazer : predator.Prey.Contains(Norm(prey.Name)));
+			(predator.Prey.Count == 0 ? prey.Stats.Diet == Diet.Grazer && prey.LivesAt == null && prey.Model?.Get("bloom") == null : predator.Prey.Contains(Norm(prey.Name)));
 
 		/// <summary>Stable seed from a cell key (string.GetHashCode differs between runtimes). FNV-1a.</summary>
 		public static int Seed(string key)

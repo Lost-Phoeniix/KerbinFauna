@@ -80,7 +80,7 @@ namespace KerbinFauna.Logic
 				if (way[i] <= 0 && dir[i] < 0) { dir[i] = 1; on[i] = rng.Next(px.Length); }
 				if (way[i] <= 0 && (!awake || alarmed)) { wait[i] = 5 + 40 * rng.NextDouble(); continue; }
 				side[i] += Math.Max(-0.5 * S.WalkSpeed * dt, Math.Min(0.5 * S.WalkSpeed * dt, lane[i] * dir[i] - side[i]));
-				double on1 = dt * (alarmed ? S.RunSpeed : S.WalkSpeed * (0.85 + 0.3 * lane[i] % 1));
+				double on1 = dt * (alarmed ? S.RunSpeed : S.WalkSpeed * (0.8 + 0.4 * (lane[i] * 97 % 1)));
 				// behind a slower one of its lane it waits (frightened they climb over each other)
 				if (!alarmed) for (int j = 0; j < a.Length; j++)
 					if (j != i && on[j] == on[i] && dir[j] == dir[i] && wait[j] <= 0 && a[j].Alive) { double ahead = (way[j] - way[i]) * dir[i]; if (ahead > 0 || ahead == 0 && j < i) on1 = Math.Min(on1, Math.Max(0, ahead - 1.3 * S.BodyLength)); }

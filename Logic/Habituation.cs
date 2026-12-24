@@ -1,5 +1,5 @@
 // Pure C#: animals get used to a craft that stays put and quiet (a base). Real animals habituate to a harmless fixture in days to
-// weeks; owner 2026-12-21: its scare distances down to a quarter after 10 Kerbin days, half of that lost after each scare.
+// weeks: its scare distances down to a quarter after 10 Kerbin days, half of that lost after each scare.
 // A craft that settles more than 500 m from where it got used to is new to the animals there.
 using System;
 using System.Collections.Generic;

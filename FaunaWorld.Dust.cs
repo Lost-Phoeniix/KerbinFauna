@@ -15,9 +15,9 @@ namespace KerbinFauna
 		void Dust(LiveHerd h, in Animal a, Vector3 at, Quaternion rot, float d, float dt)
 		{
 			if (!h.dusty || a.Speed < 0.8 * h.herd.S.TrotSpeed || a.Z > 0 || d > 3000) return;
-			// four puffs a second beside the camera, one in five seconds and four times the size at 2 km
+			// eight puffs a second beside the camera, two in five seconds and four times the size at 2 km
 			float far = 1f + d / 100f, k = (float)h.sp.Length;
-			if (Random.value > dt * 4f / far) return;
+			if (Random.value > dt * 8f / far) return;
 			if (!MakeDust()) return;
 			float light = 0.12f + 0.88f * (float)h.herd.Daylight, thick = Mathf.Clamp01((float)(a.Speed / h.herd.S.RunSpeed)) * Mathf.Clamp01(k / 1.5f);
 			Color c = dustColour[h.body.bodyName];
@@ -26,8 +26,8 @@ namespace KerbinFauna
 			{
 				position = at + up * 0.15f * k - on * 0.3f * k + Random.insideUnitSphere * 0.2f * k,
 				velocity = on * (float)a.Speed * 0.15f + up * (0.3f + 0.4f * Random.value) + Random.insideUnitSphere * 0.4f,
-				startSize = k * Mathf.Min(0.8f * Mathf.Sqrt(far), 4f), startLifetime = 3f + 3f * Random.value, rotation = 360f * Random.value,
-				startColor = new Color(c.r * light, c.g * light, c.b * light, 0.35f * thick)
+				startSize = k * Mathf.Min(0.8f * Mathf.Sqrt(far), 4f), startLifetime = 1.5f + Random.value, rotation = 360f * Random.value,
+				startColor = new Color(c.r * light, c.g * light, c.b * light, 0.4f * thick)
 			}, 1);
 			Puffs++;
 		}
@@ -45,7 +45,7 @@ namespace KerbinFauna
 			ParticleSystem.ShapeModule s = dust.shape; s.enabled = false;
 			ParticleSystem.SizeOverLifetimeModule size = dust.sizeOverLifetime; size.enabled = true; size.size = new ParticleSystem.MinMaxCurve(3f, new AnimationCurve(new Keyframe(0f, 0.25f), new Keyframe(1f, 1f)));
 			ParticleSystem.ColorOverLifetimeModule col = dust.colorOverLifetime; col.enabled = true;
-			var g = new Gradient(); g.SetKeys(new[] { new GradientColorKey(Color.white, 0f) }, new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, 0.08f), new GradientAlphaKey(0f, 1f) }); col.color = g;
+			var g = new Gradient(); g.SetKeys(new[] { new GradientColorKey(Color.white, 0f) }, new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, 0.02f), new GradientAlphaKey(0.35f, 0.4f), new GradientAlphaKey(0f, 1f) }); col.color = g;
 			ParticleSystem.LimitVelocityOverLifetimeModule drag = dust.limitVelocityOverLifetime; drag.enabled = true; drag.limit = 0.3f; drag.dampen = 0.1f;
 			const int N = 64; var tex = new Texture2D(N, N, TextureFormat.ARGB32, true) { wrapMode = TextureWrapMode.Clamp };
 			for (int x = 0; x < N; x++) for (int y = 0; y < N; y++)

@@ -27,6 +27,9 @@ namespace KerbinFauna.Logic
 			return (float)(1 + Sizes * (r.NextDouble() + r.NextDouble() - 1));
 		}
 
+		/// <summary>One plant's size against its kind's, 0.55 to 1.25; the first of a stand is a grown one.</summary>
+		public static float PlantSize(int seed, bool first) => first ? 1f : (float)(0.55 + 0.7 * new Random(seed ^ 0x51e7).NextDouble());
+
 		/// <summary>A young one's size against its kind's, 0.55 to 0.75.</summary>
 		public static float YoungSize(int seed) => (float)(0.55 + 0.2 * new Random(seed ^ 0x4c1f).NextDouble());
 

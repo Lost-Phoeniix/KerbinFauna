@@ -71,6 +71,9 @@ namespace KerbinFauna
 		ComputeBuffer pos, vel, posNext, velNext;
 		readonly ComputeBuffer anim, state, roll, groundBuf, pred, alarm;
 		uint stepN; bool flushed;   // flushed: the flock went up with the alarm (no leaders: the alarm finishes the job)
+		/// <summary>In the air because something scared it, not on its way to the next field.</summary>
+		public bool Scared => flushed && Now == Mode.Flying;
+		public void HideShade() { if (shadeGo != null) shadeGo.SetActive(false); }
 		const int MaxThreats = 16;
 		readonly Vector4[] predScratch = new Vector4[MaxThreats];
 		readonly System.Random rng;

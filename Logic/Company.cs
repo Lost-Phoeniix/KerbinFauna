@@ -18,6 +18,7 @@ namespace KerbinFauna.Logic
 		int one = -1, two = -1, loser, act;                  // the two; what they are at: 0 coming together, 1 head to head, 2 side by side, 3 head to head again, 4 it is decided
 		double actTill, midX, midY, way, side, duelNext = double.NaN;   // way: from one to two; side: where they walk together
 
+		public int Rival(int i) => i == one ? two : one;
 		public bool Duelling(int i) => one >= 0 && act < 4 && (i == one || i == two);
 
 		void Duels()
@@ -77,7 +78,7 @@ namespace KerbinFauna.Logic
 		void End()
 		{
 			foreach (int i in new[] { one, two })
-				if (act == 4 && i == loser) A[i].Timer = 10;   // walks out of its trot
+				if (act == 4 && i == loser && A[i].Alive && A[i].State == AnimalState.Walk) A[i].Timer = 10;   // walks out of its trot
 				else if (A[i].Alive && A[i].State == AnimalState.Walk) { A[i].State = AnimalState.Graze; A[i].Timer = 2 + 4 * rng.NextDouble(); }
 			one = two = -1; duelNext = Time + 60;
 		}
@@ -92,7 +93,7 @@ namespace KerbinFauna.Logic
 				double d = Dist(dx, dy);
 				if (d > 0.15 * S.BodyLength && Dist(fx, fy) > Apart2 * S.BodyLength) { want = Math.Min(S.WalkSpeed, Math.Max(0.3 * S.WalkSpeed, d * 0.8)); return; }
 				dx = fx; dy = fy;
-				if (i == one && A[o].Speed < 0.1 && a.Speed < 0.1 && Facing(a, fx, fy) && Facing(A[o], -fx, -fy)) { act = 1; actTill = Time + 3; way = Math.Atan2(fy, fx); midX = (a.X + A[o].X) / 2; midY = (a.Y + A[o].Y) / 2; }
+				if (i == one && A[o].Speed < 0.1 && a.Speed < 0.1 && Facing(a, fx, fy) && Facing(A[o], -fx, -fy)) { act = 1; actTill = Time + 6; way = Math.Atan2(fy, fx); midX = (a.X + A[o].X) / 2; midY = (a.Y + A[o].Y) / 2; }
 			}
 			else if (act == 2)
 			{
@@ -168,7 +169,7 @@ namespace KerbinFauna.Logic
 		{
 			if (!Mobbing)
 			{
-				if (Swarm || Time < mobRest && !TestEager || !Awake || alive < 5 || ThreatTimer > 0 || z > 80 || Dist(x - centreX, y - centreY) > 200) return false;
+				if (Swarm || Time < mobRest && !TestEager || !Awake || alive < 5 || ThreatTimer > 0 || z > 45 || Dist(x - centreX, y - centreY) > 200) return false;
 				mobRest = Time + 600;   // one chance in two each time they meet
 				if (rng.NextDouble() < 0.5 && !TestEager) return false;
 				mobbers = Math.Min(3 + rng.Next(6), alive); mobTill = Time + 60 + 60 * rng.NextDouble();
@@ -178,6 +179,7 @@ namespace KerbinFauna.Logic
 				{
 					int who = -1; double near = double.MaxValue;
 					for (int i = 0; i < A.Length; i++) { double d = Dist(A[i].X - x, A[i].Y - y); if (A[i].Alive && mob[i] < 0 && d < near) { near = d; who = i; } }
+					if (who < 0) break;   // one died since they were counted
 					mob[who] = k; if (A[who].State != AnimalState.Fly) A[who].Timer = k * 0.4; A[who].State = AnimalState.Fly; A[who].Settle = false;
 				}
 			}

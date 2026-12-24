@@ -156,7 +156,7 @@ namespace KerbinFauna
 					if (GUILayout.Toggle(open, Path.GetFileName(p.zip), chip) != open) next = () => { offer = open ? null : Look(p.zip); trusted = replacing = false; };
 					if (open) Offered();
 				}
-				if (notPacks > 0) GUILayout.Label(notPacks + (notPacks == 1 ? " other zip" : " other zips") + " in your Downloads held no animals.", small);
+				if (packs.Count == 0 && notPacks > 0) GUILayout.Label(notPacks + (notPacks == 1 ? " other zip" : " other zips") + " in your Downloads held no animals.", small);
 				GUILayout.Label("Somewhere else? Type or paste where it is:", small);
 				GUILayout.BeginHorizontal(); zipPath = GUILayout.TextField(zipPath, GUILayout.Width(300));
 				GUI.enabled = File.Exists(zipPath.Trim().Trim('"')); if (GUILayout.Button("Look inside")) next = () => { offer = Look(zipPath.Trim().Trim('"')); trusted = replacing = false; }; GUI.enabled = true;

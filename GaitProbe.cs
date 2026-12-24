@@ -61,8 +61,8 @@ namespace KerbinFauna
 		/// front and hind feet to the same height first: some clips lean, and one pair hung in the air the whole time (the hind feet of h08,
 		/// 6-11 cm, and of the gloamer, 20). stand: the standing clip's tilt; NaN: this is the standing clip.
 		/// A walk always has a foot down: the middle of its lowest foot's heights. A run leaps: near its lowest foot's lowest (a toe dips deeper
-		/// for an instant). Standing: as a walk, unless the body is far below the feet (it lies). Lying, or no feet known: the lowest of the
-		/// body; at: one moment of the clip only, 0..1.</summary>
+		/// for an instant). Standing: as a walk, unless the body is far below the feet (it lies). Lying: the middle of the body's lowest
+		/// points; no feet known: the lowest of the body; at: one moment of the clip only, 0..1.</summary>
 		public static float Floor(GameObject inst, Animation anim, string clip, Matrix4x4 fix, int[][] who, Stance stance, ref float stand, out float tilt, float at = -1f, string carrier = null, Vector3 travel = default(Vector3))
 		{
 			const int n = 16; AnimationState st = anim[clip]; tilt = 0f;
@@ -72,28 +72,31 @@ namespace KerbinFauna
 			foreach (AnimationState o in anim) { o.enabled = false; o.weight = 0f; }
 			st.enabled = true; st.weight = 1f;
 			int feet = 0; foreach (int[] w in who) foreach (int f in w) feet = Mathf.Max(feet, f + 1);
-			var mesh = new Mesh(); var foot = new List<Vector3>[feet]; float body = float.MaxValue, top = float.MinValue;   // of each foot its lowest point, per moment
+			var mesh = new Mesh(); var foot = new List<Vector3>[feet]; var lying = new List<float>(); float body = float.MaxValue, top = float.MinValue;   // of each foot its lowest point, per moment
 			for (int f = 0; f < feet; f++) foot[f] = new List<Vector3>();
 			for (int k = 0; k < (at >= 0f ? 1 : n); k++)
 			{
 				float phase = at >= 0f ? Mathf.Min(at, 0.999f) : (float)k / n; st.normalizedTime = phase; anim.Sample();
 				if (root != null) root.localPosition -= travel * phase;
 				for (int f = 0; f < feet; f++) foot[f].Add(Vector3.up * float.MaxValue);
+				float here = float.MaxValue;
 				for (int s = 0; s < skins.Length; s++)
 				{
 					skins[s].BakeMesh(mesh); Vector3[] v = mesh.vertices;
 					Matrix4x4 m = fix * inst.transform.worldToLocalMatrix * Matrix4x4.TRS(skins[s].transform.position, skins[s].transform.rotation, Vector3.one);
 					for (int i = 0; i < v.Length; i++)
 					{
-						Vector3 p = m.MultiplyPoint3x4(v[i]); body = Mathf.Min(body, p.y); top = Mathf.Max(top, p.y);
+						Vector3 p = m.MultiplyPoint3x4(v[i]); here = Mathf.Min(here, p.y); top = Mathf.Max(top, p.y);
 						int f = who[s][i]; if (f >= 0 && p.y < foot[f][k].y) foot[f][k] = p;
 					}
 				}
+				lying.Add(here); body = Mathf.Min(body, here);
 			}
 			st.enabled = false; Object.DestroyImmediate(mesh);
 			if (body == float.MaxValue) return 0f;   // no skin: nothing known
 			var on = new List<List<Vector3>>(); foreach (List<Vector3> f in foot) if (f[0].y < float.MaxValue) on.Add(f);
-			if (on.Count == 0 || stance == Stance.Lie) return body;
+			if (stance == Stance.Lie) { lying.Sort(); return lying[lying.Count / 2]; }   // the middle one: a head or dewlap that hangs lower for a moment lifted the whole body off the ground
+			if (on.Count == 0) return body;
 			float tall = top - body, low0 = float.MaxValue; foreach (List<Vector3> f in on) foreach (Vector3 p in f) low0 = Mathf.Min(low0, p.y);
 			if (stance == Stance.Stand && low0 - body > 0.08f * tall) return body;
 			// the line through the feet, from back to front: how far each comes down, at its middle place

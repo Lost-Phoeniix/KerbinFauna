@@ -13,6 +13,7 @@ namespace KerbinFauna.Logic
 		public double WidthFrac;     // its width over the picture's width
 		public bool Blocked;         // terrain between the lens and it
 		public bool Alert;           // its herd has noticed something (alert or fleeing)
+		public bool Many;            // a flock or a school as one
 		public Moment Moment;        // special behaviour it is caught in
 	}
 
@@ -28,13 +29,14 @@ namespace KerbinFauna.Logic
 		/// <summary>Science of each moment on the home world's landed scale, by Moment; settings.cfg huntScience, killScience,
 		/// roostScience, stampedeScience, migrationScience, duelScience, mobbingScience (times photoScience, like the species).</summary>
 		public static readonly double[] MomentScience = { 0, 15, 20, 10, 10, 15, 20, 25, 15, 20 };
-		public static readonly string[] MomentTitle = { "", "a hunt", "a kill", "a roost lifting", "a stampede", "a migration", "a rare colouring", "the only one", "a duel", "a hunter driven off" };
+		public static readonly string[] MomentTitle = { "", "a hunt", "a kill", "a flock leaving its roost", "a stampede", "a migration", "a rare colour", "the only one of its kind", "a duel", "a hunter driven off" };
+		public static readonly string[] MomentBadge = { "", "Hunt", "Kill", "Flock leaving its roost", "Stampede", "Migration", "Rare colour", "The only one", "Duel", "Hunter driven off" };
 		public const int StampedeMin = 5;   // fleeing animals in one herd
 
-		/// <summary>The moment a herd animal is caught in: a predator stalking or chasing, a predator eating its kill (Eat is only
+		/// <summary>The moment a herd animal is caught in: a predator chasing, or stalking prey it has in sight (`onto`), a predator eating its kill (Eat is only
 		/// reached through a kill), one of a land herd with at least StampedeMin animals fleeing (the caller counts land herds only).</summary>
-		public static Moment MomentOf(AnimalState s, int herdFleeing) =>
-			s == AnimalState.Stalk || s == AnimalState.Chase ? Moment.Hunt : s == AnimalState.Eat ? Moment.Kill
+		public static Moment MomentOf(AnimalState s, int herdFleeing, bool onto = true) =>
+			s == AnimalState.Stalk && onto || s == AnimalState.Chase ? Moment.Hunt : s == AnimalState.Eat ? Moment.Kill
 			: s == AnimalState.Flee && herdFleeing >= StampedeMin ? Moment.Stampede : Moment.None;
 
 		/// <summary>The most valuable moment among the shot's good candidates (in the frame, in range, in sight, big enough).</summary>
@@ -63,12 +65,12 @@ namespace KerbinFauna.Logic
 				PhotoCandidate c = cs[i];
 				if (!InFrame(c) || c.Distance > range) continue;
 				if (near < 0 || c.HeightFrac > cs[near].HeightFrac) near = i;
-				if (!c.Blocked && c.HeightFrac >= MinHeight && (best < 0 || c.HeightFrac > cs[best].HeightFrac)) best = i;
+				if (!c.Blocked && c.HeightFrac >= MinHeight && (best < 0 || (c.Many == cs[best].Many ? c.HeightFrac > cs[best].HeightFrac : cs[best].Many))) best = i;   // an animal of its own before a flock behind it
 			}
-			if (best >= 0) { why = cs[best].Species + (cs[best].Alert ? ": it has seen you" : ": good"); return best; }
-			if (near < 0) why = "nothing in the frame";
+			if (best >= 0) { why = cs[best].Species + (cs[best].Alert ? ": it has seen you, half the science" : ": good"); return best; }
+			if (near < 0) why = "nothing in the frame within " + range.ToString("F0") + " m";
 			else if (cs[near].Blocked) why = cs[near].Species + ": out of sight";
-			else why = cs[near].Species + ": too small, zoom in (" + (cs[near].HeightFrac * 100).ToString("F0") + " % of " + (MinHeight * 100).ToString("F0") + ")";
+			else why = cs[near].Species + ": too small, zoom in or go closer (" + (cs[near].HeightFrac * 100).ToString("F0") + " % of " + (MinHeight * 100).ToString("F0") + ")";
 			return -1;
 		}
 

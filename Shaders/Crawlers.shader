@@ -17,7 +17,7 @@ Shader "KerbinFauna/Crawlers"
 		float4 _Across;          // the surface across the trail: slope and curve (height = x * (slope + curve * x)), the walkers' size, 1: guards (all one way round, wide apart)
 		float _Walked, _Light;
 
-		struct Input { float3 tint; float3 worldPos; };
+		struct Input { float3 tint; float3 worldPos; float3 worldNormal; };
 
 		// v.vertex: the point on the walker (m, z forward); color: its colour, a: 1 for what it carries home
 		// texcoord: start along the trail, its place across it; texcoord1: 0..1 which share it belongs to, pace; texcoord2: the leg's place in the step (-1: body), 1 at the foot
@@ -68,7 +68,7 @@ Shader "KerbinFauna/Crawlers"
 
 		void surf(Input IN, inout SurfaceOutputStandard o)
 		{
-			o.Albedo = IN.tint; o.Smoothness = 0.55; o.Metallic = 0; o.Emission = KFAmbient(o.Albedo);
+			o.Albedo = IN.tint; o.Smoothness = 0.55; o.Metallic = 0; o.Emission = KFAmbient(o.Albedo, IN.worldNormal);
 		}
 		void fog(Input IN, SurfaceOutputStandard o, inout fixed4 color) { KFUnderwaterFog(IN.worldPos, color); }
 		ENDCG

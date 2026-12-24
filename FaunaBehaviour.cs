@@ -1,5 +1,5 @@
 // Own behaviour for pack makers: a class in their DLL, named in the species' cfg (behaviour = MyPack.MyBehaviour), gets each herd of that
-// species. It runs after the mod's own step (or instead of it, OwnsMotion) and when one of its animals touches a craft. README: "Own
+// species. It runs after the mod's own step (or instead of it, OwnsMotion) and when one of its animals touches a craft. CREATORS.md: "Own
 // behaviour (code)"; Examples/Behaviour is a worked one. Keep these signatures: packs compile against them.
 using System;
 using KerbinFauna.Logic;

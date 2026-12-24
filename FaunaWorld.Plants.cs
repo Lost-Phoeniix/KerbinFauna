@@ -92,7 +92,7 @@ namespace KerbinFauna
 			foreach (LiveHerd h in herds)
 			{
 				if (h.trails == null) continue;
-				h.herd.ThreatTimer -= dt; h.trails.Step(h.herd.A, dt, h.herd.Awake, h.herd.ThreatTimer > 0);
+				h.trails.Step(h.herd.A, dt, h.herd.Awake, h.herd.ThreatTimer > 0);
 			}
 		}
 
