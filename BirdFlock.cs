@@ -84,11 +84,11 @@ namespace KerbinFauna
 		// from k * Count, args[5k..5k+4]
 		public readonly Material Material;
 		readonly Mesh far; Mesh model;
-		readonly ComputeBuffer vis, args, levelMin;
-		const int MaxLevels = 4;
+		readonly ComputeBuffer vis, args, levelMin, shown;
+		const int MaxLevels = 7;
 		readonly uint[] argsData = new uint[5 * (MaxLevels + 1)];   // a block per level, then one for the finest level's shadow
 		readonly float[] levelMinData = new float[MaxLevels];
-		readonly MaterialPropertyBlock[] propsModel = { new MaterialPropertyBlock(), new MaterialPropertyBlock(), new MaterialPropertyBlock() };
+		readonly MaterialPropertyBlock[] propsModel = new MaterialPropertyBlock[MaxLevels - 1];
 		readonly MaterialPropertyBlock propsFar = new MaterialPropertyBlock(), propsShadow = new MaterialPropertyBlock();
 		readonly Plane[] planes = new Plane[6];
 		readonly Vector4[] planeVecs = new Vector4[6];
@@ -123,16 +123,16 @@ namespace KerbinFauna
 			groundBuf = new ComputeBuffer(heights.Length, 4); pred = new ComputeBuffer(MaxThreats, 16);
 			vis = new ComputeBuffer(count * (MaxLevels + 1), 4);   // the levels' lists, then the list of birds casting their own shadow
 			args = new ComputeBuffer(5 * (MaxLevels + 1), 4, ComputeBufferType.IndirectArguments);
-			levelMin = new ComputeBuffer(MaxLevels, 4);
+			levelMin = new ComputeBuffer(MaxLevels, 4); shown = new ComputeBuffer(count, 64);
 			alarm = new ComputeBuffer(128 * 128, 4); alarm.SetData(new uint[128 * 128]); cs.SetBuffer(kStep, "_Alarm", alarm);   // BirdFlock.compute's ALARM squared
 			cs.SetBuffer(kFill, "_Order", order); cs.SetBuffer(kStep, "_OrderR", order);
 			cs.SetBuffer(kStep, "_CountR", cellCount); cs.SetBuffer(kStep, "_StartR", cellStart); cs.SetBuffer(kStep, "_SPosR", sPos); cs.SetBuffer(kStep, "_SVelR", sVel);
 			cs.SetBuffer(kStep, "_Anim", anim); cs.SetBuffer(kStep, "_State", state); cs.SetBuffer(kStep, "_Roll", roll); cs.SetBuffer(kStep, "_Ground", groundBuf); cs.SetBuffer(kStep, "_Pred", pred); cs.SetBuffer(kStep, "_Perch", perchBuf);
-			cs.SetBuffer(kCull, "_Vis", vis); cs.SetBuffer(kCull, "_Args", args); cs.SetBuffer(kCull, "_LevelMin", levelMin); cs.SetBuffer(kCull, "_Ground", groundBuf); cs.SetBuffer(kShadeSplat, "_Ground", groundBuf);
+			cs.SetBuffer(kCull, "_Shown", shown); cs.SetBuffer(kCull, "_Anim", anim); cs.SetBuffer(kCull, "_Roll", roll); cs.SetBuffer(kCull, "_Vis", vis); cs.SetBuffer(kCull, "_Args", args); cs.SetBuffer(kCull, "_LevelMin", levelMin); cs.SetBuffer(kCull, "_Ground", groundBuf); cs.SetBuffer(kShadeSplat, "_Ground", groundBuf);
 			Material = new Material(shader);
 			far = FarMesh();
 			propsFar.SetBuffer("_Visible", vis); propsFar.SetFloat("_Model", 0);
-			for (int k = 0; k < propsModel.Length; k++) { propsModel[k].SetBuffer("_Visible", vis); propsModel[k].SetFloat("_Model", 1); propsModel[k].SetFloat("_VisBase", k * count); }
+			for (int k = 0; k < propsModel.Length; k++) { propsModel[k] = new MaterialPropertyBlock(); propsModel[k].SetBuffer("_Visible", vis); propsModel[k].SetFloat("_Model", 1); propsModel[k].SetFloat("_VisBase", k * count); }
 			propsShadow.SetBuffer("_Visible", vis); propsShadow.SetFloat("_Model", 1); propsShadow.SetFloat("_VisBase", MaxLevels * count);
 			// the home area's ground, then the flock in the air over its home, flying one way, spread over a few body lengths each
 			coarse = new Vector4(-HomeRadius * 1.3f, -HomeRadius * 1.3f, 2.6f * HomeRadius / (GridN - 1), GridN);
@@ -180,7 +180,7 @@ namespace KerbinFauna
 		// vertices, finest first), the texture of its clips, its colour
 		public void UseModel(Mesh mesh, Texture2D vat, Texture colour)
 		{
-			if (vat.height != 2 * Frames || mesh.vertexCount != vat.width) throw new ArgumentException("BirdFlock.UseModel: the vertex animation texture must be " + mesh.vertexCount + " x " + 2 * Frames + ", not " + vat.width + " x " + vat.height);
+			if (vat.height != 2 * Frames || mesh.vertexCount < vat.width) throw new ArgumentException("BirdFlock.UseModel: the vertex animation texture must be at most " + mesh.vertexCount + " x " + 2 * Frames + ", not " + vat.width + " x " + vat.height);
 			model = mesh;
 			Material.SetTexture("_VAT", vat);
 			if (colour != null) Material.SetTexture("_MainTex", colour);
@@ -517,9 +517,10 @@ namespace KerbinFauna
 			for (int k = 0; k < levels; k++) to.DrawMeshInstancedIndirect(k == levels - 1 ? far : model, k == levels - 1 ? 0 : k, Material, pass, args, k * 20, k == levels - 1 ? propsFar : propsModel[k]);
 		}
 
+		public bool TestHidden;   // tests: flown on, not drawn
 		public void Draw(Matrix4x4 toWorld, Camera camera, float maxDistance, int layer)
 		{
-			if (camera == null) return;
+			if (camera == null || TestHidden) return;
 			if (drawnFrame != Time.frameCount) { drawnWas = drawnFrame == Time.frameCount - 1 ? drawn : toWorld; drawn = toWorld; drawnFrame = Time.frameCount; }
 			GeometryUtility.CalculateFrustumPlanes(camera, planes);
 			for (int k = 0; k < 6; k++) planeVecs[k] = new Vector4(planes[k].normal.x, planes[k].normal.y, planes[k].normal.z, planes[k].distance);
@@ -534,18 +535,18 @@ namespace KerbinFauna
 				levels++;
 			}
 			propsFar.SetFloat("_VisBase", (levels - 1) * Count);
-			// the sharp shadows: the model birds low enough for one (BirdFlock.compute's Low), from the second level's mesh if it has one
-			int shadowSlot = lods > 0 ? MaxLevels : 0, shadowSub = lods >= 2 ? 1 : 0;
+			// the sharp shadows: the model birds low enough for one (BirdFlock.compute's Low), from the first small level
+			int shadowSlot = lods > 0 ? MaxLevels : 0, shadowSub = 0; while (shadowSub < lods - 1 && model.GetIndexCount(shadowSub) >= 3 * Logic.SwarmLevels.Small) shadowSub++;
 			if (shadowSlot > 0) { argsData[5 * shadowSlot] = model.GetIndexCount(shadowSub); argsData[5 * shadowSlot + 1] = 0; argsData[5 * shadowSlot + 2] = model.GetIndexStart(shadowSub); argsData[5 * shadowSlot + 3] = model.GetBaseVertex(shadowSub); }
 			args.SetData(argsData); levelMin.SetData(levelMinData);
 			cs.SetInt("_Levels", levels); cs.SetInt("_ShadowSlot", shadowSlot); cs.SetInt("_Count", Count); cs.SetFloat("_Body", Body);
 			cs.SetFloat("_Umbra", Umbra); cs.SetVector("_Coarse", coarse); cs.SetVector("_Fine", fine);
 			cs.SetBuffer(kCull, "_Pos", pos); cs.SetBuffer(kCull, "_Vel", vel);
 			cs.SetMatrix("_ToWorld", toWorld); cs.SetVectorArray("_Planes", planeVecs);
-			cs.SetVector("_CamPos", camera.transform.position); cs.SetFloat("_MaxDist", maxDistance); cs.SetFloat("_Ahead", ahead);
+			cs.SetVector("_CamPos", camera.transform.position); cs.SetFloat("_Snap", 14 * pixel); cs.SetFloat("_MaxDist", maxDistance); cs.SetFloat("_Ahead", ahead);
 			cs.Dispatch(kCull, (Count + 63) / 64, 1, 1);
-			Material.SetBuffer("_Pos", pos); Material.SetBuffer("_Vel", vel); Material.SetBuffer("_Anim", anim); Material.SetBuffer("_Roll", roll);
-			Material.SetMatrix("_ToWorld", toWorld); Material.SetFloat("_Scale", Body); Material.SetFloat("_Ahead", ahead);
+			Material.SetBuffer("_Pos", pos); Material.SetBuffer("_Vel", vel); Material.SetBuffer("_Anim", anim); Material.SetBuffer("_Shown", shown);
+			Material.SetMatrix("_ToWorld", toWorld);
 			float r = HomeRadius * 1.6f + FlyHeight * 2;
 			var bounds = new Bounds(toWorld.MultiplyPoint3x4(new Vector3(Centre.x, Centre.y, Centre.z)), Vector3.one * (2 * r));
 			for (int k = 0; k < levels; k++)
@@ -624,7 +625,7 @@ namespace KerbinFauna
 
 		public void Dispose()
 		{
-			foreach (ComputeBuffer b in new[] { pos, vel, posNext, velNext, anim, state, roll, groundBuf, pred, alarm, perchBuf, cellCount, cellStart, cellFill, sPos, sVel, cellOf, blockSum, order, vis, args, levelMin, partial, hist, shadeN, shadeTmp }) b?.Release();
+			foreach (ComputeBuffer b in new[] { pos, vel, posNext, velNext, anim, state, roll, groundBuf, pred, alarm, perchBuf, cellCount, cellStart, cellFill, sPos, sVel, cellOf, blockSum, order, vis, args, levelMin, shown, partial, hist, shadeN, shadeTmp }) b?.Release();
 			Gone(far); Gone(Material); Gone(cs);
 			if (shadeGo != null) { Gone(shadeGo); Gone(shadeMat); shadeTex.Release(); Gone(shadeTex); }
 		}

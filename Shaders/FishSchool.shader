@@ -19,7 +19,7 @@ Shader "KerbinFauna/FishSchool"
 	SubShader
 	{
 		Tags { "RenderType" = "Opaque" }
-		Cull Off   // the school frame to world may mirror (z up vs Unity's y up): the normal is turned by the mapping's sign below
+		Cull Off   // the school frame to world mirrors (z up vs Unity's y up): the winding turns round, the normal is mapped as it is
 		CGPROGRAM
 		#pragma surface surf Standard vertex:vert finalcolor:fog addshadow exclude_path:deferred
 		#pragma instancing_options procedural:setup   // DrawMeshInstancedIndirect: one instance per visible fish
@@ -59,8 +59,6 @@ Shader "KerbinFauna/FishSchool"
 			KFFish(v.vertex.xyz, v.normal, fish, o.along, pos, n); o.tint = KFTint(fish);
 			o.side = saturate(0.5 + v.vertex.z * 2.5); o.tex = v.texcoord.xy;
 			v.vertex = mul(unity_WorldToObject, mul(_ToWorld, float4(pos, 1)));
-			float3x3 m3 = (float3x3)_ToWorld;
-			n *= sign(determinant(m3));
 			v.normal = normalize(mul((float3x3)unity_WorldToObject, mul((float3x3)_ToWorld, n)));
 		}
 

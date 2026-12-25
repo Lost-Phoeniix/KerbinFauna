@@ -11,7 +11,7 @@ float4x4 _ToWorld;   // school frame (x east, y north, z up) to world
 float _Scale, _Wave, _Ahead;   // _Ahead: seconds since the last simulation step (FishSchool.Advance)
 float _VisBase;   // where this draw's level starts in _Visible
 
-// where a vertex of a fish is in the school's frame, its normal before the mapping's sign, and how far along the body it lies
+// where a vertex of a fish is in the school's frame, its outward normal, and how far along the body it lies
 void KFFish(float3 vertex, float3 normal, uint fish, out float along, out float3 pos, out float3 n)
 {
 	float4 p = _Pos[fish];

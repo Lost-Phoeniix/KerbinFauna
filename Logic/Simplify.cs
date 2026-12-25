@@ -98,13 +98,21 @@ namespace KerbinFauna.Logic
 					// an open edge holds its line, and so does the edge of a piece of texture
 					for (int k = 0; k < 3; k++)
 					{
-						int va = tri[3 * t + k], vb = tri[3 * t + (k + 1) % 3], pa = point[va], pb = point[vb], users = 0; bool seam = false;
-						foreach (int o in around[pa]) if (Holds(o, pb)) { users++; if (o != t) seam |= sub[o] != sub[t] || uv != null && (Apart(uv, CornerAt(o, pa), va) || Apart(uv, CornerAt(o, pb), vb)); }
-						double hold = users == 1 ? Open : seam ? Seam : 0;
-						if (hold == 0) continue;
+						int va = tri[3 * t + k], vb = tri[3 * t + (k + 1) % 3], pa = point[va], pb = point[vb], pc = point[tri[3 * t + (k + 2) % 3]], users = 1; bool seam = false;
 						double ex = y[3 * pb] - y[3 * pa], ey = y[3 * pb + 1] - y[3 * pa + 1], ez = y[3 * pb + 2] - y[3 * pa + 2];
 						double nx = ey * c - ez * b, ny = ez * a - ex * c, nz = ex * b - ey * a, n = Math.Sqrt(nx * nx + ny * ny + nz * nz);
-						if (n < 1e-14) continue;
+						double In(int q0) => (y[3 * q0] - y[3 * pa]) * nx + (y[3 * q0 + 1] - y[3 * pa + 1]) * ny + (y[3 * q0 + 2] - y[3 * pa + 2]) * nz;   // into the triangle: as its own third corner's sign
+						foreach (int o in around[pa])
+							if (o != t && Holds(o, pb))
+							{
+								// the back of the same sheet, folded flat onto this one, closes no edge (a wing modelled on both sides was lost whole)
+								int po = -1; for (int m = 0; m < 3; m++) { int u = point[tri[3 * o + m]]; if (u != pa && u != pb) po = u; }
+								double lift = Math.Abs((y[3 * po] - y[3 * pa]) * a + (y[3 * po + 1] - y[3 * pa + 1]) * b + (y[3 * po + 2] - y[3 * pa + 2]) * c);
+								if (In(po) * In(pc) > 0 && lift * n < 0.2 * Math.Abs(In(po))) continue;
+								users++; seam |= sub[o] != sub[t] || uv != null && (Apart(uv, CornerAt(o, pa), va) || Apart(uv, CornerAt(o, pb), vb));
+							}
+						double hold = users == 1 ? Open : seam ? Seam : 0;
+						if (hold == 0 || n < 1e-14) continue;
 						nx /= n; ny /= n; nz /= n;
 						double e = -(nx * y[3 * pa] + ny * y[3 * pa + 1] + nz * y[3 * pa + 2]);
 						Plane(q[s], pa, nx, ny, nz, e, hold * n * n); Plane(q[s], pb, nx, ny, nz, e, hold * n * n);

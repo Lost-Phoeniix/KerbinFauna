@@ -1,46 +1,53 @@
-// The GPU flock's birds: their buffers, and a vertex of one of them in its pose (BirdFlock.shader)
-#ifdef SHADER_TARGET_SURFACE_ANALYSIS
-float4 _Pos[1], _Vel[1], _Anim[1]; float _Roll[1]; uint _Visible[1];
-#else
-StructuredBuffer<float4> _Pos, _Vel, _Anim;
-StructuredBuffer<float> _Roll;
-StructuredBuffer<uint> _Visible;
-Texture2D<float4> _VAT;
-#endif
-float4x4 _ToWorld;
-float _Scale, _Ahead, _Model, _VisBase;
+// The GPU flock's birds as they are drawn: Cull (BirdFlock.compute) works out once a picture where each bird it shows is, how it lies in the air
+// and where in its clip it is; here a vertex of it in its pose (BirdFlock.shader)
+#ifndef KF_BIRDPOSE
+#define KF_BIRDPOSE
+// rows of its body (lengths; x forward, y left, z up) to the world; its clip: the frame's row in _VAT, the next one's, how far between them, and
+// how far it has blended in from its last clip (1: all the way)
+struct KFShown { float4 x, y, z, clip; };
 
 #define FRAMES 57
 static const float clipStart[5] = { 0, 16, 17, 33, 45 };
 static const float clipFrames[5] = { 16, 1, 16, 12, 12 };
+float3 KFFrame(float clip, float phase)   // the frame's row, the next one's, how far between them
+{
+	uint c = (uint)clip;
+	float n = clipFrames[c], f = frac(phase) * n, f0 = floor(f);
+	return float3(clipStart[c] + f0, clipStart[c] + fmod(f0 + 1, n), f - f0);
+}
 
-// a vertex in a clip at a phase (0..1, looping; between frames linear)
-void Pose(float clip, float phase, uint vid, out float3 pos, out float3 nrm)
+#ifndef KF_COMPUTE
+#ifdef SHADER_TARGET_SURFACE_ANALYSIS
+float4 _Pos[1], _Vel[1], _Anim[1]; uint _Visible[1]; KFShown _Shown[1];
+#else
+StructuredBuffer<float4> _Pos, _Vel, _Anim;
+StructuredBuffer<uint> _Visible;
+StructuredBuffer<KFShown> _Shown;
+Texture2D<float4> _VAT;
+#endif
+float4x4 _ToWorld;
+float _Model, _VisBase;
+
+// a vertex at a place in a clip (between frames linear)
+void Pose(float3 at, uint vid, out float3 pos, out float3 nrm)
 {
 	pos = 0; nrm = float3(0, 0, 1);
 #ifndef SHADER_TARGET_SURFACE_ANALYSIS
-	uint c = (uint)clip;
-	float n = clipFrames[c], f = frac(phase) * n, f0 = floor(f), t = f - f0;
-	int r0 = (int)(clipStart[c] + f0), r1 = (int)(clipStart[c] + fmod(f0 + 1, n));
-	pos = lerp(_VAT.Load(int3(vid, r0, 0)).xyz, _VAT.Load(int3(vid, r1, 0)).xyz, t);
-	nrm = lerp(_VAT.Load(int3(vid, r0 + FRAMES, 0)).xyz, _VAT.Load(int3(vid, r1 + FRAMES, 0)).xyz, t);
+	int a = (int)at.x, b = (int)at.y;
+	pos = _VAT.Load(int3(vid, a, 0)).xyz; nrm = _VAT.Load(int3(vid, a + FRAMES, 0)).xyz;
+	[branch] if (at.z > 0) { pos = lerp(pos, _VAT.Load(int3(vid, b, 0)).xyz, at.z); nrm = lerp(nrm, _VAT.Load(int3(vid, b + FRAMES, 0)).xyz, at.z); }
 #endif
 }
 
-// where a vertex of a bird is in the flock's frame, and its outward normal (a mirroring frame maps it as it maps the surface, no flip)
+// where a vertex of a bird is in the world, and its outward normal (a mirroring frame maps it as it maps the surface, no flip)
 void KFBird(float3 vertex, float4 uv, float4 uv2, uint bird, out float3 pos, out float3 n)
 {
-	float4 p = _Pos[bird], vel = _Vel[bird], an = _Anim[bird];
-	bool air = p.w < 1.5;
-	if (air) p.xyz += vel.xyz * _Ahead;
-	float3 local, nrm;
+	KFShown s = _Shown[bird]; float3 local, nrm;
 	if (_Model > 0.5)
 	{
 		uint vid = (uint)(uv2.x + 0.5);
-		float3 a, na, b, nb;
-		Pose(an.x, vel.w, vid, a, na);
-		if (an.w < 0.999) { Pose(an.y, an.z, vid, b, nb); local = lerp(b, a, an.w); nrm = normalize(lerp(nb, na, an.w) + 1e-6); }   // the old clip only while it blends out: half the texture reads otherwise
-		else { local = a; nrm = normalize(na + 1e-6); }
+		Pose(s.clip.xyz, vid, local, nrm);
+		[branch] if (s.clip.w < 0.999) { float4 an = _Anim[bird]; float3 b, nb; Pose(KFFrame(an.y, an.z), vid, b, nb); local = lerp(b, local, s.clip.w); nrm = lerp(nb, nrm, s.clip.w); }   // the old clip only while it blends out
 	}
 	else
 	{
@@ -48,20 +55,13 @@ void KFBird(float3 vertex, float4 uv, float4 uv2, uint bird, out float3 pos, out
 		local = vertex; nrm = float3(0, 0, 1);
 		if (uv.x > 0.5)
 		{
-			float side = sign(local.y);
-			if (an.x == 0) { float s = sin(vel.w * 6.2832); local.z += s * 0.45; local.y = side * 0.95 * sqrt(1 - 0.2 * s * s); }
-			else if (an.x >= 2) local = float3(-0.3, side * 0.12, 0.2);
+			float side = sign(local.y), clip = _Anim[bird].x;
+			if (clip == 0) { float beat = sin(_Vel[bird].w * 6.2832); local.z += beat * 0.45; local.y = side * 0.95 * sqrt(1 - 0.2 * beat * beat); }
+			else if (clip >= 2) local = float3(-0.3, side * 0.12, 0.2);
 		}
 	}
-	// its axes: along its flight (pitched with the climb, at most 35 degrees), level on the ground; banked into turns
-	float hl = length(vel.xy);
-	float2 h = hl > 1e-7 ? vel.xy / hl : float2(1, 0);
-	float pitch = air ? clamp(atan2(vel.z, max(hl, 0.5)), -0.6, 0.6) : 0;
-	float3 f = float3(h * cos(pitch), sin(pitch));
-	float3 left = float3(-h.y, h.x, 0);
-	float3 up = cross(f, left);
-	float bank = air ? _Roll[bird] : 0, cb = cos(bank), sb = sin(bank);
-	float3 l2 = left * cb - up * sb; up = up * cb + left * sb; left = l2;
-	pos = p.xyz + (f * local.x + left * local.y + up * local.z) * _Scale * KFSize(bird);
-	n = f * nrm.x + left * nrm.y + up * nrm.z;
+	pos = float3(dot(s.x, float4(local, 1)), dot(s.y, float4(local, 1)), dot(s.z, float4(local, 1)));
+	n = normalize(float3(dot(s.x.xyz, nrm), dot(s.y.xyz, nrm), dot(s.z.xyz, nrm)) + 1e-9);
 }
+#endif
+#endif

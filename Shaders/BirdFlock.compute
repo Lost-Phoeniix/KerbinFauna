@@ -28,6 +28,8 @@
 #pragma kernel ShadeBlurY
 
 #include "Variety.cginc"   // its size: a bigger bird beats and steps slower
+#define KF_COMPUTE
+#include "BirdPose.cginc"
 #define FLY 0
 #define GLIDE 1
 #define IDLE 2
@@ -428,8 +430,10 @@ void Step(uint3 id : SV_DispatchThreadID)
 // ---- drawing: which birds a camera draws this frame, as the model (near) or a few triangles (far) ----
 StructuredBuffer<float4> _Pos, _Vel;   // this frame's birds
 RWStructuredBuffer<uint> _Vis;    // level k's birds from k * _Count on
+RWStructuredBuffer<KFShown> _Shown;   // how each bird in the picture lies in the world, for all its vertices in every pass
 RWStructuredBuffer<uint> _Args;   // draw arguments, 5 per level: [5k + 1] its bird count (zeroed by BirdFlock.Draw)
 StructuredBuffer<float> _LevelMin;   // level k: birds at least this big on screen (size / distance, radians), finest first
+float _Snap;   // a wingbeat of birds smaller than this on screen (radians) goes frame by frame (over 100 a second: more than the screen shows)
 uint _Levels, _ShadowSlot;   // _ShadowSlot: the args block (and _Vis part) of the birds casting their own shadow (0: none)
 float4x4 _ToWorld;
 float4 _Planes[6];
@@ -446,18 +450,28 @@ void Cull(uint3 id : SV_DispatchThreadID)
 {
 	uint i = id.x;
 	if (i >= _Count || _Pos[i].w < 0.5) return;
-	float3 w = mul(_ToWorld, float4(_Pos[i].xyz + (_Pos[i].w < 1.5 ? _Vel[i].xyz * _Ahead : 0), 1)).xyz;
+	float4 vel = _Vel[i]; bool air = _Pos[i].w < 1.5; float3 at = _Pos[i].xyz + (air ? vel.xyz * _Ahead : 0);
+	float3 w = mul(_ToWorld, float4(at, 1)).xyz;
 	float d = distance(w, _CamPos);
 	float size = _Body * 1.8;   // the wingspan: what is seen of a bird
 	if (d > _MaxDist || size < d * _LevelMin[_Levels - 1]) return;
 	for (uint k = 0; k < 6; k++) if (dot(_Planes[k].xyz, w) + _Planes[k].w < -size) return;
 	uint lev = 0;
 	while (lev + 1 < _Levels && size < d * _LevelMin[lev]) lev++;
+	// its axes: along its flight (pitched with the climb, at most 35 degrees), level on the ground; banked into turns
+	float hl = length(vel.xy);
+	float2 h = hl > 1e-7 ? vel.xy / hl : float2(1, 0);
+	float pitch = air ? clamp(atan2(vel.z, max(hl, 0.5)), -0.6, 0.6) : 0, bank = air ? _Roll[i] : 0, cb = cos(bank), sb = sin(bank), k1 = _Body * KFSize(i);
+	float3 f = float3(h * cos(pitch), sin(pitch)), l1 = float3(-h.y, h.x, 0), u1 = cross(f, l1), left = l1 * cb - u1 * sb, up = u1 * cb + l1 * sb;
+	float3x3 body = mul((float3x3)_ToWorld, transpose(float3x3(f, left, up))) * k1;   // columns: its axes in the world
+	float4 an = _Anim[i]; float3 frame = KFFrame(an.x, vel.w);
+	if (an.x == FLY && size < d * _Snap) { if (frame.z > 0.5) frame.x = frame.y; frame.z = 0; }
+	KFShown s; s.x = float4(body[0], w.x); s.y = float4(body[1], w.y); s.z = float4(body[2], w.z); s.clip = float4(frame, an.w); _Shown[i] = s;
 	uint slot;
 	InterlockedAdd(_Args[5 * lev + 1], 1, slot);
 	_Vis[lev * _Count + slot] = i;
-	// its own shadow (drawn from the 249-triangle level: a ground shadow is blurrier than the difference): a model bird, low enough
-	if (_ShadowSlot > 0 && lev + 1 < _Levels && lev < 2 && Low(_Pos[i]))
+	// its own shadow (drawn from a small level: a ground shadow is blurrier than the difference): a model bird, low enough
+	if (_ShadowSlot > 0 && lev + 1 < _Levels && Low(_Pos[i]))
 	{
 		InterlockedAdd(_Args[5 * _ShadowSlot + 1], 1, slot);
 		_Vis[_ShadowSlot * _Count + slot] = i;

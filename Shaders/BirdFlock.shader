@@ -53,8 +53,7 @@ Shader "KerbinFauna/BirdFlock"
 		#endif
 			float3 pos, n; KFBird(v.vertex.xyz, v.texcoord, v.texcoord1, bird, pos, n);
 			o.tex = v.texcoord.xy; o.tint = KFTint(bird);
-			v.vertex = mul(unity_WorldToObject, mul(_ToWorld, float4(pos, 1)));
-			v.normal = normalize(mul((float3x3)unity_WorldToObject, mul((float3x3)_ToWorld, n)));
+			v.vertex = float4(pos, 1); v.normal = n;   // in the world already
 		}
 
 		void surf(Input IN, inout SurfaceOutputStandard o)
@@ -98,7 +97,9 @@ Shader "KerbinFauna/BirdFlock"
 				uint bird = 0;
 				#endif
 				float3 pos, n; KFBird(v.vertex.xyz, v.texcoord, v.texcoord1, bird, pos, n);
-				return KFMoved(mul(_ToWorld, float4(pos, 1)), mul(_ToWorldWas, float4(pos - (_Pos[bird].w < 1.5 ? _Vel[bird].xyz * _Since : 0), 1)));
+				// all of it as its middle: how far it turned since doesn't show
+				float4 p = _Pos[bird]; float3 was = p.xyz - (p.w < 1.5 ? _Vel[bird].xyz * _Since : 0);
+				return KFMoved(float4(pos, 1), float4(pos + mul(_ToWorldWas, float4(was, 1)).xyz - mul(_ToWorld, float4(p.xyz, 1)).xyz, 1));
 			}
 			ENDCG
 		}

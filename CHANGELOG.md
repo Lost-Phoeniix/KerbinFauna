@@ -14,7 +14,7 @@ colours, bird strikes and the other craft settings) are back at their defaults o
 - Hornlings, as long as a hand, live in hollowhorns in the desert and walk their trails by day. The trails show as worn tracks.
 - The Bandpaddle, a new swimmer, and out at sea the Great Bandpaddle, 12 m long. Both come up to breathe.
 - Glow algae: on some coasts the water is rusty red by day. At night the breakers there light up blue, and so does the water round
-  boats and swimmers. The Great Bandpaddle likes to be in it.
+  boats and swimmers. The light can be seen from high up. The Great Bandpaddle likes to be in it.
 - The Gathering: on a few plains more than a thousand Striders stand together.
 - Any bird can migrate, not only the Flitter.
 - In the Space Center's view a flock and big soaring birds fly over the buildings.
@@ -67,6 +67,7 @@ colours, bird strikes and the other craft settings) are back at their defaults o
 - Animals are lit like the ground they stand on, also with the Deferred mod, and glowing skin glows only in the dark.
 - A variant's colour shows on fish schools and bird flocks too.
 - Large scenes run faster and no longer stutter every second.
+- Huge bird swarms cost the graphics card about a tenth of what they did, fish schools about a third.
 - The mod's windows look like KSP's own dialogs, and themes for HUDReplacer (ZTheme and others) recolour them too.
 
 ### For creators
@@ -87,6 +88,7 @@ colours, bird strikes and the other craft settings) are back at their defaults o
 - The first start after an install measured every animal again.
 - Birds jumped up or down by a metre between flapping and gliding, and snapped upright when lifting off a hillside.
 - Two alert animals side by side pushed each other along.
+- Lumenfin schools were lit from below, their backs dark.
 - KSP Retooled: far animals and bitten plants were not drawn, and the download is a third as big as that of 1.1.0.
 - Editor: the ground under the preview had the wrong size and speed, so good animations looked as if the feet slid.
 - Editor: it said that nothing was missing when an animal's home didn't suit it, and "It lives on" ignored height, latitude and biome.

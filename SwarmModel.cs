@@ -27,7 +27,7 @@ namespace KerbinFauna
 		public bool Lands;                // it has a pose to stand in
 		readonly List<UnityEngine.Object> made = new List<UnityEngine.Object>();
 
-		static readonly double[] shares = { 0.35, 0.12 };   // of the triangles, for the second and third level
+		static readonly int[] birds = { 700, 250, 100, 40, 20 }, fish = { 600, 250, 80, 40, 20 };   // triangles of the levels under the model itself
 
 		// the triangles of one material of one part, with vertices of their own (src: the part's)
 		sealed class Piece { public int Part, First; public int[] Src, Tris; public Material Mat; }
@@ -132,7 +132,7 @@ namespace KerbinFauna
 					for (int k = 0; k < counts[c]; k++) for (int v = 0; v < nv; v++) pos[row + k][v] += off;
 				}
 				Vector2[] uv = r.Paint(parts, pieces, nv);
-				int[][] levels = r.Make(pos[17], nrm[17], ref uv, new[] { pos[0], pos[8], pos[16] }, pieces, 0.9f, 6f, out int[] src);   // seen by its wingspan, 1.8 lengths
+				int[][] levels = r.Make(pos[17], nrm[17], ref uv, new[] { pos[0], pos[4], pos[8], pos[12], pos[16] }, pieces, birds, 1.8f, 3f, out int[] src);   // seen by its wingspan, 1.8 lengths
 				for (int f = 0; f < BirdFlock.Frames; f++) { pos[f] = Of(pos[f], src); nrm[f] = Of(nrm[f], src); }
 				nv = src.Length;
 				var px = new Color[nv * 2 * BirdFlock.Frames];
@@ -179,9 +179,9 @@ namespace KerbinFauna
 				}
 				Vector3 lo = pos[0], hi = lo; foreach (Vector3 v in pos) { lo = Vector3.Min(lo, v); hi = Vector3.Max(hi, v); }
 				float length = Mathf.Max(hi.x - lo.x, 1e-5f);
-				for (int v = 0; v < nv; v++) { pos[v] = (pos[v] - (lo + hi) * 0.5f) / length; nrm[v] = -nrm[v]; }   // FishSchool.shader turns them by the frame's mirroring
+				for (int v = 0; v < nv; v++) pos[v] = (pos[v] - (lo + hi) * 0.5f) / length;
 				Vector2[] uv = r.Paint(parts, pieces, nv);
-				int[][] levels = r.Make(pos, nrm, ref uv, new Vector3[0][], pieces, 0.5f, 4f, out int[] src); pos = Of(pos, src); nrm = Of(nrm, src);
+				int[][] levels = r.Make(pos, nrm, ref uv, new Vector3[0][], pieces, fish, 1f, 4f, out int[] src); pos = Of(pos, src); nrm = Of(nrm, src);
 				r.Levels = levels.Select(t =>
 				{
 					int[] used = t.Distinct().ToArray(); var to = new Dictionary<int, int>(); for (int k = 0; k < used.Length; k++) to[used[k]] = k;
@@ -193,22 +193,19 @@ namespace KerbinFauna
 			finally { UnityEngine.Object.DestroyImmediate(go); UnityEngine.Object.DestroyImmediate(scratch); }
 		}
 
-		// the levels' triangles, and from which size each is drawn: while the next one would be more than half a pixel off
-		// (half: that, in pixels of what the swarm measures an animal by); last: from here on the far animal's few triangles do
+		// the levels' triangles, and from which size each is drawn: while the next one would be more than SwarmLevels.Pixel off
+		// (seen: how many body lengths the swarm measures an animal by); last: from here on the far animal's few triangles do
 		// A level may need a point again with another place on the texture: such copies come after the others (uv; src: the point each is)
-		int[][] Make(Vector3[] pos, Vector3[] nrm, ref Vector2[] uv, Vector3[][] poses, List<Piece> pieces, float half, float last, out int[] src)
+		int[][] Make(Vector3[] pos, Vector3[] nrm, ref Vector2[] uv, Vector3[][] poses, List<Piece> pieces, int[] want, float seen, float last, out int[] src)
 		{
-			float[] flat = Lods.Flat(pos); Vector2[] own = uv; var all = new List<Vector2>(uv); var from = new List<int>(Enumerable.Range(0, pos.Length));
+			Vector2[] own = uv; var all = new List<Vector2>(uv); var from = new List<int>(Enumerable.Range(0, pos.Length));
 			int[][] subs = pieces.Select(p => p.Tris).ToArray();
 			var r = new List<int[]> { subs.SelectMany(s => s).ToArray() }; var px = new List<float>();
-			foreach (Simplify.Level l in Simplify.Levels(flat, Lods.Flat(nrm), Lods.Flat(uv), subs, shares, Array.ConvertAll(poses, Lods.Flat), false))
+			foreach (SwarmLevels.Level l in SwarmLevels.Make(Lods.Flat(pos), Lods.Flat(nrm), Lods.Flat(uv), subs, Array.ConvertAll(poses, Lods.Flat), want))
 			{
-				var id = new int[l.From.Length];
-				for (int k = 0; k < id.Length; k++) { var p = new Vector2(l.Uv[2 * k], l.Uv[2 * k + 1]); id[k] = l.From[k]; if (p != own[id[k]] && all.Count < Mathf.Min(16384, SystemInfo.maxTextureSize)) { all.Add(p); from.Add(id[k]); id[k] = all.Count - 1; } }
-				int[] t = l.Subs.SelectMany(s => s).Select(k => id[k]).ToArray();
-				if (t.Length < 3 * 12 || t.Length > 0.8f * r[r.Count - 1].Length) continue;   // nothing left of it, or nothing gained
-				float size = Mathf.Max(half / Mathf.Max(Off(flat, t, from), 1e-4f), last + 5f);   // a lost fin or toe (a fifth of its length) is 2 pixels by then
-				r.Add(t); px.Add(size);
+				int[] id = (int[])l.From.Clone();
+				for (int k = 0; k < id.Length && l.Uv != null; k++) { var p = new Vector2(l.Uv[2 * k], l.Uv[2 * k + 1]); if (p != own[id[k]] && all.Count < Mathf.Min(16384, SystemInfo.maxTextureSize)) { all.Add(p); from.Add(id[k]); id[k] = all.Count - 1; } }
+				r.Add(Array.ConvertAll(l.Tris, k => id[k])); px.Add(Mathf.Max(SwarmLevels.Pixel * seen / Mathf.Max((float)l.Off, 1e-4f), last));
 			}
 			px.Add(last);
 			for (int k = px.Count - 2; k >= 0; k--) px[k] = Mathf.Max(px[k], px[k + 1] + 0.1f);
@@ -217,21 +214,6 @@ namespace KerbinFauna
 			return r.ToArray();
 		}
 		static T[] Of<T>(T[] all, int[] src) => Array.ConvertAll(src, k => all[k]);
-
-		// how far the model's points lie off a level's surface, in lengths (all but the worst 2 %: a lost whisker doesn't count)
-		static float Off(float[] pos, int[] tris, List<int> from)
-		{
-			tris = Array.ConvertAll(tris, k => from[k]);
-			var d = new List<double>(); int step = Mathf.Max(1, pos.Length / 3 / 1200);
-			for (int v = 0; v < pos.Length / 3; v += step)
-			{
-				double best = double.MaxValue;
-				for (int t = 0; t < tris.Length; t += 3) best = Math.Min(best, Simplify.Off(pos, v, tris[t], tris[t + 1], tris[t + 2]));
-				d.Add(best);
-			}
-			d.Sort();
-			return (float)Math.Sqrt(d[(int)(0.98f * (d.Count - 1))]);
-		}
 
 		// one texture for the whole animal: its own if it has just one, else every material's part of its texture on one sheet
 		Vector2[] Paint(List<KeyValuePair<Renderer, Mesh>> parts, List<Piece> pieces, int nv)

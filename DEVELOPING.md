@@ -106,6 +106,7 @@ flipbook), so a new clip needs no numbers in any config:
 | `Logic/Sounds.cs`, `FaunaWorld.Sound.cs` | Which sounds, how loud at the ear, who gets a voice; playing them. |
 | `FaunaFinder.cs` | The "Find animals" window in flight; herds put by hand; reading changed creature files again. |
 | `Lods.cs`, `Logic/Simplify.cs` | Levels of detail from any mesh. |
+| `Logic/SwarmLevels.cs` | The levels of a swarm's animal, down to 20 triangles. |
 | `Logic/Noise.cs` | Pure C#. Noise of engines, rotors and wheels; level at a distance; how far it carries. |
 | `Logic/Photo.cs` | Pure C#. When a picture counts (half of it in the central frame, big enough, in range, not blocked; the biggest wins), the camera head's axes and zoom steps. |
 | `Bestiary.cs` | The Bestiary: met and photographed state (saved by `FaunaScenario`), the met check (in the once-a-second cell pass), the card pictures (`FaunaWorld.CardPicture`) and the dialog. |

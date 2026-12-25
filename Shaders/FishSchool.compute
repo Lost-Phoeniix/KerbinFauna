@@ -195,12 +195,12 @@ void STEP(uint3 id : SV_DispatchThreadID)
 			float2 u = d.xy / rh;
 			float cosT = dot(fh, u), sinT = fh.x * u.y - fh.y * u.x;
 			if (cosT < -0.65) continue;   // behind it: not seen
+			float front = 1 + 0.6 * cosT;   // those ahead count more
+			float att = 0.18 * _Coh * (rh - d0) / d0 / (1 + (rh / la) * (rh / la)) * sinT * front, most = 0.45 * _Align * (rh + d1) / d1 * exp(-(rh / lali) * (rh / lali)) * front;
+			if (abs(att) + most <= inf2) continue;   // however it heads, two others count more
 			float4 vj = _SortVelR[k];
 			float vl = length(vj.xy);
-			float sinP = vl > 1e-4 ? (fh.x * vj.y - fh.y * vj.x) / vl : 0;
-			float front = 1 + 0.6 * cosT;   // those ahead count more
-			float att = 0.18 * _Coh * (rh - d0) / d0 / (1 + (rh / la) * (rh / la)) * sinT * front;
-			float ali = 0.45 * _Align * (rh + d1) / d1 * exp(-(rh / lali) * (rh / lali)) * sinP * front;
+			float sinP = vl > 1e-4 ? (fh.x * vj.y - fh.y * vj.x) / vl : 0, ali = most * sinP;
 			float turn = att + ali, infl = abs(turn);
 			if (infl > inf1) { inf2 = inf1; dp2 = dp1; vz2 = vz1; inf1 = infl; dp1 = turn; vz1 = vj.z; }
 			else if (infl > inf2) { inf2 = infl; dp2 = turn; vz2 = vj.z; }
