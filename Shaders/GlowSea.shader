@@ -55,13 +55,13 @@ Shader "KerbinFauna/GlowSea"
 			#pragma vertex vert
 			#pragma fragment frag
 			#pragma target 3.0
-			float4 _Middle; float _Reach;   // where the grid's middle is (xz); how far it goes
+			float4 _Middle; float _Wider;   // where the grid's middle is (xz); how much wider than made
 			float4 _LocalCameraDir; float _UnderwaterAlbedoDistanceScalar;
 			UNITY_DECLARE_DEPTH_TEXTURE(_CameraDepthTexture);
 			struct v2f { float4 pos : SV_POSITION; float3 at : TEXCOORD0; float3 world : TEXCOORD1; float4 screen : TEXCOORD2; };
 			v2f vert(float4 v : POSITION)
 			{
-				v2f o; float2 p = v.xz + _Middle.xz; Wave w = Front(p);
+				v2f o; float2 p = v.xz * _Wider + _Middle.xz; Wave w = Front(p);
 				float y = max(Height(w), w.bed > 0 ? w.bed + 0.03 : 0) - dot(p, p) * _Curve;
 				o.at = float3(p.x, y, p.y); o.world = mul(unity_ObjectToWorld, float4(o.at, 1)).xyz;
 				o.pos = UnityWorldToClipPos(o.world);
@@ -69,32 +69,35 @@ Shader "KerbinFauna/GlowSea"
 				return o;
 			}
 			// foam as lace: thin walls round holes that grow as it ages
-			float Lace(float2 p, float age, float id)
+			float Lace(float2 p, float age, float id, float plain)
 			{
 				float2 q = p + 1.1 * (N(p / 11 + id * 0.31).xy - 0.5);
 				float a = N(q / 5.1 + id * 0.27).z, b = N(q / 2.3 - id * 0.19).z, open = saturate(age / 2.2);
-				return smoothstep(0.25 + 0.5 * open, 0.95, 1 - a) * 0.65 + smoothstep(0.35 + 0.45 * open, 1, 1 - b) * 0.55 + 0.35 * (1 - open);
+				float lace = smoothstep(0.25 + 0.5 * open, 0.95, 1 - a) * 0.65 + smoothstep(0.35 + 0.45 * open, 1, 1 - b) * 0.55 + 0.35 * (1 - open);
+				return lerp(lace, 0.84 - 0.77 * open, plain);   // holes smaller than a pixel: what they come to
 			}
 			float4 frag(v2f i) : SV_Target
 			{
 				float2 p = i.at.xz; float r = length(p) / _Bloom; if (r >= 1) discard;
 				// something solid nearer than the water hides it, unless that lies as low as the water does: bumps in the sand, a hull's foot
 				float nearer = LinearEyeDepth(SAMPLE_DEPTH_TEXTURE_PROJ(_CameraDepthTexture, UNITY_PROJ_COORD(i.screen))) / i.screen.z, eyeHigh = mul(unity_WorldToObject, float4(_WorldSpaceCameraPos, 1)).y;
-				float shown = nearer >= 1 ? 1 : eyeHigh < 0 ? 0 : smoothstep(0.35, 0.12, lerp(eyeHigh, i.at.y, nearer) - i.at.y); shown *= saturate((_Reach - distance(p, _Middle.xz)) / 150); if (shown <= 0) discard;   // fades out, no edge
-				Wave w = Front(p); float thick = Thick(p), light = 0, fine = N(p / 1.7 + _Clock * 0.03).x, d = length(_WorldSpaceCameraPos - i.world);
+				float d = length(_WorldSpaceCameraPos - i.world), shown = nearer >= 1 ? 1 : eyeHigh < 0 ? 0 : smoothstep(0.35, 0.12, (lerp(eyeHigh, i.at.y, nearer) - i.at.y) / clamp(d * d / 90000, 1, 200)); if (shown <= 0) discard;   // from far off depths are coarse: at 1 km the sea itself hid it
+				Wave w = Front(p); float thick = Thick(p), light = 0, fine = N(p / 1.7 + _Clock * 0.03).x;
 				float water = smoothstep(0.12, -0.02, w.bed); float2 g = p / 0.035; float px = max(length(ddx(g)), length(ddy(g)));
+				// m of water in a pixel. From far off the lines of light are thinner than that: drawn wider, and hardly fainter
+				float foot = 0.035 * min(length(ddx(g)), length(ddy(g))), soft = max(1, foot / 0.4), faint = pow(soft, -0.25), plain = saturate(foot * 1.5 - 0.5);
 				UNITY_BRANCH if (_Dark > 0) {   // by day none of it shows
 				// the breaking edge, ragged; round it the water itself is lit
 				float rag = 0.55 + 0.9 * N(p / 3.1 + w.id * 0.7).y, late = w.age - 0.22 * N(p / 2.2 + w.id * 0.3).x;
-				float edge = w.breaks * exp(-abs(late) / 0.13) * rag + w.nextBreaks * exp(-w.ahead / 0.09) * 0.8;
-				float foam = w.breaks * (exp(-w.age / 1.9) + 0.6 * exp(-w.age / 6)) * Lace(p, w.age, w.id) * smoothstep(0, 0.15, w.age), halo = w.breaks * exp(-w.age / 1.6) + w.nextBreaks * exp(-w.ahead / 0.4);
+				float edge = faint * (w.breaks * exp(-abs(late) / (0.13 * soft)) * rag + w.nextBreaks * exp(-w.ahead / (0.09 * soft)) * 0.8);
+				float foam = w.breaks * (exp(-w.age / 1.9) + 0.6 * exp(-w.age / 6)) * Lace(p, w.age, w.id, plain) * smoothstep(0, 0.15, w.age), halo = w.breaks * exp(-w.age / 1.6) + w.nextBreaks * exp(-w.ahead / 0.4);
 				// just before it breaks only the crest's ridge shows, faint
 				float ridge = 0.12 * smoothstep(w.tall * 5, w.tall * 2, w.depth) * exp(-min(w.age, w.ahead) / 0.16) * N(p / 6 + w.id).y;
 				light += water * (2.2 * edge * smoothstep(0, 0.25, w.tall) + 1.15 * foam + 0.34 * halo * (0.6 + 0.8 * N(p / 9 + w.id).x) + ridge);
 				// the last film runs up the sand and back; its edge is the brightest line, the wet sand keeps a few sparks
 				float run = saturate(w.age / (0.75 * _Period)), up = w.tall * 0.4 * 4 * run * (1 - run) * (0.6 + 0.8 * N(p / 95 + w.id * 0.21).x) + 0.05 * (N(p / 21 + w.id * 0.33).x - 0.5), over = up - max(w.bed, 0);
 				float sand = smoothstep(-0.06, 0.02, w.bed);
-				light += sand * (exp(-abs(over) / 0.012) * (run < 0.5 ? 1.6 : 0.35) * rag + step(0, over) * exp(-w.age / 2) * 0.7 * Lace(p * 1.6, w.age, w.id));
+				light += sand * (faint * exp(-abs(over) / (0.012 * soft)) * (run < 0.5 ? 1.6 : 0.35) * rag + step(0, over) * exp(-w.age / 2) * 0.7 * Lace(p * 1.6, w.age, w.id, plain));
 				// far out: here and there a small crest topples
 				float2 gust = p / 23 + _Clock * float2(0.021, 0.013); float cap = smoothstep(0.80, 0.97, N(gust).x * 0.6 + 0.5 * N(p / 71 - _Clock * 0.011).x) * N(p / 4 + _Clock * 0.05).y;
 				light += 0.5 * cap * smoothstep(1.5, 4, w.depth);
@@ -104,7 +107,7 @@ Shader "KerbinFauna/GlowSea"
 				float2 at = (p - _StirAt.xy) / _StirAt.z; float2 in2 = abs(at);
 				if (max(in2.x, in2.y) < 0.5)
 				{
-					float4 e = tex2Dlod(_Stir, float4(at + 0.5, 0, 0)); float fade = saturate(10 * (0.5 - max(in2.x, in2.y)));
+					float4 e = tex2Dlod(_Stir, float4(at + 0.5, 0, log2(max(1, foot * 1024 / _StirAt.z)))) * sqrt(max(1, foot)); float fade = saturate(10 * (0.5 - max(in2.x, in2.y)));
 					float thread = N(p / 2.9 + 0.06 * e.xy).y + 0.5 * N(p / 0.9).y, cloud = 0.35 + 0.9 * N(p / 3.3 + _Clock * 0.02).x;
 					light += fade * (1.5 * e.x * (0.3 + 0.9 * thread) + 0.5 * e.y * cloud) * smoothstep(_Tall * 0.8, _Tall * 0.2, w.bed);
 				}
@@ -117,14 +120,15 @@ Shader "KerbinFauna/GlowSea"
 					light += near * step(0.93, N((cell + float2(91.5, 53.5)) / 256).w) * smoothstep(wide, 0.3 * wide, far) * saturate(0.16 / wide) * saturate(light * 3) * (0.5 + 0.5 * sin(_Clock * 9 + h.w * 900)) * 2;
 				}
 				}
+				light *= 1 + 1.5 * saturate(foot * 0.6 - 0.1);
 				light = 1.9 * (1 - exp(-light / 1.9)) * thick * _Dark * (0.8 + 0.4 * fine);   // never burnt out to white
 				// deep blue where weak, cyan where strong, nearly white in the brightest edge
 				float3 c = float3(0.01, 0.16, 0.62) * light + float3(0.02, 0.42, 0.55) * light * light + float3(0.10, 0.12, 0.08) * light * light * light;
 				c = 1 - exp(-c);
-				float rust = _Rust.w * thick * saturate(-w.bed / 1.5) * (0.5 + 0.7 * N(p / 90).x) * (0.6 + 0.6 * N(p / 21).x);
+				float rust = _Rust.w * thick * saturate(-w.bed / 1.5) * (0.5 + 0.7 * N(p / 90).x) * (0.6 + 0.6 * N(p / 21).x) * exp(-d / 10000);   // no haze lies over it here
 				if (_LocalCameraDir.w > 0.5) c *= 1 - saturate(1.25 * d * _UnderwaterAlbedoDistanceScalar);
 				// at night the sea itself is nearly black, shallow too, and the sand is dark as far up as it is wet: the light needs that beside it
-				float wet = smoothstep(_Tall * 0.42, _Tall * 0.1, w.bed), body = _LocalCameraDir.w > 0.5 ? 0 : _Dark * saturate(4 * (1 - r)) * wet * (0.45 + 0.45 * water * (1 - exp(-1.6 * w.depth)));
+				float wet = smoothstep(_Tall * 0.42, _Tall * 0.1, w.bed), body = _LocalCameraDir.w > 0.5 ? 0 : _Dark * saturate(4 * (1 - r)) * wet * (0.45 + 0.45 * water * (1 - exp(-1.6 * w.depth))) * saturate(1.3 - d / 900);   // from high up it would be a dark blot on the sea
 				return shown * float4(c + _Rust.rgb * rust + float3(0.002, 0.005, 0.010) * body, 1 - (1 - saturate(rust)) * (1 - body));
 			}
 			ENDCG
@@ -140,6 +144,7 @@ Shader "KerbinFauna/GlowSea"
 			#pragma fragment frag
 			#pragma target 3.0
 			float2 _Moved; float _Dt;   // the window moved on by this part of its width
+			float4 Was(float2 u) { return tex2Dlod(_Stir, float4(u, 0, 0)); }
 			float4 frag(v2f_img i) : SV_Target
 			{
 				float2 p = (i.uv - 0.5) * _StirAt.z + _StirAt.xy, e = float2(0.35, 0);
@@ -148,7 +153,7 @@ Shader "KerbinFauna/GlowSea"
 				float b = N(p / 6.5 - _Clock * 0.011).x, bx = N((p + e.xy) / 6.5 - _Clock * 0.011).x - b, by = N((p + e.yx) / 6.5 - _Clock * 0.011).x - b;
 				float2 flow = float2(dy, -dx) * 9 + float2(by, -bx) * 2.2;
 				float2 from = i.uv + _Moved - flow * _Dt / _StirAt.z; if (any(abs(from - 0.5) > 0.499)) return 0;
-				float2 px = 1.0 / 1024; float4 c = tex2D(_Stir, from), round = (tex2D(_Stir, from + float2(px.x, 0)) + tex2D(_Stir, from - float2(px.x, 0)) + tex2D(_Stir, from + float2(0, px.y)) + tex2D(_Stir, from - float2(0, px.y))) / 4;
+				float2 px = 1.0 / 1024; float4 c = Was(from), round = (Was(from + float2(px.x, 0)) + Was(from - float2(px.x, 0)) + Was(from + float2(0, px.y)) + Was(from - float2(0, px.y))) / 4;
 				c = lerp(c, round, saturate(_Dt * 1.5));
 				float3 n; n.y = (c.y + c.x * _Dt * 1.6) * exp(-_Dt / 2.6); n.z = saturate(c.z + c.x * _Dt * 0.25) * exp(-_Dt / 25); n.x = c.x * exp(-_Dt / 0.45);
 				return float4(n, 0);

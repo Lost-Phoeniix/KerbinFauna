@@ -356,7 +356,7 @@ namespace KerbinFauna
 
 			void OnGUI()
 			{
-				if (FaunaWorld.Instance == null || catalogue == null || hidden) return;
+				if (FaunaWorld.Instance == null || catalogue == null || hidden || FlightGlobals.currentMainBody == null) return;   // no world: the flight is being left
 				float ui = Scale; Matrix4x4 was = GUI.matrix; GUI.skin = CreatureEditor.Shared; GUI.matrix = Matrix4x4.Scale(new Vector3(ui, ui, 1f));
 				if (text == null) { text = new GUIStyle(GUI.skin.label) { fontSize = 15, wordWrap = true, stretchWidth = true }; row = new GUIStyle(GUI.skin.button) { alignment = TextAnchor.MiddleLeft }; row.padding.left = 10; far = new GUIStyle(text) { alignment = TextAnchor.MiddleRight }; }
 				if (shown > 0 && way != null && FlightGlobals.ActiveVessel != null)

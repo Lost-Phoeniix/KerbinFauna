@@ -10,7 +10,7 @@ namespace KerbinFauna
 	public sealed class GlowSea : IDisposable
 	{
 		const int Map = 1024; public const float Window = 220f;   // the stirred part round the focus: points, m
-		const float Reach = 900f;   // m the drawn water goes from the camera
+		const float Reach = 900f;   // m the grid goes from its middle: across a bloom of 450 m, wider for a wider one
 		static Texture2D noise; static float[] even; static Mesh grid;
 		readonly Material m; readonly float radius; RenderTexture stir, next; Texture2D shore;
 		readonly Mesh quads = new Mesh { indexFormat = IndexFormat.UInt32 }; readonly CommandBuffer cb = new CommandBuffer { name = "KerbinFauna glow" };
@@ -21,7 +21,7 @@ namespace KerbinFauna
 		public GlowSea(Shader sh, float radius, float curve)
 		{
 			this.radius = radius; m = new Material(sh); if (noise == null) noise = Noise(); if (grid == null) grid = Grid(Reach);
-			m.SetTexture("_Noise", noise); m.SetFloat("_Bloom", radius); m.SetFloat("_Curve", curve); m.SetFloat("_Reach", Reach); m.SetVector("_StirAt", new Vector4(0, 0, Window, 0));
+			m.SetTexture("_Noise", noise); m.SetFloat("_Bloom", radius); m.SetFloat("_Curve", curve); m.SetFloat("_Wider", Mathf.Max(1, 2 * radius / Reach));
 		}
 
 		/// <summary>The ground's height over the sea on n x n points across wide m (the bloom in the middle), and the time to the shore (Surf.Travel).</summary>
@@ -66,16 +66,16 @@ namespace KerbinFauna
 				}
 		}
 
-		/// <summary>dark: 0 by day to 1 at night; rust: the colour it gives the sea by day, lit, w how strongly.</summary>
-		public void Step(float dt, Vector2 focus, float dark, Vector4 rust)
+		/// <summary>focus: where stirred water is shown, null for none; dark: 0 by day to 1 at night; rust: the colour it gives the sea by day, lit, w how strongly.</summary>
+		public void Step(float dt, Vector2? focus, float dark, Vector4 rust)
 		{
 			clock += dt; m.SetFloat("_Clock", clock); m.SetFloat("_Dark", dark); m.SetVector("_Rust", rust); m.SetFloat("_Tall", Tall); m.SetFloat("_Period", Period);
+			if (dark <= 0f || focus == null) { begun = false; v.Clear(); at.Clear(); power.Clear(); tri.Clear(); m.SetVector("_StirAt", new Vector4(1e6f, 1e6f, Window, 0)); return; }   // by day nothing of it is seen
 			if (stir == null || !stir.IsCreated())
 			{
 				Release(); stir = Make(); next = Make(); begun = false;
 			}
-			if (dark <= 0f) { begun = false; v.Clear(); at.Clear(); power.Clear(); tri.Clear(); return; }   // by day nothing of it is seen
-			float px = Window / Map; Vector2 to = new Vector2(Mathf.Round(focus.x / px) * px, Mathf.Round(focus.y / px) * px);
+			float px = Window / Map; Vector2 to = new Vector2(Mathf.Round(focus.Value.x / px) * px, Mathf.Round(focus.Value.y / px) * px);
 			Vector2 moved = begun ? (to - middle) / Window : Vector2.one * 9; middle = to; begun = true;
 			m.SetVector("_StirAt", new Vector4(to.x, to.y, Window, 0)); m.SetVector("_Moved", moved); m.SetFloat("_Dt", dt); m.SetTexture("_Stir", stir);
 			RenderTexture was = RenderTexture.active; Graphics.Blit(stir, next, m, 1);
@@ -90,7 +90,8 @@ namespace KerbinFauna
 
 		public void Draw(Matrix4x4 world, Vector2 eye, Camera cam, int layer)
 		{
-			if (shore == null || stir == null) return;
+			if (shore == null) return;
+			eye = Vector2.ClampMagnitude(eye, radius);   // from outside, or far above: its nearest point, so the grid always covers all of it
 			cam.depthTextureMode |= DepthTextureMode.Depth; m.SetVector("_Middle", new Vector4(eye.x, 0, eye.y, 0));
 			Graphics.DrawMesh(grid, world, m, layer, cam, 0, null, ShadowCastingMode.Off, false, null, LightProbeUsage.Off);
 		}
@@ -98,7 +99,7 @@ namespace KerbinFauna
 		static void Kill(UnityEngine.Object o) { if (Application.isPlaying) UnityEngine.Object.Destroy(o); else UnityEngine.Object.DestroyImmediate(o); }   // the rig runs in the editor
 		static RenderTexture Make()
 		{
-			var r = new RenderTexture(Map, Map, 0, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear }; r.Create();
+			var r = new RenderTexture(Map, Map, 0, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear, useMipMap = true }; r.Create();   // smaller ones: a wake seen from far off
 			RenderTexture was = RenderTexture.active; RenderTexture.active = r; GL.Clear(false, true, Color.clear); RenderTexture.active = was; return r;
 		}
 		void Release() { if (stir != null) { stir.Release(); Kill(stir); } if (next != null) { next.Release(); Kill(next); } stir = next = null; }

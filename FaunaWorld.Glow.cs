@@ -36,31 +36,37 @@ namespace KerbinFauna
 		{
 			Camera cam = FlightCamera.fetch != null ? FlightCamera.fetch.mainCamera : null; CelestialBody b = frameBody;
 			if (cam == null || b == null || !b.ocean || MapView.MapIsEnabled) return;
-			Vector3d eye = cam.transform.position; if (b.GetAltitude(eye) > 1500) return;
-			bool any = false; stirred = null;
+			Vector3d eye = cam.transform.position; Vessel mine = FlightGlobals.ActiveVessel; Vector3d me = mine != null ? mine.GetWorldPos3D() : eye;
+			bool any = false; stirred = null; Vector2 at = Vector2.zero;
 			foreach (LiveHerd h in herds)
 			{
 				if (h.bloom <= 0f || h.body != b) continue;
-				any |= h.herd.Daylight < 0.25; if (Shaders == null || (HerdWorld(h, 0, 0) - eye).magnitude > h.bloom + 1500) continue;
+				any |= h.herd.Daylight < 0.25; if (Shaders == null) continue;
 				if (h.sea == null) { if (!seaTried) { seaTried = true; seaShader = Shaders.LoadAsset<Shader>("GlowSea"); } if (seaShader == null || !seaShader.isSupported) continue; h.sea = new GlowSea(seaShader, h.bloom, 0.5f / (float)b.Radius); }
-				FromWorld(h, eye, out double x, out double y); Shore(h, new Vector2((float)x, (float)y));
-				// shortcut: only the nearest bloom is drawn; blend two if blooms ever lie closer together than their light is seen
-				if (stirred == null || Herd.Dist(x, y) < Herd.Dist(stirredAt.x, stirredAt.y)) { stirred = h; stirredAt = new Vector2((float)x, (float)y); }
+				Vector2 off = In(h, me);
+				if (stirred == null || off.sqrMagnitude < at.sqrMagnitude) { stirred = h; at = off; }   // shortcut: only the craft's own bloom can be stirred; one map each if two are ever met at once
 			}
+			// what is stirred is shown round the craft when that is near or in the water (however far the camera is), else round the camera
+			stirMiddle = mine != null && (mine.Splashed || (me - eye).magnitude < 0.4 * GlowSea.Window) ? me : eye;
 			if (any && dt > 0f && MakeGlow()) Flashing(b, eye, dt);
 			if (stirred == null) return;
-			// what is stirred is shown round a point ahead of the camera, by the craft when that is near
-			Vector2 focus = stirredAt; Vessel mine = FlightGlobals.ActiveVessel;
-			if (mine != null && (mine.GetWorldPos3D() - eye).magnitude < 0.4 * GlowSea.Window) { FromWorld(stirred, mine.GetWorldPos3D(), out double x, out double y); focus = new Vector2((float)x, (float)y); }
-			Light sun = Sun.Instance != null ? Sun.Instance.sunLight : null; float day = (float)stirred.herd.Daylight; Color lit = (sun != null ? sun.color * sun.intensity : Color.white) * day;
-			if (dt > 0f) stirred.sea.Step(dt, focus, Mathf.Clamp01(1 - 4 * day), new Vector4(0.30f * lit.r, 0.11f * lit.g, 0.05f * lit.b, 0.45f * Mathf.Clamp01(3 * day)));
-			Matrix4x4 f = SchoolFrame(stirred);   // x east, y north, z up; the drawn sea: y up, z north
-			foreach (Camera to in SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Direct3D11 ? new[] { cam } : FlightCamera.fetch.cameras)   // KSP looks through one with Direct3D 11, else through one for near and one for far
-				stirred.sea.Draw(new Matrix4x4(f.GetColumn(0), f.GetColumn(2), f.GetColumn(1), f.GetColumn(3)), stirredAt, to, drawLayer);
+			// one shore is read at a time, the craft's own first
+			LiveHerd read = stirred.sea.HasShore ? herds.Find(h => h.sea != null && !h.sea.HasShore && h.body == b) ?? stirred : stirred; Shore(read, In(read, me));
+			Light sun = Sun.Instance != null ? Sun.Instance.sunLight : null; bool one = SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Direct3D11;   // KSP looks through one camera with Direct3D 11, else through one for near and one for far
+			foreach (LiveHerd h in herds)
+			{
+				if (h.sea == null || h.body != b) continue;
+				float day = (float)h.herd.Daylight; Color lit = (sun != null ? sun.color * sun.intensity : Color.white) * day;
+				if (dt > 0f) h.sea.Step(dt, h == stirred ? In(h, stirMiddle) : (Vector2?)null, Mathf.Clamp01(1 - 4 * day), new Vector4(0.30f * lit.r, 0.11f * lit.g, 0.05f * lit.b, 0.45f * Mathf.Clamp01(3 * day)));
+				Matrix4x4 f = SchoolFrame(h); f = new Matrix4x4(f.GetColumn(0), f.GetColumn(2), f.GetColumn(1), f.GetColumn(3));   // x east, y north, z up; the drawn sea: y up, z north
+				if (one) h.sea.Draw(f, In(h, eye), cam, drawLayer); else foreach (Camera to in FlightCamera.fetch.cameras) h.sea.Draw(f, In(h, eye), to, drawLayer);
+			}
 		}
+		Vector2 In(LiveHerd h, Vector3d at) { FromWorld(h, at, out double x, out double y); return new Vector2((float)x, (float)y); }
+		bool Stirs(Vector3d at) => (at - stirMiddle).magnitude < 0.5 * GlowSea.Window;
 
 		static Shader seaShader; static bool seaTried;
-		LiveHerd stirred; Vector2 stirredAt;   // the bloom whose water is drawn, and where the camera is in it
+		LiveHerd stirred; Vector3d stirMiddle;   // the bloom whose water is stirred, and round where
 		void Stir(Vector3d at, Vector3d velocity, float wide, float how, float dt)
 		{
 			if (stirred == null || how <= 0f) return;
@@ -95,7 +101,7 @@ namespace KerbinFauna
 			foreach (Vessel v in FlightGlobals.VesselsLoaded)
 			{
 				float speed = (float)VelocityOf(v).magnitude; Vector3d at = v.GetWorldPos3D();
-				if (v.mainBody != b || speed < 0.4f || (at - eye).magnitude > 8 * GlowReach || !v.Splashed && b.GetAltitude(at) > 0) continue;
+				if (v.mainBody != b || speed < 0.4f || !v.Splashed && b.GetAltitude(at) > 0) continue;
 				float thick = Bloom(at); if (thick <= 0f) continue; Vector3d going = VelocityOf(v);
 				int wet = Math.Max(1, v.parts.Count(q => q != null && q.WaterContact));
 				if (stirred != null && speed > 1.5f && v.Splashed)
@@ -116,7 +122,7 @@ namespace KerbinFauna
 				{
 					if (part == null || !part.WaterContact && b.GetAltitude(part.transform.position) > 0) continue;
 					Collider hull = part.collider; Bounds box = hull != null ? hull.bounds : new Bounds(part.transform.position, Vector3.one);
-					float wide = Mathf.Max(box.extents.x, Mathf.Max(box.extents.y, box.extents.z)); int n = Count(Mathf.Min(speed * 18f * wide, 500f, 2000f / wet) * thick * dt);
+					float wide = Mathf.Max(box.extents.x, Mathf.Max(box.extents.y, box.extents.z)); int n = (at - eye).magnitude > 8 * GlowReach ? 0 : Count(Mathf.Min(speed * 18f * wide, 500f, 2000f / wet) * thick * dt);
 					if (b.GetAltitude(box.center) < wide) Stir(box.center, going, Mathf.Clamp(0.7f * wide, 0.3f, 4f), 0.05f * Mathf.Min(speed, 12f), dt);
 					for (int k = 0; k < n; k++)
 					{
@@ -135,13 +141,13 @@ namespace KerbinFauna
 				for (int i = 0; i < h.herd.A.Length; i++)
 				{
 					Animal a = h.herd.A[i]; if (!a.Alive || a.Speed < 0.4 || h.sp.Stats.WaterDepth > 0 && a.Bed > -0.2) continue;
-					Vector3d p = AnimalWorld(h, i); if ((p - eye).magnitude > GlowReach) continue;
+					Vector3d p = AnimalWorld(h, i); bool close = (p - eye).magnitude < GlowReach; if (!close && !Stirs(p)) continue;
 					Vector3d mid = p + (p - b.position).normalized * (0.5 * h.sp.Height);   // its place is at its belly
 					float under = Mathf.Max(0f, (float)-b.GetAltitude(mid)); Quaternion rot = Rotation(h, i, p);   // from deeper down: a wider, fainter halo, sharp only when it comes up
 					// all along its body, and where the eye sees it through the surface: straight above it, the light lay beside a deep one
 					Vector3d seen = mid; double over = b.GetAltitude(eye); if (under > 0.5f && over > 0.5) { Vector3d to = (eye - mid) * (under / (under + over)); if (to.magnitude < 4 * under) seen = mid + to; }
 					Vector3 fore = rot * Vector3.forward; float broad = half + 0.05f * len + 0.15f * under; Stir(seen + (Vector3d)fore * Math.Max(0, 0.5 * len - broad), fore * (0.8f * len / dt), broad, 0.2f * Mathf.Min((float)a.Speed, 6f) * Mathf.Exp(-under / 7f), dt);
-					float thick = Bloom(p); int n = Count((float)a.Speed * 22f * Mathf.Clamp(len, 0.3f, 2f) * thick * dt); if (n == 0) continue;
+					if (!close) continue; float thick = Bloom(p); int n = Count((float)a.Speed * 22f * Mathf.Clamp(len, 0.3f, 2f) * thick * dt); if (n == 0) continue;
 					for (int k = 0; k < n; k++)
 						Flash(p + (Vector3d)(rot * new Vector3((UnityEngine.Random.value < 0.5f ? -1 : 1) * half * (0.7f + 0.4f * UnityEngine.Random.value), (float)h.sp.Height * UnityEngine.Random.value, -len * (0.5f * UnityEngine.Random.value + (float)a.Speed * dt / len * UnityEngine.Random.value))), 0.14f + 0.16f * UnityEngine.Random.value * Mathf.Min(len, 2f), thick, 0.06f);
 				}
@@ -152,15 +158,15 @@ namespace KerbinFauna
 		void Glow(LiveHerd h, Vector3d eye, float dt)
 		{
 			Vector4[] at = h.school.Last, v = h.school.LastVel; float age = Time.time - h.school.LastTime; if (at == null || v == null || age > 1.5f || at.Length == 0) return;
-			Matrix4x4 m = SchoolFrame(h); Vector3 e = m.inverse.MultiplyPoint3x4((Vector3)eye); float len = (float)h.sp.Length; float thick = Bloom(m.MultiplyPoint3x4(h.school.Centre)); if (thick <= 0f) return;
+			Matrix4x4 m = SchoolFrame(h); Vector3 e = m.inverse.MultiplyPoint3x4((Vector3)eye), mid = m.inverse.MultiplyPoint3x4((Vector3)stirMiddle); float len = (float)h.sp.Length; float thick = Bloom(m.MultiplyPoint3x4(h.school.Centre)); if (thick <= 0f) return;
 			// shortcut: 600 fish a frame, chosen by chance, stand for all; look near the camera first if schools ever look patchy
 			int tries = Math.Min(600, at.Length); float each = (float)at.Length / tries;
 			for (int k = 0; k < tries; k++)
 			{
 				int i = UnityEngine.Random.Range(0, at.Length); if (at[i].w < 0.5f) continue;
 				Vector3 vel = v[i]; float speed = vel.magnitude; if (speed < 0.9f) continue;
-				Vector3 p = (Vector3)at[i] + vel * age; if ((p - e).sqrMagnitude > 0.25f * GlowReach * GlowReach) continue;
-				if (p.z > -3f) Stir(m.MultiplyPoint3x4(p), m.MultiplyVector(vel), 0.5f * len, 0.05f * speed, dt);
+				Vector3 p = (Vector3)at[i] + vel * age; if (p.z > -3f && (p - mid).sqrMagnitude < 0.25f * GlowSea.Window * GlowSea.Window) Stir(m.MultiplyPoint3x4(p), m.MultiplyVector(vel), 0.5f * len, 0.05f * speed, dt);
+				if ((p - e).sqrMagnitude > 0.25f * GlowReach * GlowReach) continue;
 				for (int n = Count(speed * 5f * each * thick * dt); n > 0; n--) Flash(m.MultiplyPoint3x4(p - vel * (0.5f * len / speed + dt * UnityEngine.Random.value)), 0.10f + 0.10f * UnityEngine.Random.value, thick, 0.02f);
 			}
 		}
