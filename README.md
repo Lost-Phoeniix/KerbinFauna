@@ -44,7 +44,7 @@ GameData/KerbinFauna/
   Plugins/KerbinFauna.dll
   settings.cfg
   Biomes/*.cfg               biome -> habitat tags for each world
-  Sounds/                    435 ready-made sounds
+  Sounds/                    each animal's calls, and 444 ready-made sounds
   Examples/                  code of an animal with a behaviour of its own
   Species/*.cfg              one file per creature
   fauna.bundle               the animals' models

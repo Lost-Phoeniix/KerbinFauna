@@ -12,7 +12,7 @@ namespace KerbinFauna
 	// of the near ones with their clips, splashes at the surface. Volume by distance, air and water, as the animals themselves hear.
 	public sealed partial class FaunaWorld
 	{
-		sealed class Voice { public AudioSource src; public LiveHerd h; public int i; public SoundDef d; public bool splash; }
+		sealed class Voice { public AudioSource src; public AudioLowPassFilter far; public LiveHerd h; public int i; public SoundDef d; public bool splash; }
 		readonly Voice[] voices = new Voice[Sounds.Voices]; readonly double[] loud = new double[Sounds.Voices];
 		readonly System.Random soundRng = new System.Random();
 		static readonly Dictionary<string, AudioClip> clips = new Dictionary<string, AudioClip>(StringComparer.OrdinalIgnoreCase);   // null: on its way, or not to be had
@@ -33,7 +33,7 @@ namespace KerbinFauna
 				if (!v.src.isPlaying || !herds.Contains(v.h)) { v.src.Stop(); v.h = null; continue; }
 				v.src.transform.position = SoundSpot(v.h, v.i);
 				loud[k] = AtEar(v.h, v.i, v.d, ear, v.splash);
-				v.src.volume = (float)Sounds.Volume(loud[k]) * GameSettings.AMBIENCE_VOLUME;
+				v.src.volume = (float)Sounds.Volume(loud[k]) * GameSettings.AMBIENCE_VOLUME; v.far.cutoffFrequency = Highs(v, ear);
 			}
 			foreach (LiveHerd h in herds)
 			{
@@ -121,6 +121,8 @@ namespace KerbinFauna
 			return Sounds.AtEar(d.Level, (p - ear).magnitude, b.atmosphere ? b.GetPressure(Math.Max(0, alt)) / 101.325 : 0, b.ocean && b.GetAltitude(ear) < 0, b.ocean && alt < 0, splash);
 		}
 
+		static float Highs(Voice v, Vector3d ear) => (float)Sounds.Highs((v.src.transform.position - ear).magnitude, v.h.body.ocean && v.h.body.GetAltitude(ear) < 0);
+
 		void Play(LiveHerd h, int i, string kind, Vector3d ear)
 		{
 			if (!h.sp.Sounds.TryGetValue(kind, out SoundDef d) || !h.herd.A[i].Alive && h.school == null && h.flock == null) return;
@@ -130,10 +132,11 @@ namespace KerbinFauna
 			AudioClip c = Clip(d.Take(soundRng, out double pitch));
 			if (c == null) return;
 			Voice v = voices[k] ?? (voices[k] = new Voice { src = Speaker("KerbinFauna voice") });
+			if (v.far == null) { v.far = v.src.gameObject.AddComponent<AudioLowPassFilter>(); v.far.lowpassResonanceQ = 0.7f; }
 			v.src.Stop(); v.h = h; v.i = i; v.d = d; v.splash = kind == "splash"; loud[k] = db;
 			v.src.transform.position = SoundSpot(h, i); v.src.clip = c;
 			v.src.pitch = (float)(pitch / SizeOf(h, i));   // a bigger one sounds lower
-			v.src.volume = (float)Sounds.Volume(db) * GameSettings.AMBIENCE_VOLUME;
+			v.src.volume = (float)Sounds.Volume(db) * GameSettings.AMBIENCE_VOLUME; v.far.cutoffFrequency = Highs(v, ear);
 			v.src.Play();
 			Played.TryGetValue(kind, out int n); Played[kind] = n + 1;
 		}

@@ -6,6 +6,7 @@ using System.IO;
 using System.Text;
 using System.Threading;
 using EdyCommonTools;
+using KerbinFauna.Logic;
 using UnityEngine;
 
 namespace KerbinFauna
@@ -87,7 +88,7 @@ namespace KerbinFauna
 		{
 			Drop(); Asked = triangles; Shown = Triangles;
 			if (triangles >= Triangles || borrowed) return;   // ours are drawn as made
-			Mesh[][] m = Lods.Build(Prefab, new[] { Math.Max(triangles, 1) / (double)Triangles });
+			Mesh[][] m = Lods.Build(Prefab, new[] { Math.Max(triangles, 1) / (double)Triangles }, true);
 			if (m == null) return;
 			whole = m[0]; fewer = m[1]; Lods.Apply(Prefab, fewer); Shown = Lods.Triangles(fewer);
 		}
@@ -170,6 +171,7 @@ namespace KerbinFauna
 				skinned |= skin != null;
 				Build(nodes[i], mesh, skin);
 			}
+			Finish();
 			Shown = Triangles;
 			if (Triangles == 0) throw new InvalidDataException("There is no visible mesh in this file.");
 			if (!skinned) Notes.Add("This model has no skeleton: its parts can move, but nothing bends.");
@@ -323,9 +325,33 @@ namespace KerbinFauna
 				ok = t.LoadImage(data);
 			}
 			if (!ok) { UnityEngine.Object.DestroyImmediate(t); textures[i] = null; Notes.Add("A texture could not be read; export it as PNG or JPEG inside the .glb."); return null; }
-			if (t.width % 4 == 0 && t.height % 4 == 0) t.Compress(true);
-			t.Apply(false, true);   // the copy in main memory goes
 			return t;
+		}
+
+		// the ground between a texture's pieces takes their colours (Logic/Padding.cs), then it goes to the graphics card
+		void Finish()
+		{
+			var uses = new List<KeyValuePair<Material, KeyValuePair<float[], int[]>>>();
+			foreach (Renderer r in Prefab.GetComponentsInChildren<Renderer>(true))
+			{
+				Mesh m = r is SkinnedMeshRenderer s ? s.sharedMesh : r.GetComponent<MeshFilter>().sharedMesh; float[] uv = Lods.Flat(m.uv); Material[] mats = r.sharedMaterials;
+				if (uv.Length > 0) for (int k = 0; k < mats.Length; k++) uses.Add(new KeyValuePair<Material, KeyValuePair<float[], int[]>>(mats[k], new KeyValuePair<float[], int[]>(uv, m.GetTriangles(k))));
+			}
+			foreach (Texture2D t in textures.Values)
+			{
+				if (t == null) continue;
+				bool[] free = Padding.Unused(uses.FindAll(u => u.Key.mainTexture == t || u.Key.GetTexture("_EmissionMap") == t).ConvertAll(u => u.Value));
+				if (free != null)
+				{
+					Color32[] c = t.GetPixels32(); var px = new byte[4 * c.Length];
+					for (int i = 0, p = 0; i < c.Length; i++) { px[p++] = c[i].r; px[p++] = c[i].g; px[p++] = c[i].b; px[p++] = c[i].a; }
+					Padding.Fill(px, t.width, t.height, free);
+					for (int i = 0, p = 0; i < c.Length; i++, p += 4) c[i] = new Color32(px[p], px[p + 1], px[p + 2], px[p + 3]);
+					t.SetPixels32(c); t.Apply(true);
+				}
+				if (t.width % 4 == 0 && t.height % 4 == 0) t.Compress(true);
+				t.Apply(false, true);   // the copy in main memory goes
+			}
 		}
 
 		// ---- animation ----

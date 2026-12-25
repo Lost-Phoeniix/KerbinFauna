@@ -7,8 +7,8 @@ colours, bird strikes and the other craft settings) are back at their defaults o
 
 ### New
 - Animals on other worlds: 21 relatives of Kerbin's species on Duna, Eve and Laythe, each with a home and a size of its own.
-- Animals have sounds: calls (more at dawn and dusk), alarms, and up close steps and wingbeats. They fade with distance and in thin
-  air. "Animal sounds" in the settings turns them off; their volume follows KSP's Ambience setting.
+- Animals have sounds: calls (more at dawn and dusk), alarms, and up close steps and wingbeats. Each kind has several calls of its
+  own, made from recordings of real animals. They fade with distance and in thin air, and far ones sound duller. "Animal sounds" in the settings turns them off; their volume follows KSP's Ambience setting.
 - Plants: five on Kerbin, one on Eve. Big herds feed on them and bite them off. They grow back when the herd has moved on.
 - Beach animals: the Mudknuckle and the Saltclaw rest on land and feed in the sea, the Wallowback wades in the shallows.
 - Hornlings, as long as a hand, live in hollowhorns in the desert and walk their trails by day. The trails show as worn tracks.
@@ -73,8 +73,10 @@ colours, bird strikes and the other craft settings) are back at their defaults o
 - The editor was made clear for a first visit: five numbered steps that show what is missing, one wide button for the next thing to
   do, the few settings that matter first, and an explanation behind every `?`.
 - The editor makes plants, gives animals sounds, and has controls for everything new above. "Config text" shows the animal's `.cfg`.
-- Sounds come from your own `.ogg` or `.wav` files, or from 435 that come with the mod and are free to use and pass on. In the
-  `.cfg` a call or a step can take several files, each with its own pitch, and picks one by chance each time.
+- Sounds come from your own `.ogg` or `.wav` files, or from 444 that come with the mod and are free to use and pass on. In the
+  `.cfg` a call or a step can take several files, each with its own pitch, and picks one by chance, never the same twice running.
+- The simpler versions of a model for further away look much closer to the full one: legs, claws and wings stay on and the texture stays
+  in place. Small models keep more triangles where the loss would show. No dark lines along texture seams any more.
 - `description` in a species file: a line for its card in the Bestiary.
 - Species files: `groups`, `provinces`, `young`, `duels`, `lookout`, `gathering`, `eats`, `eatenBy`, `livesAt`, `trails`, `waterDepth`,
   `swimSpeed`, `draft`, `sinks`, `scavenger`, `maxCoast`, `seaFloor`, `unique`, `SOUND`, `migrationFlock`, `follows`, `breathes`. A flier with

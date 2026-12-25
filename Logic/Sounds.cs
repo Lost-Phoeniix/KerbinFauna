@@ -18,10 +18,13 @@ namespace KerbinFauna.Logic
 			return c > 0 && double.TryParse(one.Substring(c + 1), NumberStyles.Float, CultureInfo.InvariantCulture, out own) ? one.Substring(0, c).Trim() : one;
 		}
 		public string[] Files => Array.ConvertAll(File.Split(';'), f => Split(f, out _));
-		/// <summary>One of its files by chance, and the pitch to play it at.</summary>
+		int last = -1;
+		/// <summary>One of its files by chance, never the same twice running, and the pitch to play it at.</summary>
 		public string Take(Random rng, out double pitch)
 		{
-			string[] f = File.Split(';'); string one = Split(f[rng.Next(f.Length)], out double own);
+			string[] f = File.Split(';'); int k = 0;
+			if (f.Length > 1) { k = rng.Next(last < 0 ? f.Length : f.Length - 1); if (last >= 0 && k >= last) k++; last = k; }
+			string one = Split(f[k], out double own);
 			pitch = own * (PitchMin + rng.NextDouble() * (PitchMax - PitchMin)); return one;
 		}
 
@@ -64,6 +67,10 @@ namespace KerbinFauna.Logic
 
 		/// <summary>Volume 0..1 for a level at the ear: amplitude, so it halves with twice the distance.</summary>
 		public static double Volume(double db) => db < Quiet ? 0 : Math.Min(1, Math.Pow(10, (db - Full) / 20));
+
+		/// <summary>Highest pitch (Hz) that still carries r m: air swallows about 1.5 dB per km at 1 kHz, four times as much an octave higher, so far calls sound dull (3 dB down here).
+		/// Water swallows next to nothing over these distances.</summary>
+		public static double Highs(double r, bool under) => under ? 22000 : Math.Min(22000, 1000 * Math.Sqrt(3 / (0.0015 * Math.Max(r, 1))));
 
 		/// <summary>Calls a second of a calm herd: one in 40 s, three times as many at dawn and dusk.</summary>
 		public static double CallRate(double daylight) => (daylight > 0.02 && daylight < 0.98 ? 3 : 1) / 40.0;

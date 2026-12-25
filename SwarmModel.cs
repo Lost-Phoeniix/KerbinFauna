@@ -131,13 +131,15 @@ namespace KerbinFauna
 					Vector3 off = Mean(row, counts[c]); off = c < 2 || !r.Lands ? new Vector3(0f, 0f, stand.z) - off : new Vector3(-off.x, -off.y, 0f);
 					for (int k = 0; k < counts[c]; k++) for (int v = 0; v < nv; v++) pos[row + k][v] += off;
 				}
+				Vector2[] uv = r.Paint(parts, pieces, nv);
+				int[][] levels = r.Make(pos[17], nrm[17], ref uv, new[] { pos[0], pos[8], pos[16] }, pieces, 0.9f, 6f, out int[] src);   // seen by its wingspan, 1.8 lengths
+				for (int f = 0; f < BirdFlock.Frames; f++) { pos[f] = Of(pos[f], src); nrm[f] = Of(nrm[f], src); }
+				nv = src.Length;
 				var px = new Color[nv * 2 * BirdFlock.Frames];
 				for (int f = 0; f < BirdFlock.Frames; f++)
 					for (int v = 0; v < nv; v++) { Vector3 p = pos[f][v], q = nrm[f][v]; px[f * nv + v] = new Color(p.x, p.y, p.z, 1f); px[(f + BirdFlock.Frames) * nv + v] = new Color(q.x, q.y, q.z, 1f); }
 				r.Vat = r.Keep(new Texture2D(nv, 2 * BirdFlock.Frames, TextureFormat.RGBAFloat, false, true) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp });
 				r.Vat.SetPixels(px); r.Vat.Apply(false, true);
-				Vector2[] uv = r.Paint(parts, pieces, nv);
-				int[][] levels = r.Make(pos[17], pieces, 0.9f, 6f);   // seen by its wingspan, 1.8 lengths
 				var mesh = r.Keep(new Mesh { indexFormat = UnityEngine.Rendering.IndexFormat.UInt32, vertices = pos[17], normals = nrm[17], uv = uv, uv2 = Enumerable.Range(0, nv).Select(k => new Vector2(k, 0f)).ToArray(), subMeshCount = levels.Length });
 				for (int l = 0; l < levels.Length; l++) mesh.SetTriangles(levels[l], l);
 				r.Levels = new[] { mesh };
@@ -179,12 +181,11 @@ namespace KerbinFauna
 				float length = Mathf.Max(hi.x - lo.x, 1e-5f);
 				for (int v = 0; v < nv; v++) { pos[v] = (pos[v] - (lo + hi) * 0.5f) / length; nrm[v] = -nrm[v]; }   // FishSchool.shader turns them by the frame's mirroring
 				Vector2[] uv = r.Paint(parts, pieces, nv);
-				int[][] levels = r.Make(pos, pieces, 0.5f, 4f);
+				int[][] levels = r.Make(pos, nrm, ref uv, new Vector3[0][], pieces, 0.5f, 4f, out int[] src); pos = Of(pos, src); nrm = Of(nrm, src);
 				r.Levels = levels.Select(t =>
 				{
 					int[] used = t.Distinct().ToArray(); var to = new Dictionary<int, int>(); for (int k = 0; k < used.Length; k++) to[used[k]] = k;
-					T[] Of<T>(T[] all) => used.Select(k => all[k]).ToArray();
-					return r.Keep(new Mesh { indexFormat = UnityEngine.Rendering.IndexFormat.UInt32, vertices = Of(pos), normals = Of(nrm), uv = Of(uv), triangles = t.Select(k => to[k]).ToArray() });
+					return r.Keep(new Mesh { indexFormat = UnityEngine.Rendering.IndexFormat.UInt32, vertices = Of(pos, used), normals = Of(nrm, used), uv = Of(uv, used), triangles = t.Select(k => to[k]).ToArray() });
 				}).ToArray();
 				return r;
 			}
@@ -194,27 +195,33 @@ namespace KerbinFauna
 
 		// the levels' triangles, and from which size each is drawn: while the next one would be more than half a pixel off
 		// (half: that, in pixels of what the swarm measures an animal by); last: from here on the far animal's few triangles do
-		int[][] Make(Vector3[] pos, List<Piece> pieces, float half, float last)
+		// A level may need a point again with another place on the texture: such copies come after the others (uv; src: the point each is)
+		int[][] Make(Vector3[] pos, Vector3[] nrm, ref Vector2[] uv, Vector3[][] poses, List<Piece> pieces, float half, float last, out int[] src)
 		{
-			var flat = new float[pos.Length * 3]; for (int k = 0; k < pos.Length; k++) { flat[3 * k] = pos[k].x; flat[3 * k + 1] = pos[k].y; flat[3 * k + 2] = pos[k].z; }
+			float[] flat = Lods.Flat(pos); Vector2[] own = uv; var all = new List<Vector2>(uv); var from = new List<int>(Enumerable.Range(0, pos.Length));
 			int[][] subs = pieces.Select(p => p.Tris).ToArray();
 			var r = new List<int[]> { subs.SelectMany(s => s).ToArray() }; var px = new List<float>();
-			foreach (int[][] l in Simplify.Levels(flat, subs, shares))
+			foreach (Simplify.Level l in Simplify.Levels(flat, Lods.Flat(nrm), Lods.Flat(uv), subs, shares, Array.ConvertAll(poses, Lods.Flat), false))
 			{
-				int[] t = l.SelectMany(s => s).ToArray();
+				var id = new int[l.From.Length];
+				for (int k = 0; k < id.Length; k++) { var p = new Vector2(l.Uv[2 * k], l.Uv[2 * k + 1]); id[k] = l.From[k]; if (p != own[id[k]] && all.Count < Mathf.Min(16384, SystemInfo.maxTextureSize)) { all.Add(p); from.Add(id[k]); id[k] = all.Count - 1; } }
+				int[] t = l.Subs.SelectMany(s => s).Select(k => id[k]).ToArray();
 				if (t.Length < 3 * 12 || t.Length > 0.8f * r[r.Count - 1].Length) continue;   // nothing left of it, or nothing gained
-				float from = Mathf.Max(half / Mathf.Max(Off(flat, t), 1e-4f), last + 5f);   // a lost fin or toe (a fifth of its length) is 2 pixels by then
-				r.Add(t); px.Add(from);
+				float size = Mathf.Max(half / Mathf.Max(Off(flat, t, from), 1e-4f), last + 5f);   // a lost fin or toe (a fifth of its length) is 2 pixels by then
+				r.Add(t); px.Add(size);
 			}
 			px.Add(last);
 			for (int k = px.Count - 2; k >= 0; k--) px[k] = Mathf.Max(px[k], px[k + 1] + 0.1f);
 			Pixels = px.ToArray(); Triangles = r.Select(t => t.Length / 3).ToArray();
+			uv = all.ToArray(); src = from.ToArray();
 			return r.ToArray();
 		}
+		static T[] Of<T>(T[] all, int[] src) => Array.ConvertAll(src, k => all[k]);
 
 		// how far the model's points lie off a level's surface, in lengths (all but the worst 2 %: a lost whisker doesn't count)
-		static float Off(float[] pos, int[] tris)
+		static float Off(float[] pos, int[] tris, List<int> from)
 		{
+			tris = Array.ConvertAll(tris, k => from[k]);
 			var d = new List<double>(); int step = Mathf.Max(1, pos.Length / 3 / 1200);
 			for (int v = 0; v < pos.Length / 3; v += step)
 			{

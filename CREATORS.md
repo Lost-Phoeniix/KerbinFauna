@@ -53,7 +53,7 @@ and red while it slides; less than 30 % is normal even for good animations. "Slo
 **Optional: Performance.** Low, Medium or High, and "Test the speed": the editor says whether your computer manages a whole herd or swarm
 of them, and how many would fit if not. Under "Exact numbers" the triangle slider simplifies the model itself (your file stays as it is).
 Say how many milliseconds of a frame the animals may take, test, and the editor suggests how many triangles fit. Three coarser
-versions for further away (50, 20 and 5 % of the triangles, fewer animation frames) are made on import; "Always draw the full model"
+versions for further away (50, 20 and 5 % of the triangles, fewer animation frames) are made on import. A small model keeps more than that where the loss would show; "Always draw the full model"
 removes them, "Make the simpler versions" brings them back. Show them side by side,
 or zoom out and watch them change as in flight.
 
@@ -175,10 +175,10 @@ FAUNA_SPECIES
         splash = MyAnimals/Lurker/splash             // swimmers within about half a metre of the surface (swimDepth)
     }
 
-    // 435 ready-made sounds come with the mod, in GameData/KerbinFauna/Sounds/PluginData: birds, big animals, hunters, small animals, frogs,
+    // 444 ready-made sounds come with the mod, in GameData/KerbinFauna/Sounds/PluginData: birds, big animals, hunters, small animals, frogs,
     // insects, creatures, alarm calls, water animals, steps, wings, splashes, slime. All CC0 or public domain: use, change and pass them on
     // (sources in CREDITS.txt there). Use one as `call = KerbinFauna/Sounds/PluginData/Birds/crane-1, 85, 0.5, 0.6`, or copy it into your
-    // pack. A low pitch makes a known animal strange: the Mossback is a bison at 0.6. KSP doesn't load them at its start; each is read when
+    // pack. A low pitch makes a known animal strange: the Mossback is a bison at 0.6. The folder Voices holds the finished calls of the mod's own animals. KSP doesn't load them at its start; each is read when
     // an animal that uses it appears.
 
     HABITAT                      // any number; the best match at a spot wins

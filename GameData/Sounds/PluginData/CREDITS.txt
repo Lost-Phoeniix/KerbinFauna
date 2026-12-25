@@ -380,7 +380,7 @@ Alien Sounds
 80 CC0 RPG SFX
   by rubberduck, CC0 1.0
   https://opengameart.org/content/80-cc0-rpg-sfx
-  Creatures/beast-misc-1, Creatures/beast-misc-2, Creatures/beast-misc-3, Creatures/beast-misc-4, Creatures/beast-misc-5, Creatures/beast-misc-6, Creatures/beast-misc-7, Creatures/beast-misc-8, Creatures/beast-monster-1, Creatures/beast-monster-2, Creatures/beast-monster-3, Creatures/beast-monster-4, Creatures/beast-roar-1, Creatures/beast-roar-2, Creatures/beast-roar-3, Alarm/beast-hurt-1, Alarm/beast-hurt-2, Steps/claw-1, Steps/claw-2, Steps/claw-3, Slime/beast-slime-1, Slime/beast-slime-2, Slime/beast-slime-3, Slime/beast-slime-4
+  Creatures/beast-misc-1, Creatures/beast-misc-2, Creatures/beast-misc-3, Creatures/beast-misc-4, Creatures/beast-misc-5, Creatures/beast-misc-6, Creatures/beast-misc-7, Creatures/beast-misc-8, Creatures/beast-monster-1, Creatures/beast-monster-2, Creatures/beast-monster-3, Creatures/beast-monster-4, Creatures/beast-roar-1, Creatures/beast-roar-2, Creatures/beast-roar-3, Alarm/beast-hurt-1, Alarm/beast-hurt-2, Steps/claw-4, Steps/claw-5, Steps/claw-1, Steps/claw-2, Steps/claw-3, Slime/beast-slime-1, Slime/beast-slime-2, Slime/beast-slime-3, Slime/beast-slime-4
 
 Alien Animal Sounds
   by wubitog, CC0 1.0
@@ -430,7 +430,7 @@ Skippy Fish Water Sound Collection
 Fantozzi's Footsteps (Grass/Sand & Stone)
   by Fantozzi, CC0 1.0
   https://opengameart.org/content/fantozzis-footsteps-grasssand-stone
-  Steps/sand-1, Steps/sand-2, Steps/sand-3, Steps/stone-1, Steps/stone-2
+  Steps/sand-1, Steps/sand-2, Steps/sand-3, Steps/stone-1, Steps/stone-2, Steps/sand-5, Steps/sand-6, Steps/sand-7, Steps/stone-4, Steps/stone-5, Steps/stone-6, Steps/stone-7
 
 Water Splash and sand footsteps
   by Peludo, CC0 1.0
@@ -481,3 +481,271 @@ Ocean splash
   by Thimras, CC0 1.0
   https://opengameart.org/content/ocean-splash
   Splashes/big-4
+
+Voices
+Each animal's own calls, made from these recordings: cut, cleaned, pitched to its size, some with a second animal under them.
+
+National Park Service: chorusfrogs
+  by NPS & MSU Acoustic Atlas/Jennifer Jerrett, Public domain (US National Park Service)
+  https://www.nps.gov/yell/learn/photosmultimedia/sounds-chorusfrogs.htm
+  Voices/arma-call-1, Voices/arma-call-2, Voices/arma-call-3, Voices/estrasson-call-1, Voices/estrasson-call-2, Voices/estrasson-call-3, Voices/hachtaha-call-1, Voices/hachtaha-call-2, Voices/hachtaha-call-3, Voices/kakty-call-1, Voices/kakty-call-2, Voices/kakty-call-3, Voices/mudknuckle-call-1, Voices/mudknuckle-call-2, Voices/mudknuckle-call-3
+
+National Park Service: alligator
+  by NPS, Public domain (US National Park Service)
+  https://www.nps.gov/subjects/sound/sounds-alligator.htm
+  Voices/arma-alarm-1, Voices/arma-alarm-2, Voices/blight_bug-call-1, Voices/blight_bug-call-2, Voices/blight_bug-call-3, Voices/c05-call-1, Voices/c05-call-2, Voices/c05-call-3, Voices/c05-alarm-1, Voices/c05-alarm-2, Voices/clapclap-call-1, Voices/clapclap-call-2, Voices/clapclap-call-3, Voices/lurcher-call-1, Voices/lurcher-call-2, Voices/lurcher-call-3, Voices/lurcher-alarm-1, Voices/lurcher-alarm-2, Voices/needletail-call-1, Voices/needletail-call-2, Voices/needletail-call-3, Voices/shellcrawler-alarm-1, Voices/shellcrawler-alarm-2, Voices/spinecrawler-call-1, Voices/spinecrawler-call-2, Voices/spinecrawler-call-3
+
+Insect Sounds
+  by fvcalderan, CC0
+  https://opengameart.org/content/insect-sounds
+  Voices/blight_bug-call-1, Voices/blight_bug-call-2, Voices/blight_bug-call-3, Voices/blight_queen-call-1, Voices/blight_queen-call-2, Voices/blight_queen-call-3, Voices/blight_queen-alarm-1, Voices/blight_queen-alarm-2, Voices/pincerling-alarm-1, Voices/pincerling-alarm-2
+
+Grasshopper
+  by AntumDeluge, CC0
+  https://opengameart.org/content/grasshopper
+  Voices/blight_bug-alarm-1, Voices/blight_bug-alarm-2, Voices/estrasson-alarm-1, Voices/estrasson-alarm-2, Voices/spinecrawler-call-1, Voices/spinecrawler-call-2, Voices/spinecrawler-call-3
+
+Monster snarls
+  by Darsycho, CC0
+  https://opengameart.org/content/monster-snarls
+  Voices/blight_queen-call-1, Voices/blight_queen-call-2, Voices/blight_queen-call-3, Voices/lurcher-call-1, Voices/lurcher-call-2, Voices/lurcher-call-3, Voices/lurcher-alarm-1, Voices/lurcher-alarm-2
+
+Fantasy Desert Ride-able Camel
+  by CaveboyTup, CC0
+  https://opengameart.org/content/fantasy-desert-ride-able-camel
+  Voices/bul-call-1, Voices/bul-call-2, Voices/bul-call-3, Voices/dag-call-1, Voices/dag-call-2, Voices/dag-call-3, Voices/filin-call-1, Voices/filin-call-2, Voices/filin-call-3
+
+Bear Growls
+  by AntumDeluge, CC0
+  https://opengameart.org/content/bear-growls
+  Voices/bul-call-1, Voices/bul-call-2, Voices/bul-call-3, Voices/gloamer-alarm-1, Voices/gloamer-alarm-2
+
+National Park Service: otter
+  by NPS/Canyonlands National Park, Public domain (US National Park Service)
+  https://www.nps.gov/subjects/sound/sounds-otter.htm
+  Voices/bul-alarm-1, Voices/bul-alarm-2, Voices/h03-call-1, Voices/h03-call-2, Voices/h03-call-3, Voices/h03-alarm-1, Voices/h03-alarm-2
+
+National Park Service: commonraven
+  by J. Job, Public domain (US National Park Service)
+  https://www.nps.gov/romo/learn/photosmultimedia/sounds-commonraven.htm
+  Voices/c04-call-1, Voices/c04-call-2, Voices/c04-call-3, Voices/gyrewing-alarm-1, Voices/gyrewing-alarm-2, Voices/sailcrest-alarm-1, Voices/sailcrest-alarm-2
+
+Insect or alien scream (short)
+  by qubodup, CC0
+  https://opengameart.org/content/insect-or-alien-scream-short
+  Voices/c04-alarm-1, Voices/c04-alarm-2
+
+National Park Service: crickets
+  by NPS, Public domain (US National Park Service)
+  https://www.nps.gov/subjects/sound/sounds-crickets.htm
+  Voices/c04-alarm-1, Voices/c04-alarm-2
+
+National Park Service: americancoots
+  by NPS & MSU Acoustic Atlas/Jennifer Jerrett, Public domain (US National Park Service)
+  https://www.nps.gov/yell/learn/photosmultimedia/sounds-americancoots.htm
+  Voices/c05-call-1, Voices/c05-call-2, Voices/c05-call-3
+
+Mutant Frog
+  by AntumDeluge, CC0
+  https://opengameart.org/content/mutant-frog
+  Voices/c05-alarm-1, Voices/c05-alarm-2, Voices/ditch_dog-call-1, Voices/ditch_dog-call-2, Voices/ditch_dog-call-3, Voices/h08-call-1, Voices/h08-call-2, Voices/h08-call-3, Voices/h08-alarm-1, Voices/h08-alarm-2
+
+National Park Service: coyote
+  by NPS & MSU Acoustic Atlas/Jennifer Jerrett, Public domain (US National Park Service)
+  https://www.nps.gov/yell/learn/photosmultimedia/sounds-coyote.htm
+  Voices/c07-call-1, Voices/c07-call-2, Voices/c07-call-3, Voices/zerx-call-1, Voices/zerx-call-2, Voices/zerx-call-3
+
+National Park Service: redfox
+  by NPS / Shan Burson, Public domain (US National Park Service)
+  https://www.nps.gov/yell/learn/photosmultimedia/sounds-redfox.htm
+  Voices/c07-alarm-1, Voices/c07-alarm-2
+
+National Park Service: orca
+  by NPS, Public domain (US National Park Service)
+  https://www.nps.gov/subjects/sound/sounds-orca.htm
+  Voices/clapclap-call-1, Voices/clapclap-call-2, Voices/clapclap-call-3, Voices/clapclap-alarm-1, Voices/clapclap-alarm-2, Voices/clapclap_deep-alarm-1, Voices/clapclap_deep-alarm-2, Voices/bandpaddle-call-1, Voices/bandpaddle-call-2, Voices/bandpaddle-call-3
+
+National Park Service: humpback-whale
+  by NPS, Public domain (US National Park Service)
+  https://www.nps.gov/subjects/sound/sounds-humpback-whale.htm
+  Voices/clapclap_deep-call-1, Voices/clapclap_deep-call-2, Voices/clapclap_deep-call-3, Voices/bandpaddle-alarm-1, Voices/bandpaddle-alarm-2, Voices/greatbandpaddle-call-1, Voices/greatbandpaddle-call-2, Voices/greatbandpaddle-call-3, Voices/greatbandpaddle-alarm-1, Voices/greatbandpaddle-alarm-2
+
+80 CC0 creature SFX
+  by rubberduck, CC0
+  https://opengameart.org/content/80-cc0-creature-sfx
+  Voices/cococlaw-call-1, Voices/cococlaw-call-2, Voices/cococlaw-call-3, Voices/cococlaw-alarm-1, Voices/cococlaw-alarm-2, Voices/dag-alarm-1, Voices/dag-alarm-2, Voices/h04-call-1, Voices/h04-call-2, Voices/h04-call-3, Voices/h04-alarm-1, Voices/h04-alarm-2, Voices/h08-alarm-1, Voices/h08-alarm-2, Voices/needletail-alarm-1, Voices/needletail-alarm-2, Voices/vampignon-alarm-1, Voices/vampignon-alarm-2
+
+National Park Service: elk
+  by NPS & MSU Acoustic Atlas/Jennifer Jerrett, Public domain (US National Park Service)
+  https://www.nps.gov/yell/learn/photosmultimedia/sounds-elk.htm
+  Voices/colossus-call-1, Voices/colossus-call-2, Voices/colossus-call-3, Voices/h01-call-1, Voices/h01-call-2, Voices/h01-call-3, Voices/h01-alarm-1, Voices/h01-alarm-2, Voices/strider-alarm-1, Voices/strider-alarm-2
+
+Big scary troll sounds
+  by Darsycho, CC0
+  https://opengameart.org/content/big-scary-troll-sounds
+  Voices/colossus-alarm-1, Voices/colossus-alarm-2
+
+Yak Imitation
+  by AntumDeluge, CC0
+  https://opengameart.org/content/yak-imitation
+  Voices/dag-call-1, Voices/dag-call-2, Voices/dag-call-3
+
+Bird,cricket,frog and mosquito sounds
+  by Aj_, CC0
+  https://opengameart.org/content/birdcricketfrog-and-mosquito-sounds
+  Voices/diranak-call-1, Voices/diranak-call-2, Voices/diranak-call-3
+
+Alien Sounds
+  by EZduzziteh, CC0
+  https://opengameart.org/content/alien-sounds-0
+  Voices/diranak-alarm-1, Voices/diranak-alarm-2
+
+Wolf Monster Sound
+  by CaveboyTup, CC0
+  https://opengameart.org/content/wolf-monster-sound
+  Voices/ditch_dog-call-1, Voices/ditch_dog-call-2, Voices/ditch_dog-call-3
+
+Dog Snarl Grunt Grumble
+  by qubodup, CC0
+  https://opengameart.org/content/dog-snarl-grunt-grumble
+  Voices/ditch_dog-alarm-1, Voices/ditch_dog-alarm-2
+
+Solo Seagull Sound Effects
+  by Rango Mango, CC0
+  https://opengameart.org/content/solo-seagull-sound-effects
+  Voices/dunewing-call-1, Voices/dunewing-call-2, Voices/dunewing-call-3
+
+National Park Service: killdeer
+  by NPS, Public domain (US National Park Service)
+  https://www.nps.gov/subjects/sound/sounds-killdeer.htm
+  Voices/dunewing-alarm-1, Voices/dunewing-alarm-2
+
+National Park Service: spotted-owl
+  by NPS, Public domain (US National Park Service)
+  https://www.nps.gov/subjects/sound/sounds-spotted-owl.htm
+  Voices/duskvane-call-1, Voices/duskvane-call-2, Voices/duskvane-call-3, Voices/vampignon-call-1, Voices/vampignon-call-2, Voices/vampignon-call-3
+
+National Park Service: spotted-bat
+  by NPS, Public domain (US National Park Service)
+  https://www.nps.gov/subjects/sound/sounds-spotted-bat.htm
+  Voices/duskvane-alarm-1, Voices/duskvane-alarm-2
+
+National Park Service: common-raven
+  by NPS, Public domain (US National Park Service)
+  https://www.nps.gov/subjects/sound/sounds-common-raven.htm
+  Voices/emberkite-call-1, Voices/emberkite-call-2, Voices/emberkite-call-3
+
+National Park Service: clarksnutcracker
+  by J. Job, Public domain (US National Park Service)
+  https://www.nps.gov/romo/learn/photosmultimedia/sounds-clarksnutcracker.htm
+  Voices/emberkite-alarm-1, Voices/emberkite-alarm-2
+
+National Park Service: wildturkey
+  by J. Job, Public domain (US National Park Service)
+  https://www.nps.gov/romo/learn/photosmultimedia/sounds-wildturkey.htm
+  Voices/filin-call-1, Voices/filin-call-2, Voices/filin-call-3, Voices/filin-alarm-1, Voices/filin-alarm-2
+
+National Park Service: spottedsandpiper
+  by J. Job, Public domain (US National Park Service)
+  https://www.nps.gov/romo/learn/photosmultimedia/sounds-spottedsandpiper.htm
+  Voices/flitter-call-1, Voices/flitter-call-2, Voices/flitter-call-3
+
+National Park Service: wilsonssnipe
+  by J. Job, Public domain (US National Park Service)
+  https://www.nps.gov/romo/learn/photosmultimedia/sounds-wilsonssnipe.htm
+  Voices/flitter-alarm-1, Voices/flitter-alarm-2, Voices/h09-call-1, Voices/h09-call-2, Voices/h09-call-3, Voices/h09-alarm-1, Voices/h09-alarm-2
+
+National Park Service: wolf
+  by NPS, Public domain (US National Park Service)
+  https://www.nps.gov/subjects/sound/sounds-wolf.htm
+  Voices/gloamer-call-1, Voices/gloamer-call-2, Voices/gloamer-call-3
+
+National Park Service: goldeneagle
+  by NPS & MSU Acoustic Atlas/Jennifer Jerrett, Public domain (US National Park Service)
+  https://www.nps.gov/yell/learn/photosmultimedia/sounds-goldeneagle.htm
+  Voices/gyrewing-call-1, Voices/gyrewing-call-2, Voices/gyrewing-call-3, Voices/gyrewing-alarm-1, Voices/gyrewing-alarm-2
+
+National Park Service: wolves
+  by NPS & MSU Acoustic Atlas/Jennifer Jerrett, Public domain (US National Park Service)
+  https://www.nps.gov/yell/learn/photosmultimedia/sounds-wolves.htm
+  Voices/h01-alarm-1, Voices/h01-alarm-2
+
+National Park Service: commonloon
+  by NPS & MSU Acoustic Atlas/Jennifer Jerrett, Public domain (US National Park Service)
+  https://www.nps.gov/yell/learn/photosmultimedia/sounds-commonloon.htm
+  Voices/h02-call-1, Voices/h02-call-2, Voices/h02-call-3
+
+National Park Service: sandhill-crane
+  by NPS, Public domain (US National Park Service)
+  https://www.nps.gov/subjects/sound/sounds-sandhill-crane.htm
+  Voices/h02-alarm-1, Voices/h02-alarm-2
+
+Small pest alien/creature
+  by HaelDB, OGA-BY 3.0, CC0
+  https://opengameart.org/content/small-pest-aliencreature
+  Voices/h03-call-1, Voices/h03-call-2, Voices/h03-call-3
+
+National Park Service: bison
+  by NPS/Jennifer Jerrett, Public domain (US National Park Service)
+  https://www.nps.gov/yell/learn/photosmultimedia/sounds-bison.htm
+  Voices/h04-alarm-1, Voices/h04-alarm-2, Voices/h08-call-1, Voices/h08-call-2, Voices/h08-call-3, Voices/mossback-call-1, Voices/mossback-call-2, Voices/mossback-call-3, Voices/mossback-alarm-1, Voices/mossback-alarm-2, Voices/wallowback-call-1, Voices/wallowback-call-2, Voices/wallowback-call-3, Voices/shellcrawler-call-1, Voices/shellcrawler-call-2, Voices/shellcrawler-call-3, Voices/shellcrawler-alarm-1, Voices/shellcrawler-alarm-2
+
+Insect or alien scream
+  by qubodup, CC0
+  https://opengameart.org/content/insect-or-alien-scream
+  Voices/h06-call-1, Voices/h06-call-2, Voices/h06-call-3
+
+National Park Service: grasshopper
+  by NPS, Public domain (US National Park Service)
+  https://www.nps.gov/subjects/sound/sounds-grasshopper.htm
+  Voices/h06-alarm-1, Voices/h06-alarm-2
+
+National Park Service: ptarmigan
+  by NPS, Public domain (US National Park Service)
+  https://www.nps.gov/subjects/sound/sounds-ptarmigan.htm
+  Voices/hachtaha-call-1, Voices/hachtaha-call-2, Voices/hachtaha-call-3
+
+National Park Service: mallard
+  by J. Job, Public domain (US National Park Service)
+  https://www.nps.gov/romo/learn/photosmultimedia/sounds-mallard.htm
+  Voices/hachtaha-alarm-1, Voices/hachtaha-alarm-2
+
+Ribbit Frog Sounds
+  by EZduzziteh, CC0
+  https://opengameart.org/content/ribbit-frog-sounds
+  Voices/kakty-alarm-1, Voices/kakty-alarm-2
+
+Camel Groan
+  by AntumDeluge, CC0
+  https://opengameart.org/content/camel-groan
+  Voices/wallowback-alarm-1, Voices/wallowback-alarm-2, Voices/strider-call-1, Voices/strider-call-2, Voices/strider-call-3, Voices/strider-alarm-1, Voices/strider-alarm-2
+
+Frog Croaks
+  by EZduzziteh, CC0
+  https://opengameart.org/content/frog-croaks
+  Voices/mudknuckle-alarm-1, Voices/mudknuckle-alarm-2
+
+80 CC0 creture SFX #2
+  by rubberduck, CC0
+  https://opengameart.org/content/80-cc0-creture-sfx-2
+  Voices/needletail-call-1, Voices/needletail-call-2, Voices/needletail-call-3, Voices/pincerling-call-1, Voices/pincerling-call-2, Voices/pincerling-call-3, Voices/shellcrawler-call-1, Voices/shellcrawler-call-2, Voices/shellcrawler-call-3, Voices/spinecrawler-alarm-1, Voices/spinecrawler-alarm-2
+
+National Park Service: canadagoose
+  by NPS & MSU Acoustic Atlas/Jennifer Jerrett, Public domain (US National Park Service)
+  https://www.nps.gov/yell/learn/photosmultimedia/sounds-canadagoose.htm
+  Voices/plumebeak-call-1, Voices/plumebeak-call-2, Voices/plumebeak-call-3, Voices/plumebeak-alarm-1, Voices/plumebeak-alarm-2
+
+National Park Service: bald-eagle
+  by NPS, Public domain (US National Park Service)
+  https://www.nps.gov/subjects/sound/sounds-bald-eagle.htm
+  Voices/sailcrest-call-1, Voices/sailcrest-call-2, Voices/sailcrest-call-3
+
+National Park Service: elk
+  by NPS, Public domain (US National Park Service)
+  https://www.nps.gov/subjects/sound/sounds-elk.htm
+  Voices/strider-call-1, Voices/strider-call-2, Voices/strider-call-3
+
+T-rex Calls
+  by CaveboyTup, CC0
+  https://opengameart.org/content/t-rex-calls
+  Voices/zerx-alarm-1, Voices/zerx-alarm-2
