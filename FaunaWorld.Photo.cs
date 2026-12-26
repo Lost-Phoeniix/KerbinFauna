@@ -39,6 +39,8 @@ namespace KerbinFauna
 				if (h.bloom > 0f)   // its light is the picture
 				{
 					if (Time.time - glowSeen < 1f && (glowAt - HerdWorld(h, 0, 0)).magnitude < h.bloom && (glowAt - eye).sqrMagnitude <= r2) into.Add(new Subject { sp = h.sp, at = glowAt, size = 4, alert = false, moment = Moment.None });
+					if (h.herd.Daylight < 0.25 && h.grow > 0.5f)   // and the glowing breakers
+						foreach (float[] q in h.surf) { Vector3d w = HerdWorld(h, q[0], q[1]); w += (w - h.body.position).normalized; if ((w - eye).sqrMagnitude <= r2) into.Add(new Subject { sp = h.sp, at = w, size = 6, alert = false, moment = Moment.None }); }
 					continue;
 				}
 				Vector3d o = HerdWorld(h, 0, 0);

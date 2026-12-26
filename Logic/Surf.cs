@@ -9,6 +9,18 @@ namespace KerbinFauna.Logic
 	{
 		public const float None = 1e4f;   // no way to a shore
 
+		/// <summary>Points in the water right at its edge (x, y in m from the middle), at most `most`, spread over the whole shore; good: whether one counts.</summary>
+		public static List<float[]> Line(float[] bed, int n, float cell, int most, Func<float, float, bool> good)
+		{
+			var all = new List<float[]>();
+			for (int y = 1; y < n - 1; y++) for (int x = 1; x < n - 1; x++)
+			{
+				int i = y * n + x; if (bed[i] >= 0f || bed[i - 1] < 0f && bed[i + 1] < 0f && bed[i - n] < 0f && bed[i + n] < 0f) continue;
+				float px = (x + 0.5f - 0.5f * n) * cell, py = (y + 0.5f - 0.5f * n) * cell; if (good(px, py)) all.Add(new[] { px, py });
+			}
+			int each = (all.Count + most - 1) / most; return each < 2 ? all : all.FindAll(q => all.IndexOf(q) % each == 0);
+		}
+
 		/// <param name="bed">the ground's height over the sea (m), n x n points, cell m apart</param>
 		/// <returns>seconds to the waterline; 0 on land</returns>
 		public static float[] Travel(float[] bed, int n, float cell)

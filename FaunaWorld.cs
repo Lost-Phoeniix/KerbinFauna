@@ -126,6 +126,7 @@ namespace KerbinFauna
 			public Colony colony;       // worms on the sea floor with MODEL colony = N (FaunaWorld.Colony.cs)
 			public float bloom;         // glow algae: the bloom's radius (m, FaunaWorld.Glow.cs)
 			public double over = double.PositiveInfinity;   // and when it ends (ut)
+			public List<float[]> surf = new List<float[]>();   // places along its shore where the breakers glow (m), for photos
 			public GlowSea sea; public float[] shoreBed, shoreLast; public int shoreAt; public float shoreNext; public Vector2 shoreEye; public System.Threading.Tasks.Task<float[]> shoreJob;   // its drawn water, and the shore being read for it
 			public bool[] wet;          // an animal of land and water: in it
 			public bool dusty;          // runners raise dust here (FaunaWorld.Dust.cs)

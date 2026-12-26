@@ -58,12 +58,14 @@ colours, bird strikes and the other craft settings) are back at their defaults o
   nearest herd within 40 km, or beyond that the nearest place it can live, and leads you there.
 - "Find animals" says how used the animals are to your parked craft, and how many quiet days are left.
 - The Bestiary has a hint under each photo moment you have not caught yet.
+- The glowing surf counts in photos, not only the light round a craft or a swimmer.
 - Photos by night are exposed longer, so there is something in them. Fish schools and glow algae, hard to photograph, bring more science.
 - Photos on other worlds bring less science than in 1.1 (Duna 5 times Kerbin's, no longer 27): one landing could pay for a quarter of the tech tree.
 - The Field Camera comes earlier in the tech tree (Space Exploration). A Kerbal's photo is sent or brought home by craft.
 
 ### Looks
 - Six birds repaired, the Gyrewing with a new model. New animations for standing, landing and feeding.
+- Thin fins, crests and wings are drawn from both sides (Veilfin and others).
 - Animals far off move smoothly, and no longer smear with Scatterer's temporal anti-aliasing.
 - Runners raise dust, swimmers and waders splash.
 - Animals are lit like the ground they stand on, also with the Deferred mod, and glowing skin glows only in the dark.
@@ -75,6 +77,7 @@ colours, bird strikes and the other craft settings) are back at their defaults o
 ### For creators
 - The editor was made clear for a first visit: five numbered steps that show what is missing, one wide button for the next thing to
   do, the few settings that matter first, and an explanation behind every `?`.
+- A variant of any of our fish can be a huge swarm. The sample bird has the repaired poses.
 - The editor makes plants, gives animals sounds, and has controls for everything new above. "Config text" shows the animal's `.cfg`.
 - Sounds come from your own `.ogg` or `.wav` files, or from 444 that come with the mod and are free to use and pass on. In the
   `.cfg` a call or a step can take several files, each with its own pitch, and picks one by chance, never the same twice running.

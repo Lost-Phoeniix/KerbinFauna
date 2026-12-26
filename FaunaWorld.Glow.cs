@@ -125,6 +125,7 @@ namespace KerbinFauna
 				h.shoreBed[h.shoreAt] = (float)(DrawnGround.Sample(h.body, lat, lon, out double g, out _) ? g : h.body.TerrainAltitude(lat, lon, true));
 			}
 			if (h.shoreAt < h.shoreBed.Length) return;
+			h.surf = Surf.Line(h.shoreBed, ShoreN, cell, 40, (x, y) => GlowSea.Thick(x, y, h.bloom) > 0.2f);
 			if (h.shoreLast != null && h.shoreBed.SequenceEqual(h.shoreLast)) { h.shoreAt = 0; h.shoreNext = float.PositiveInfinity; return; }
 			float[] bed = h.shoreBed; h.shoreJob = System.Threading.Tasks.Task.Factory.StartNew(() => Surf.Travel(bed, ShoreN, cell));
 		}

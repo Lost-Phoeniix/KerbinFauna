@@ -63,6 +63,7 @@ namespace KerbinFauna
 
 		// the player's photo of a species for its card, in this game's save folder: the best one kept, cut to the card's shape
 		static string PhotoFile(string species) => Path.Combine(KSPUtil.ApplicationRootPath, "saves/" + HighLogic.SaveFolder + "/KerbinFauna/" + string.Concat(species.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)) + ".jpg");
+		internal static string TestPhotoFile(string species) => PhotoFile(species);
 		internal static bool TestHasPhoto(string species) => File.Exists(PhotoFile(species));
 		internal static void Keep(SpeciesDef sp, Texture2D picture, double quality)
 		{
