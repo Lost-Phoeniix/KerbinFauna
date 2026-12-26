@@ -2,7 +2,8 @@
 
 Wild animals for Kerbal Space Program: herds that graze, hunters that stalk them, flocks of birds and schools of fish. 55 species of
 animals and plants live on Kerbin, 22 more on Duna, Eve and Laythe. They sleep, watch your craft, run from it and get used to a quiet
-base. Photograph them for science and fill the Bestiary. In the main menu a creature editor turns your own models into animals, and
+base. On some coasts algae bloom for a few days: at night the breakers there glow, and so does the wake of a boat.
+Photograph it all for science and fill the Bestiary. In the main menu a creature editor turns your own models into animals, and
 planet packs can bring theirs.
 
 Models, sounds and their licences: `CREDITS.md`. Making animals, packs and planets: `CREATORS.md`. Source and

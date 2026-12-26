@@ -283,7 +283,7 @@ explicit `HABITAT { body = ... }`. `disabledBodies` in `settings.cfg` switches a
 - `glb = MyMod/Beast/Beast.glb` (a path in `GameData`) is read by the mod itself, with the materials' colours, textures
   and glow. With it, or any other model: `offset = x, y, z` (m, moves the model under its place), `triangles = 600` (a `.glb` drawn with at most that many), `lods = 0.5, 0.2, 0.05` (levels of
   detail with these shares of the triangles, shown below 25, 8 and 2.5 % of the picture's height). For a `.glb` only: `tint = r, g, b`,
-  `hide = part, part`, `feet = part, part` (the parts it stands on, if they are not found by themselves), and `CLIP { name = walk  from = Take 001  start = 1.2  end = 2.4 }` (a piece of a clip, in seconds).
+  `hide = part, part`, `feet = part, part` (the parts it stands on, if they are not found by themselves), `headBone = bone` (the one that turns when it looks, likewise), and `CLIP { name = walk  from = Take 001  start = 1.2  end = 2.4 }` (a piece of a clip, in seconds).
   `ANIMATION { measure = false }` takes `walkSpeed` and `runSpeed` from the config instead of measuring them.
 - Near the camera (`nearRange`, at most `nearMax` at once) each animal is the full model with its animations. Further away all
   animals of a species are drawn instanced: standing ones in the idle pose, moving ones as a flipbook of their walk, run, stalk
