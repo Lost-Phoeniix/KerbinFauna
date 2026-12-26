@@ -14,7 +14,9 @@ colours, bird strikes and the other craft settings) are back at their defaults o
 - Hornlings, as long as a hand, live in hollowhorns in the desert and walk their trails by day. The trails show as worn tracks.
 - The Bandpaddle, a new swimmer, and out at sea the Great Bandpaddle, 12 m long. Both come up to breathe.
 - Glow algae: on some coasts the water is rusty red by day. At night the breakers there light up blue, and so does the water round
-  boats and swimmers. The light can be seen from high up. The Great Bandpaddle likes to be in it.
+  boats and swimmers. What a craft stirs up really flows: the light winds up into eddies behind it, never the same twice.
+  The light can be seen from high up and up to 20 km off. A bloom stays for about five days, then another one
+  comes up somewhere else. "Find animals" knows where one is and how long it stays. The Great Bandpaddle likes to be in it.
 - The Gathering: on a few plains more than a thousand Striders stand together.
 - Any bird can migrate, not only the Flitter.
 - In the Space Center's view a flock and big soaring birds fly over the buildings.

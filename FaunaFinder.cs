@@ -37,6 +37,13 @@ namespace KerbinFauna
 				+ (s.Plant ? "" : s.Stats.Activity == Activity.Day ? ", by day" : s.Stats.Activity == Activity.Night ? ", by night" : "") + ", " + Math.Max(s.Length, s.Height).ToString("0.0", CultureInfo.InvariantCulture) + (s.Length < s.Height ? " m high" : s.Plant ? " m across" : " m long");
 		}
 
+		// a bloom of glow algae is there for a few days only
+		static string Lasts(double over)
+		{
+			double days = Math.Ceiling((over - Planetarium.GetUniversalTime()) / KSPUtil.dateTimeFormatter.Day);
+			return double.IsInfinity(days) ? "" : days < 2 ? " It will be gone within a day." : " It will be there for about " + days.ToString("0") + " more days.";
+		}
+
 		// what a number of them is called
 		static string Lot(SpeciesDef s) => BloomSize(s) > 0f ? "one bloom" : s.HerdMax == 1 ? "one" : "one " + (s.Plant ? "stand" : s.Stats.Medium == Medium.Air ? "flock" : s.Stats.Medium == Medium.Water ? "school" : "herd");
 
@@ -92,7 +99,7 @@ namespace KerbinFauna
 			{
 				string there = "The nearest " + (near.herd != null && near.herd.AliveCount == 1 ? "one is " : "are ") + Far(best) + " to the " + Wind(b.GetLatitude(way.Value), b.GetLongitude(way.Value));
 				if (near.herd == null) return there + ", passing by on their way to the equator.";
-				if (near.bloom > 0f) return there + ". The water lights up there at night, where something moves through it.";
+				if (near.bloom > 0f) return there + ". The water lights up there at night, where something moves through it." + Lasts(near.over);
 				if (near.key.Contains("/gather/")) return there + ", in a great gathering of many herds.";
 				if (best < near.herd.S.FleeRadius && FaunaScenario.Tame.Scale(v.id) < 0.6) return there + ". They have got used to your craft.";
 				bool asleep = !s.Plant && near.herd.A.Any(a => a.Alive && a.State == AnimalState.Rest) && near.herd.A.All(a => !a.Alive || a.State == AnimalState.Rest);
@@ -120,7 +127,8 @@ namespace KerbinFauna
 		// why none of this kind are round the craft. full: there would be, but the game holds no more animals
 		string NotHere(SpeciesDef s, Vessel v, out bool full)
 		{
-			full = false; CelestialBody b = v.mainBody; double lat = v.latitude, lon = v.longitude;
+			full = false; if (BloomSize(s) > 0f) return "It drifts in near a coast, stays for about " + Blooms.Days.ToString("0") + " days, and later comes back somewhere else.";
+			CelestialBody b = v.mainBody; double lat = v.latitude, lon = v.longitude;
 			double lo = 0, hi = 0;
 			Habitat layer = s.Habitats.FirstOrDefault(h => h.Heights(b.bodyName, out lo, out hi));
 			if (layer != null && !Catalogue.LayerWithin(s, b.bodyName, v.altitude, spawnRadius)) return "It lives in the air from " + Far(lo) + " to " + Far(hi) + " up. They are there once you are within " + Far(spawnRadius) + " of that.";
@@ -142,21 +150,21 @@ namespace KerbinFauna
 		// The way to the nearest of a kind that is not near. The cells round the craft are asked, ring by ring out to `Rings` km, as they will be
 		// when you come, so the herd named is really there; beyond that it is the nearest place fit for it. A little each frame (Look).
 		// shortcut: 36 rays out there, a small home between two of them is missed; more rays if a kind with a tiny home is not found.
-		sealed class Search { internal SpeciesDef s; internal CelestialBody b; internal double lat, lon, off = double.MaxValue, toLat, toLon; internal bool herd; internal IEnumerator run; }
+		sealed class Search { internal SpeciesDef s; internal CelestialBody b; internal double lat, lon, off = double.MaxValue, toLat, toLon, over = double.PositiveInfinity; internal bool herd; internal IEnumerator run; }
 		Search looking, found; const double Rings = 40000;
 
 		string Elsewhere(SpeciesDef s, Vessel v, out Vector3d? way)
 		{
-			way = null; CelestialBody b = v.mainBody; bool Old(Search q) => q == null || q.s != s || q.b != b;
+			way = null; CelestialBody b = v.mainBody; bool Old(Search q) => q == null || q.s != s || q.b != b || Planetarium.GetUniversalTime() > q.over;
 			string to = ""; double off = double.MaxValue;
 			if (!Old(found) && found.off < double.MaxValue) to = Toward(v, found.toLat, found.toLon, out off, out way);
 			if (Old(looking) && (Old(found) || Arc(b, found.lat, found.lon, v.latitude, v.longitude) is double gone && (gone > Math.Max(1000, 0.2 * Math.Min(found.off, 1e5)) || off < 0.6 * spawnRadius && gone > 200)))
 			{
-				looking = new Search { s = s, b = b, lat = v.latitude, lon = v.longitude }; looking.run = Seek(looking);
+				looking = new Search { s = s, b = b, lat = v.latitude, lon = v.longitude }; looking.run = BloomSize(s) > 0f ? SeekBloom(looking) : Seek(looking);
 			}
 			if (to.Length == 0) return Old(looking) ? "" : " Looking for the nearest ...";
 			string lot = Lot(s); lot = lot == "one" ? "one" : lot.Substring(4);
-			return (found.herd ? " The nearest " + lot + " is " : " The nearest place for it is about ") + to + ".";
+			return (found.herd ? " The nearest " + lot + " is " : " The nearest place for it is about ") + to + "." + Lasts(found.over);
 		}
 
 		/// <summary>Goes on with the search, 2 ms a frame.</summary>
@@ -200,6 +208,24 @@ namespace KerbinFauna
 					if ((q.s.Stats.WaterDepth <= 0 || Waterline(b, ref lat, ref lon)) && Province(b, q.s, lat, lon) > 0 && Density(b, q.s, lat, lon) > 0) { q.off = d; q.toLat = lat; q.toLon = lon; yield break; }
 					yield return null;
 				}
+		}
+
+		// blooms are not by the cell: block by block, ring by ring round the world
+		IEnumerator SeekBloom(Search q)
+		{
+			double deg = bloomBlocks.BlockDeg(q.b.Radius), side = Blooms.Every * 1000, cos = Math.Max(Math.Cos(q.lat * Math.PI / 180), 0.1); int la0 = (int)Math.Floor(q.lat / deg), lo0 = (int)Math.Floor(q.lon / deg);
+			for (int r = 0; r * side < Math.PI * q.b.Radius && q.off > (r - 1) * side; r++)
+			{
+				int w = (int)Math.Ceiling(r / cos), inner = r == 0 ? 0 : (int)Math.Ceiling((r - 1) / cos);
+				for (int i = -r; i <= r; i++)
+					for (int j = -w; j <= w; j++)
+					{
+						if (Math.Abs(i) < r && j == -inner && r > 0) { j = inner; continue; }   // the rings before
+						if (Math.Abs((la0 + i) * deg) > 89 || Math.Abs(j * deg) > 180) continue;
+						if (BloomAt(q.b, q.s, la0 + i, lo0 + j, out _, out double over) is double[] at && Arc(q.b, q.lat, q.lon, at[0], at[1]) is double d && d < q.off) { q.off = d; q.toLat = at[0]; q.toLon = at[1]; q.over = over; q.herd = true; }
+						yield return null;
+					}
+			}
 		}
 
 		// along the ground
@@ -260,7 +286,7 @@ namespace KerbinFauna
 				if (f == null) bad += " " + n.GetValue("name"); else edited[n.GetValue("name")] = f;
 			}
 			for (int i = herds.Count - 1; i >= 0; i--) Despawn(i);
-			ForgetSwarms(); empty.Clear(); lairs.Clear(); waiting.Clear(); cellTimer = 0;
+			ForgetSwarms(); empty.Clear(); lairs.Clear(); waiting.Clear(); gatherings.Clear(); cellTimer = 0;
 			foreach (Visual v in visuals.Values) while (v.pool.Count > 0) { NearModel m = v.pool.Pop(); if (m.go != null) Destroy(m.go); }
 			LoadAll(); KerbNetMarks(); frameBody = null;   // the models of this world load again in the background
 			return "Read again: " + catalogue.Species.Count + " species." + (bad.Length > 0 ? " These have no .cfg beside their model:" + bad + "." : "") + (catalogue.Warnings.Count > 0 ? "\n" + string.Join("\n", catalogue.Warnings.Take(5).ToArray()) : "");

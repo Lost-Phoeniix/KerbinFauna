@@ -105,7 +105,7 @@ namespace KerbinFauna
 			yield return WaitFor(() => HighLogic.LoadedSceneIsFlight && FlightGlobals.ready && FlightGlobals.ActiveVessel != null && FaunaWorld.Instance != null, 600f, "flight");
 			yield return new WaitForSecondsRealtime(5f);
 			Note(FaunaWorld.Instance.TestCatalogue());
-			foreach (string s in scenes.Split(',').Where(x => x.Trim() != "ksc" && x.Trim() != "rnd")) if (s.Trim().StartsWith("obstacles", StringComparison.Ordinal)) yield return ObstacleScene(s.Trim()); else if (s.Trim() == "react") yield return ReactScene(); else if (s.Trim() == "swarmcost") yield return SwarmCostScene(); else if (s.Trim() == "way") yield return WayScene(); else if (s.Trim() == "sea") yield return SeaScene(); else if (s.Trim() == "glow") yield return GlowScene(); else if (s.Trim() == "lawns") yield return LawnScene(); else if (s.Trim() == "air") yield return AirScene(); else if (s.Trim() == "gathering") yield return GatheringScene(); else if (s.Trim() == "ants") yield return AntScene(); else if (s.Trim().StartsWith("plants", StringComparison.Ordinal)) yield return PlantScene(s.Contains(":"), s.Contains(":bitten")); else if (s.Trim().StartsWith("company", StringComparison.Ordinal)) yield return CompanyScene(s.Contains(":late")); else if (new[] { "strike", "push", "ram", "behaviour" }.Contains(s.Trim())) yield return ContactScene(s.Trim()); else if (s.Trim() == "window") yield return WindowScene(); else if (s.Trim() == "sound") yield return SoundScene(); else if (s.Trim() == "kit") yield return KitFlight(); else if (s.Trim() == "habit") yield return HabitScene(); else if (s.Trim() == "foot") yield return FootScene(); else if (s.Trim() == "placement") yield return PlacementScene(); else if (s.Trim() == "habitsave") yield return HabitSaveScene(); else if (s.Trim() == "finder") yield return FinderScene(); else if (s.Trim() == "windows") yield return WindowsScene(); else if (s.Trim() == "layers") yield return LayerFlight(); else if (s.Trim() == "load") yield return LoadScene(); else if (s.Trim() == "soi") yield return SoiFlight(); else if (s.Trim() != "editor" && s.Trim() != "swarms" && s.Trim() != "guide" && s.Trim() != "habitats" && s.Trim() != "text" && s.Trim() != "tour") yield return Scene(s.Trim());
+			foreach (string s in scenes.Split(',').Where(x => x.Trim() != "ksc" && x.Trim() != "rnd")) if (s.Trim().StartsWith("obstacles", StringComparison.Ordinal)) yield return ObstacleScene(s.Trim()); else if (s.Trim() == "blooms") yield return BloomsScene(); else if (s.Trim() == "react") yield return ReactScene(); else if (s.Trim() == "swarmcost") yield return SwarmCostScene(); else if (s.Trim() == "way") yield return WayScene(); else if (s.Trim() == "sea") yield return SeaScene(); else if (s.Trim() == "glow") yield return GlowScene(); else if (s.Trim() == "lawns") yield return LawnScene(); else if (s.Trim() == "air") yield return AirScene(); else if (s.Trim() == "gathering") yield return GatheringScene(); else if (s.Trim() == "ants") yield return AntScene(); else if (s.Trim().StartsWith("plants", StringComparison.Ordinal)) yield return PlantScene(s.Contains(":"), s.Contains(":bitten")); else if (s.Trim().StartsWith("company", StringComparison.Ordinal)) yield return CompanyScene(s.Contains(":late")); else if (new[] { "strike", "push", "ram", "behaviour" }.Contains(s.Trim())) yield return ContactScene(s.Trim()); else if (s.Trim() == "window") yield return WindowScene(); else if (s.Trim() == "sound") yield return SoundScene(); else if (s.Trim() == "kit") yield return KitFlight(); else if (s.Trim() == "habit") yield return HabitScene(); else if (s.Trim() == "foot") yield return FootScene(); else if (s.Trim() == "placement") yield return PlacementScene(); else if (s.Trim() == "habitsave") yield return HabitSaveScene(); else if (s.Trim() == "finder") yield return FinderScene(); else if (s.Trim() == "windows") yield return WindowsScene(); else if (s.Trim() == "layers") yield return LayerFlight(); else if (s.Trim() == "load") yield return LoadScene(); else if (s.Trim() == "soi") yield return SoiFlight(); else if (s.Trim() != "editor" && s.Trim() != "swarms" && s.Trim() != "guide" && s.Trim() != "habitats" && s.Trim() != "text" && s.Trim() != "tour") yield return Scene(s.Trim());
 			Finish();
 		}
 
@@ -1043,6 +1043,47 @@ namespace KerbinFauna
 			if (tower != null) { Func<Vector3d> mid = Fix(FaunaWorld.AnimalWorld(tower, 0), 3); yield return Film("plant-emberspire", mid, t => Light(mid()) * 18 + Side(mid()) * (6 - 1.5 * t) + Up(mid()) * 2, 5f); }
 		}
 
+		// how many blooms there are, and one flown up to from beyond where it is made, by night and by day: it must come up out of the distance; then its days are over
+		IEnumerator BloomsScene()
+		{
+			FaunaWorld w = FaunaWorld.Instance; CelestialBody b = FlightGlobals.GetHomeBody(); SpeciesDef alga = w.TestSpecies("glowalga"); FaunaWorld.Finder f = FaunaWorld.Finder.Instance;
+			void Check(string what, bool ok) => Note((ok ? "  ok: " : "  WRONG: ") + what);
+			Note("== blooms"); var clock = System.Diagnostics.Stopwatch.StartNew(); List<double[]> all = w.TestBlooms(b, alga, out int blocks); double ms = clock.Elapsed.TotalMilliseconds;
+			double Off(double[] p, double la, double lo) => b.Radius * Vector3d.Angle(b.GetSurfaceNVector(p[0], p[1]), b.GetSurfaceNVector(la, lo)) * Math.PI / 180;
+			Note("  " + all.Count + " on " + b.bodyName + " now, in " + blocks + " blocks, " + (ms / blocks).ToString("F3", ci) + " ms a block; from the Space Center: " + string.Join(", ", all.Select(p => Off(p, -0.1, -74.6) / 1000).OrderBy(d => d).Take(8).Select(d => d.ToString("F0", ci)).ToArray()) + " km");
+			// a flight of 100 km along the coast: how many come within sight
+			var way = all.OrderBy(p => Off(p, -0.1, -74.6)).ToList(); int flights = 0, met = 0; foreach (double[] p in way.Take(40)) { flights++; met += all.Count(q => Math.Abs(q[1] - p[1]) * b.Radius * Math.PI / 180 < 6000 && Math.Abs(q[0] - p[0] - 4.77) < 4.77); }
+			Note("  north from a bloom, 100 km long and 12 km wide: " + ((double)met / Math.Max(1, flights)).ToString("F2", ci) + " more on average");
+			Hold(b, -0.2, -75.5, false); yield return new WaitForSecondsRealtime(3f); f.open = true; f.Ask(alga); yield return new WaitForSecondsRealtime(1.5f); for (float t = 0; t < 60 && f.answer.Contains("Looking for"); t += Time.unscaledDeltaTime) yield return null; Note("  asked: " + f.answer); f.open = false;
+			foreach (bool night in new[] { true, false })
+			{
+				double sun = b.GetLongitude(Planetarium.fetch.Sun.position) + (night ? 180 : 0), wla, wlo; double[] to = null;
+				foreach (double[] p in all.Where(p => Math.Abs(p[0]) < 45).OrderBy(p => Math.Abs(Mathf.DeltaAngle((float)p[1], (float)sun)))) { wla = p[0]; wlo = p[1]; if (FaunaWorld.Waterline(b, ref wla, ref wlo) && p[2] - Planetarium.GetUniversalTime() > 1000) { to = new[] { wla, wlo }; break; } }
+				if (to == null) { Note("  WRONG: none " + (night ? "at night" : "by day")); continue; }
+				// from the side of the open sea, 23 km to 2.5 km off, 1500 m up
+				double deg = 180 / Math.PI / b.Radius, cos = Math.Cos(to[0] * Math.PI / 180), from = Enumerable.Range(0, 24).Select(k => k * Math.PI / 12).OrderByDescending(a => Enumerable.Range(1, 22).Count(k => b.TerrainAltitude(to[0] + 1000 * k * deg * Math.Sin(a), to[1] + 1000 * k * deg * Math.Cos(a) / cos, true) < 0)).First();
+				void Go(double m) { double la = to[0] + m * deg * Math.Sin(from), lo = to[1] + m * deg * Math.Cos(from) / cos; Hold(b, la, lo, false, 1500 - Math.Min(0, b.TerrainAltitude(la, lo, true))); }
+				Vector3d There() => b.GetWorldSurfacePosition(to[0], to[1], 0); Vector3d Eye() => FlightGlobals.ActiveVessel.vesselTransform.position + (FlightGlobals.ActiveVessel.vesselTransform.position - b.position).normalized * 30;
+				FaunaWorld.LiveHerd It() => w.TestLive.Where(h => h.bloom > 0 && h.body == b).OrderBy(h => (FaunaWorld.HerdWorld(h, 0, 0) - There()).magnitude).FirstOrDefault(h => (FaunaWorld.HerdWorld(h, 0, 0) - There()).magnitude < 1500);
+				Go(23000); yield return Settle(w, 10f); Check((night ? "night" : "day") + ", " + to[0].ToString("F2", ci) + ", " + to[1].ToString("F2", ci) + ": none yet from 23 km", It() == null);
+				double made = 0, first = 0, whole = 0; const float secs = 24;
+				IEnumerator Fly()
+				{
+					for (float t = 0; t < secs; t += Time.deltaTime)
+					{
+						double m = 23000 * Math.Pow(2500.0 / 23000, t / secs); Go(m); FaunaWorld.LiveHerd h = It(); float s = h?.sea != null && h.sea.HasShore ? FaunaWorld.Shown(h, Eye()) : 0f;
+						if (h != null && made == 0) made = m; if (s > 0 && first == 0) first = m; if (s > 0.98f && whole == 0) whole = m; yield return null;
+					}
+				}
+				StartCoroutine(Fly()); yield return Film(night ? "bloom-night" : "bloom-day", There, t => Eye() - There(), secs, false, 40f);
+				Check("made " + made.ToString("F0", ci) + " m off, first light from " + first.ToString("F0", ci) + " m, all of it from " + whole.ToString("F0", ci) + " m; blooms there: " + w.TestLive.Count(h => h.bloom > 0), made > 17000 && first > 12000 && whole > 8000);
+				FaunaWorld.LiveHerd it = It(); if (it == null) { Note("  WRONG: gone"); continue; }
+				it.over = Planetarium.GetUniversalTime(); yield return Film(night ? "bloom-over-night" : "bloom-over-day", There, t => Eye() - There(), 8f, false, 40f);
+				Check("its days over: faded to " + it.grow.ToString("F2", ci) + ", " + (w.TestLive.Contains(it) ? "still there" : "gone"), it.grow <= 0 && !w.TestLive.Contains(it));
+			}
+			holding = false;
+		}
+
 		// the glowing surf: a beach at night from where a Kerbal stands, from the air, a boat along it, swimmers; the same water by day
 		IEnumerator GlowScene()
 		{
@@ -1137,10 +1178,10 @@ namespace KerbinFauna
 			else Note("  no worms (not installed), or no place for them");
 
 			Note("== sea: glow algae");
-			if (Find(w, b, w.TestSpecies("glowalga"), noon + 180, out lat, out lon, 0, (x, y) => b.TerrainAltitude(x, y, true) < -15))
+			if (Find(w, b, w.TestSpecies("glowalga"), noon + 180, out lat, out lon, 0, (x, y) => b.TerrainAltitude(x, y, true) < -15 && !FaunaWorld.Waterline(b, ref x, ref y)))   // it would move to that shore
 			{
 				Hold(b, lat, lon, true); yield return Settle(w, 8f);
-				w.TestSpawn("glowalga", Pod(), 1, true); yield return new WaitForSeconds(2f);
+				w.TestSpawn("glowalga", Pod(), 1, true); yield return WaitFor(() => w.TestPutHerd("glowalga")?.grow >= 1f, 60f, "the bloom");
 				int still = FaunaWorld.Flashes; yield return new WaitForSeconds(3f); still = FaunaWorld.Flashes - still;
 				double speed = 9, secs = 14; Vector3d from = Pod(), to = from + East(from) * speed * secs; double sla = b.GetLatitude(from), slo = b.GetLongitude(from), slo1 = b.GetLongitude(to);
 				IEnumerator Sail() { for (float t = 0; t < secs + 3; t += Time.deltaTime) { double u = Math.Min(t / secs, 1); FaunaWorld.TestCraftVelocity = u < 1 ? East(Pod()) * speed : Vector3d.zero; Hold(b, sla, slo + (slo1 - slo) * u, true); yield return null; } }
@@ -3508,6 +3549,13 @@ namespace KerbinFauna
 
 		internal string[] TestSounds() => catalogue.Species.SelectMany(s => s.Sounds.Values).SelectMany(d => d.Files).Distinct().ToArray();
 		internal float TestBloom(Vector3d at) => Bloom(at);
+		// every bloom on a world now: latitude, longitude, when it ends
+		internal List<double[]> TestBlooms(CelestialBody b, SpeciesDef s, out int blocks)
+		{
+			var r = new List<double[]>(); blocks = 0; double deg = bloomBlocks.BlockDeg(b.Radius); int n = (int)Math.Floor(90 / deg), m = (int)Math.Floor(180 / deg);
+			for (int la = -n; la < n; la++) for (int lo = -m; lo < m; lo++) { blocks++; if (BloomAt(b, s, la, lo, out _, out double over) is double[] at) r.Add(new[] { at[0], at[1], over }); }
+			return r;
+		}
 		internal string TestSwim(string species)
 		{
 			LiveHerd h = TestPutHerd(species); if (h == null) return species + ": no herd";

@@ -54,7 +54,7 @@ namespace KerbinFauna
 			float k0 = (float)h.sp.Length, light = 0.15f + 0.85f * (float)h.herd.Daylight;
 			for (int n = 0; n < 16; n++)
 				dust.Emit(new ParticleSystem.EmitParams { position = nose, velocity = up * (0.5f + 0.9f * UnityEngine.Random.value) * Mathf.Sqrt(9.81f * k0) * 0.45f + UnityEngine.Random.insideUnitSphere * 0.08f * k0, startSize = (0.05f + 0.07f * UnityEngine.Random.value) * k0, startLifetime = 1f + UnityEngine.Random.value, rotation = 360f * UnityEngine.Random.value, startColor = new Color(light, light, light, 0.35f) }, 1);
-			if (stirred != null && h.herd.Daylight < 0.25) for (int n = 0; n < 12; n++) { float g = n * Mathf.PI / 6; Vector3d away = SpotWorld(h, a.X + 0.5 * k0 * Math.Cos(g), a.Y + 0.5 * k0 * Math.Sin(g), 0); Stir(away, (away - p) , 0.25f * k0, 0.9f, 1f); }   // a ring of light where it broke through
+			if (stirred != null && h.herd.Daylight < 0.25) for (int n = 0; n < 12; n++) { float g = n * Mathf.PI / 6; Vector3d away = SpotWorld(h, a.X + 0.5 * k0 * Math.Cos(g), a.Y + 0.5 * k0 * Math.Sin(g), 0); Stir(away, (away - p) , 0.25f * k0, 0.9f, 1f, 2f); }   // a ring of light where it broke through
 		}
 
 		bool Foam(LiveHerd h, Vector3d p, Vector3d eye, int puffs)

@@ -19,6 +19,36 @@ namespace KerbinFauna
 
 		internal static float BloomSize(SpeciesDef s) => float.TryParse(s.Model?.Get("bloom") ?? "", NumberStyles.Float, CultureInfo.InvariantCulture, out float r) ? r : 0f;
 
+		// Blooms come and go (Logic/Blooms.cs), and are there from further off than their light can be made out: they come up out of the distance
+		const double BloomFar = 20000;   // m
+		static readonly Gathering bloomBlocks = new Gathering { Every = Blooms.Every };
+		static double BloomLasts => Blooms.Days * KSPUtil.dateTimeFormatter.Day;
+
+		// the bloom a block has now: where, null for none; key: its own for each, so the next one is another
+		double[] BloomAt(CelestialBody b, SpeciesDef s, int la, int lo, out string key, out double over)
+		{
+			string block = string.Format(CultureInfo.InvariantCulture, "{0}/bloom/{1}/{2}/{3}", b.bodyName, la, lo, s.Name);
+			int n = Blooms.Now(Catalogue.Seed(block), Planetarium.GetUniversalTime(), BloomLasts, out over); key = block + "/" + n; if (n < 0) return null;
+			if (!gatherings.TryGetValue(key, out double[] at)) gatherings[key] = at = bloomBlocks.Site(Catalogue.Seed(key), la, lo, b.Radius, (a, o) => Density(b, s, a, o) > 0 && Province(b, s, a, o) > 0);
+			return at;
+		}
+
+		void BloomsRound(CelestialBody b, SpeciesDef s, Vector3d vp)
+		{
+			double deg = bloomBlocks.BlockDeg(b.Radius); int la0 = (int)Math.Floor(refLat / deg), lo0 = (int)Math.Floor(refLon / deg), w = (int)Math.Ceiling(BloomFar / 1000 / Blooms.Every / Math.Max(Math.Cos(refLat * Math.PI / 180), 0.1));
+			for (int la = la0 - 1; la <= la0 + 1; la++)
+				for (int lo = lo0 - w; lo <= lo0 + w; lo++)
+				{
+					double[] at = BloomAt(b, s, la, lo, out string key, out double over);
+					if (at == null || live.ContainsKey(key) || (b.GetWorldSurfacePosition(at[0], at[1], 0) - vp).magnitude > BloomFar) continue;
+					Spawn(b, s, key, at[0], at[1], 1, Catalogue.Seed(key)); live[key].over = over;
+				}
+		}
+		static bool Faded(LiveHerd h) => h.grow <= 0f && Planetarium.GetUniversalTime() > h.over;
+
+		// how much of it is seen from there: comes and goes within seconds, fades out over the last 8 km
+		internal static float Shown(LiveHerd h, Vector3d eye) => h.grow * Mathf.SmoothStep(0f, 1f, (float)((BloomFar - (HerdWorld(h, 0, 0) - eye).magnitude) / 8000));
+
 		// how thickly they float at p: in patches, thinning out to the bloom's rim; none by day
 		float Bloom(Vector3d p)
 		{
@@ -27,7 +57,7 @@ namespace KerbinFauna
 			{
 				if (h.bloom <= 0f || h.body != frameBody) continue;
 				float dark = Mathf.Clamp01((float)(1 - 4 * h.herd.Daylight)); if (dark <= 0f) continue;
-				FromWorld(h, p, out double x, out double y); most = Mathf.Max(most, dark * GlowSea.Thick((float)x, (float)y, h.bloom));
+				FromWorld(h, p, out double x, out double y); most = Mathf.Max(most, h.grow * dark * GlowSea.Thick((float)x, (float)y, h.bloom));
 			}
 			return most;
 		}
@@ -37,27 +67,31 @@ namespace KerbinFauna
 			Camera cam = FlightCamera.fetch != null ? FlightCamera.fetch.mainCamera : null; CelestialBody b = frameBody;
 			if (cam == null || b == null || !b.ocean || MapView.MapIsEnabled) return;
 			Vector3d eye = cam.transform.position; Vessel mine = FlightGlobals.ActiveVessel; Vector3d me = mine != null ? mine.GetWorldPos3D() : eye;
-			bool any = false; stirred = null; Vector2 at = Vector2.zero;
+			bool any = false; LiveHerd near = null; Vector2 at = Vector2.zero;
 			foreach (LiveHerd h in herds)
 			{
 				if (h.bloom <= 0f || h.body != b) continue;
-				any |= h.herd.Daylight < 0.25; if (Shaders == null) continue;
-				if (h.sea == null) { if (!seaTried) { seaTried = true; seaShader = Shaders.LoadAsset<Shader>("GlowSea"); } if (seaShader == null || !seaShader.isSupported) continue; h.sea = new GlowSea(seaShader, h.bloom, 0.5f / (float)b.Radius); }
-				Vector2 off = In(h, me);
-				if (stirred == null || off.sqrMagnitude < at.sqrMagnitude) { stirred = h; at = off; }   // shortcut: only the craft's own bloom can be stirred; one map each if two are ever met at once
+				if (dt > 0f && (h.sea == null || h.sea.HasShore)) h.grow = Mathf.MoveTowards(h.grow, Planetarium.GetUniversalTime() > h.over ? 0f : 1f, dt / 4);
+				if (Shaders == null) { any |= h.herd.Daylight < 0.25; continue; }
+				if (h.sea == null) { if (!seaTried) { seaTried = true; seaShader = Shaders.LoadAsset<Shader>("GlowSea"); } if (seaShader == null || !seaShader.isSupported) continue; h.sea = new GlowSea(seaShader, h.bloom, 0.5f / (float)b.Radius, Detailed < 1); }
+				Vector2 off = In(h, me); any |= h.herd.Daylight < 0.25 && off.magnitude < h.bloom + spawnRadius;
+				if (near == null || off.sqrMagnitude < at.sqrMagnitude) { near = h; at = off; }   // shortcut: only the craft's own bloom can be stirred; one map each if two are ever met at once
 			}
+			stirred = near != null && at.magnitude < near.bloom + spawnRadius ? near : null;
 			// what is stirred is shown round the craft when that is near or in the water (however far the camera is), else round the camera
 			stirMiddle = mine != null && (mine.Splashed || (me - eye).magnitude < 0.4 * GlowSea.Window) ? me : eye;
+			if (mine != null && mine.Splashed) { Vector3d v = VelocityOf(mine); stirMiddle -= v * Math.Min(5, 0.3 * GlowSea.Window / Math.Max(1, v.magnitude)); }   // more of its wake than of what lies ahead
 			if (any && dt > 0f && MakeGlow()) Flashing(b, eye, dt);
-			if (stirred == null) return;
+			if (near == null) return;
 			// one shore is read at a time, the craft's own first
-			LiveHerd read = stirred.sea.HasShore ? herds.Find(h => h.sea != null && !h.sea.HasShore && h.body == b) ?? stirred : stirred; Shore(read, In(read, me));
+			LiveHerd read = near.sea.HasShore ? herds.Find(h => h.sea != null && !h.sea.HasShore && h.body == b) ?? near : near; Shore(read, In(read, me));
 			Light sun = Sun.Instance != null ? Sun.Instance.sunLight : null; bool one = SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Direct3D11;   // KSP looks through one camera with Direct3D 11, else through one for near and one for far
 			foreach (LiveHerd h in herds)
 			{
 				if (h.sea == null || h.body != b) continue;
+				float shown = Shown(h, eye); if (shown <= 0f) continue;
 				float day = (float)h.herd.Daylight; Color lit = (sun != null ? sun.color * sun.intensity : Color.white) * day;
-				if (dt > 0f) h.sea.Step(dt, h == stirred ? In(h, stirMiddle) : (Vector2?)null, Mathf.Clamp01(1 - 4 * day), new Vector4(0.30f * lit.r, 0.11f * lit.g, 0.05f * lit.b, 0.45f * Mathf.Clamp01(3 * day)));
+				if (dt > 0f) h.sea.Step(dt, h == stirred ? In(h, stirMiddle) : (Vector2?)null, shown * Mathf.Clamp01(1 - 4 * day), new Vector4(0.30f * lit.r, 0.11f * lit.g, 0.05f * lit.b, shown * 0.45f * Mathf.Clamp01(3 * day)));
 				Matrix4x4 f = SchoolFrame(h); f = new Matrix4x4(f.GetColumn(0), f.GetColumn(2), f.GetColumn(1), f.GetColumn(3));   // x east, y north, z up; the drawn sea: y up, z north
 				if (one) h.sea.Draw(f, In(h, eye), cam, drawLayer); else foreach (Camera to in FlightCamera.fetch.cameras) h.sea.Draw(f, In(h, eye), to, drawLayer);
 			}
@@ -67,11 +101,12 @@ namespace KerbinFauna
 
 		static Shader seaShader; static bool seaTried;
 		LiveHerd stirred; Vector3d stirMiddle;   // the bloom whose water is stirred, and round where
-		void Stir(Vector3d at, Vector3d velocity, float wide, float how, float dt)
+		// push: how much of that speed the water takes on
+		void Stir(Vector3d at, Vector3d velocity, float wide, float how, float dt, float push)
 		{
 			if (stirred == null || how <= 0f) return;
 			FromWorld(stirred, at, out double x, out double y); FromWorld(stirred, at - velocity * dt, out double x0, out double y0);
-			stirred.sea.Stir(new Vector2((float)x0, (float)y0), new Vector2((float)x, (float)y), wide, how);
+			Vector2 way = new Vector2((float)(x - x0), (float)(y - y0)); stirred.sea.Stir(new Vector2((float)x0, (float)y0), new Vector2((float)x, (float)y), wide, how, dt > 0f ? way * (push / dt) : Vector2.zero, push > 0f ? 0.7f : 0f);
 		}
 
 		// the ground under and beside the bloom as it is drawn, a few points a frame; anew every 20 s while finer ground gets loaded near by,
@@ -80,7 +115,7 @@ namespace KerbinFauna
 		void Shore(LiveHerd h, Vector2 eye)
 		{
 			if (h.shoreJob != null) { if (h.shoreJob.IsCompleted) { if (h.shoreJob.Status == System.Threading.Tasks.TaskStatus.RanToCompletion) h.sea.Shore(h.shoreBed, h.shoreJob.Result, ShoreN, 2 * h.bloom); h.shoreJob = null; h.shoreAt = 0; h.shoreNext = Time.time + 20; } return; }
-			if (h.shoreNext == float.PositiveInfinity && (eye - h.shoreEye).magnitude > 200f) h.shoreNext = 0;
+			if (h.shoreNext == float.PositiveInfinity && (eye - h.shoreEye).magnitude > 200f && eye.magnitude < h.bloom + spawnRadius) h.shoreNext = 0;
 			if (Time.time < h.shoreNext) return;
 			if (h.shoreAt == 0) { float[] last = h.shoreLast; h.shoreLast = h.shoreBed; h.shoreBed = last ?? new float[ShoreN * ShoreN]; h.shoreEye = eye; }
 			float cell = 2 * h.bloom / ShoreN;
@@ -94,6 +129,9 @@ namespace KerbinFauna
 			float[] bed = h.shoreBed; h.shoreJob = System.Threading.Tasks.Task.Factory.StartNew(() => Surf.Travel(bed, ShoreN, cell));
 		}
 
+		// KSP's own word for it is only there while the part's physics run
+		static bool InWater(CelestialBody b, Part q) => q != null && (q.WaterContact || b.GetAltitude(q.transform.position) < 0 || q.collider != null && b.GetAltitude(q.collider.ClosestPointOnBounds(b.position)) < 0);
+
 		void Flashing(CelestialBody b, Vector3d eye, float dt)
 		{
 			Vector3d sea(Vector3d q) => b.position + (q - b.position).normalized * b.Radius;
@@ -103,27 +141,27 @@ namespace KerbinFauna
 				float speed = (float)VelocityOf(v).magnitude; Vector3d at = v.GetWorldPos3D();
 				if (v.mainBody != b || speed < 0.4f || !v.Splashed && b.GetAltitude(at) > 0) continue;
 				float thick = Bloom(at); if (thick <= 0f) continue; Vector3d going = VelocityOf(v);
-				int wet = Math.Max(1, v.parts.Count(q => q != null && q.WaterContact));
+				int wet = Math.Max(1, v.parts.Count(q => InWater(b, q)));
 				if (stirred != null && speed > 1.5f && v.Splashed)
 				{
 					FromWorld(stirred, at, out double x, out double y); FromWorld(stirred, at + going, out double x1, out double y1); Vector2 way = new Vector2((float)(x1 - x), (float)(y1 - y)).normalized;
 					// from the bow of what is in the water, as wide as that is
-					float left = 1e9f, right = -1e9f, bow = -1e9f; Vector3 on = ((Vector3)going).normalized, across = Vector3.Cross((at - b.position).normalized, on);
+					float left = 1e9f, right = -1e9f, bow = -1e9f, stern = 1e9f; Vector3 on = ((Vector3)going).normalized, across = Vector3.Cross((at - b.position).normalized, on);
 					foreach (Part q in v.parts)
 					{
-						if (q == null || !q.WaterContact || q.collider == null) continue;
+						if (!InWater(b, q) || q.collider == null) continue;
 						Bounds s = q.collider.bounds; Vector3 c = s.center - (Vector3)at, e = s.extents; float half = Mathf.Abs(e.x * across.x) + Mathf.Abs(e.y * across.y) + Mathf.Abs(e.z * across.z), mid = Vector3.Dot(c, across);
-						left = Mathf.Min(left, mid - half); right = Mathf.Max(right, mid + half); bow = Mathf.Max(bow, Vector3.Dot(c, on) + Mathf.Abs(e.x * on.x) + Mathf.Abs(e.y * on.y) + Mathf.Abs(e.z * on.z));
+						left = Mathf.Min(left, mid - half); right = Mathf.Max(right, mid + half); float ahead = Vector3.Dot(c, on), deep = Mathf.Abs(e.x * on.x) + Mathf.Abs(e.y * on.y) + Mathf.Abs(e.z * on.z); bow = Mathf.Max(bow, ahead + deep); stern = Mathf.Min(stern, ahead - deep);
 					}
 					float wide = Mathf.Clamp(right - left, 0.5f, 12f);
-					if (right > left) stirred.sea.Wake(new Vector2((float)x, (float)y) + way * (bow - 0.5f * wide) + new Vector2(way.y, -way.x) * (0.5f * (left + right)), way, speed, wide);
+					if (right > left) stirred.sea.Wake(new Vector2((float)x, (float)y) + way * bow + new Vector2(way.y, -way.x) * (0.5f * (left + right)), way, speed, wide, bow - stern);
 				}
 				foreach (Part part in v.parts)
 				{
-					if (part == null || !part.WaterContact && b.GetAltitude(part.transform.position) > 0) continue;
+					if (!InWater(b, part)) continue;
 					Collider hull = part.collider; Bounds box = hull != null ? hull.bounds : new Bounds(part.transform.position, Vector3.one);
 					float wide = Mathf.Max(box.extents.x, Mathf.Max(box.extents.y, box.extents.z)); int n = (at - eye).magnitude > 8 * GlowReach ? 0 : Count(Mathf.Min(speed * 18f * wide, 500f, 2000f / wet) * thick * dt);
-					if (b.GetAltitude(box.center) < wide) Stir(box.center, going, Mathf.Clamp(0.7f * wide, 0.3f, 4f), 0.05f * Mathf.Min(speed, 12f), dt);
+					if (b.GetAltitude(box.center) < wide) Stir(box.center, going, Mathf.Clamp(0.7f * wide, 0.3f, 4f), 0.02f * Mathf.Min(speed, 12f), dt, v.Splashed ? 0f : 0.5f);   // afloat: Wake drags the water along
 					for (int k = 0; k < n; k++)
 					{
 						Vector3 q = box.center + UnityEngine.Random.onUnitSphere * wide * 1.1f; if (hull != null && !(hull is MeshCollider mc && !mc.convex)) q = hull.ClosestPoint(q);
@@ -146,7 +184,8 @@ namespace KerbinFauna
 					float under = Mathf.Max(0f, (float)-b.GetAltitude(mid)); Quaternion rot = Rotation(h, i, p);   // from deeper down: a wider, fainter halo, sharp only when it comes up
 					// all along its body, and where the eye sees it through the surface: straight above it, the light lay beside a deep one
 					Vector3d seen = mid; double over = b.GetAltitude(eye); if (under > 0.5f && over > 0.5) { Vector3d to = (eye - mid) * (under / (under + over)); if (to.magnitude < 4 * under) seen = mid + to; }
-					Vector3 fore = rot * Vector3.forward; float broad = half + 0.05f * len + 0.15f * under; Stir(seen + (Vector3d)fore * Math.Max(0, 0.5 * len - broad), fore * (0.8f * len / dt), broad, 0.2f * Mathf.Min((float)a.Speed, 6f) * Mathf.Exp(-under / 7f), dt);
+					Vector3 fore = rot * Vector3.forward; float broad = half + 0.05f * len + 0.15f * under;
+					if (stirred != null) { Vector2 on = In(stirred, seen); stirred.sea.Swim(on, (In(stirred, seen + (Vector3d)fore) - on).normalized, (float)a.Speed, (float)h.sp.Stats.WalkSpeed, len, broad, 0.8f * Mathf.Min((float)a.Speed, 6f) * Mathf.Exp(-under / 7f), Mathf.Exp(-under / 4f), i); }
 					if (!close) continue; float thick = Bloom(p); int n = Count((float)a.Speed * 22f * Mathf.Clamp(len, 0.3f, 2f) * thick * dt); if (n == 0) continue;
 					for (int k = 0; k < n; k++)
 						Flash(p + (Vector3d)(rot * new Vector3((UnityEngine.Random.value < 0.5f ? -1 : 1) * half * (0.7f + 0.4f * UnityEngine.Random.value), (float)h.sp.Height * UnityEngine.Random.value, -len * (0.5f * UnityEngine.Random.value + (float)a.Speed * dt / len * UnityEngine.Random.value))), 0.14f + 0.16f * UnityEngine.Random.value * Mathf.Min(len, 2f), thick, 0.06f);
@@ -165,7 +204,7 @@ namespace KerbinFauna
 			{
 				int i = UnityEngine.Random.Range(0, at.Length); if (at[i].w < 0.5f) continue;
 				Vector3 vel = v[i]; float speed = vel.magnitude; if (speed < 0.9f) continue;
-				Vector3 p = (Vector3)at[i] + vel * age; if (p.z > -3f && (p - mid).sqrMagnitude < 0.25f * GlowSea.Window * GlowSea.Window) Stir(m.MultiplyPoint3x4(p), m.MultiplyVector(vel), 0.5f * len, 0.05f * speed, dt);
+				Vector3 p = (Vector3)at[i] + vel * age; if (p.z > -3f && (p - mid).sqrMagnitude < 0.25f * GlowSea.Window * GlowSea.Window) Stir(m.MultiplyPoint3x4(p), m.MultiplyVector(vel), 0.5f * len, 0.12f * speed, dt, 0.3f);
 				if ((p - e).sqrMagnitude > 0.25f * GlowReach * GlowReach) continue;
 				for (int n = Count(speed * 5f * each * thick * dt); n > 0; n--) Flash(m.MultiplyPoint3x4(p - vel * (0.5f * len / speed + dt * UnityEngine.Random.value)), 0.10f + 0.10f * UnityEngine.Random.value, thick, 0.02f);
 			}

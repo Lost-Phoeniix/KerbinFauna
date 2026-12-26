@@ -1,6 +1,6 @@
 // The sea in a bloom of glowing plankton (GlowSea.cs; after Lingulodinium off California). The cells flash where the water is sheared:
 // at the edge of a breaking wave, in the foam it leaves, at the last film on the sand, and round all that swims or drives through.
-// Pass 0: the surface, own waves on a grid round the camera. Pass 1: a step of the stirred water. Pass 2: something stirs it.
+// Pass 0: the surface, own waves on a grid round the camera. Passes 1 to 6: the stirred water, seen from above.
 Shader "KerbinFauna/GlowSea"
 {
 	SubShader
@@ -10,9 +10,11 @@ Shader "KerbinFauna/GlowSea"
 		#include "UnityCG.cginc"
 		sampler2D _Noise, _Shore, _Stir; float4 _Shore_TexelSize;    // noise: smooth, ridges, cells, single values
 		float4 _StirAt;                     // the stirred part: its middle (xz), its width
-		float _ShoreWide, _Clock, _Bloom, _Period, _Tall, _Curve, _Dark;
+		float _StirSize, _ShoreWide, _Clock, _Bloom, _Period, _Tall, _Curve, _Dark;
 		float4 _Rust;                       // the bloom's colour by day, lit; w: how much of it
 		float4 N(float2 p) { return tex2Dlod(_Noise, float4(p, 0, 0)); }
+		// noise without a repeat to be seen: three sizes that never fall together again, each turned another way
+		float Even(float2 p) { return 0.5 * N(p).x + 0.3 * N(mul(float2x2(0.80, -0.60, 0.60, 0.80), p) * 1.713 + 0.37).x + 0.2 * N(mul(float2x2(0.28, 0.96, -0.96, 0.28), p) * 3.137 + 0.71).x; }
 
 		// how thick they float: thinning out to the rim, in patches
 		float Thick(float2 p) { float r = length(p) / _Bloom; return saturate(3 * (1 - r)) * lerp(0.3, 1, smoothstep(0.35, 0.6, N(p / 700).x)); }
@@ -99,7 +101,7 @@ Shader "KerbinFauna/GlowSea"
 				float sand = smoothstep(-0.06, 0.02, w.bed);
 				light += sand * (faint * exp(-abs(over) / (0.012 * soft)) * (run < 0.5 ? 1.6 : 0.35) * rag + step(0, over) * exp(-w.age / 2) * 0.7 * Lace(p * 1.6, w.age, w.id, plain));
 				// far out: here and there a small crest topples
-				float2 gust = p / 23 + _Clock * float2(0.021, 0.013); float cap = smoothstep(0.80, 0.97, N(gust).x * 0.6 + 0.5 * N(p / 71 - _Clock * 0.011).x) * N(p / 4 + _Clock * 0.05).y;
+				float2 gust = p / 23 + _Clock * float2(0.021, 0.013); float cap = smoothstep(0.62, 0.80, Even(gust) * 0.6 + 0.4 * Even(p.yx / 83 - _Clock * 0.011)) * Even(p / 4.3 + _Clock * 0.05);
 				light += 0.5 * cap * smoothstep(1.5, 4, w.depth);
 				// each ripple a breath of light, seen only from near by
 				light += 0.02 * water * N(p / 2.6 + _Clock * float2(0.04, -0.03)).y * saturate(1.5 - d / 60);
@@ -107,9 +109,9 @@ Shader "KerbinFauna/GlowSea"
 				float2 at = (p - _StirAt.xy) / _StirAt.z; float2 in2 = abs(at);
 				if (max(in2.x, in2.y) < 0.5)
 				{
-					float4 e = tex2Dlod(_Stir, float4(at + 0.5, 0, log2(max(1, foot * 1024 / _StirAt.z)))) * sqrt(max(1, foot)); float fade = saturate(10 * (0.5 - max(in2.x, in2.y)));
-					float thread = N(p / 2.9 + 0.06 * e.xy).y + 0.5 * N(p / 0.9).y, cloud = 0.35 + 0.9 * N(p / 3.3 + _Clock * 0.02).x;
-					light += fade * (1.5 * e.x * (0.3 + 0.9 * thread) + 0.5 * e.y * cloud) * smoothstep(_Tall * 0.8, _Tall * 0.2, w.bed);
+					float4 e = tex2Dlod(_Stir, float4(at + 0.5, 0, log2(max(1, foot * _StirSize / _StirAt.z)))); e.xy *= sqrt(max(1, foot)); float fade = saturate(10 * (0.5 - max(in2.x, in2.y)));
+					float thread = smoothstep(0.15, 0.95, e.w);   // the cells as the flow has drawn them out
+					light += fade * (e.x * (0.1 + 1.6 * thread * thread) + e.y * (0.04 + 0.85 * thread * thread)) * smoothstep(_Tall * 0.8, _Tall * 0.2, w.bed);
 				}
 				// single cells, near by: grains that go on and off
 				float near = saturate(1.5 - d / 9);
@@ -134,7 +136,9 @@ Shader "KerbinFauna/GlowSea"
 			ENDCG
 		}
 
-		// a step of the stirred water. x: cells flashing now; y: their afterglow; z: how tired they are
+		// the stirred water. The craft and the swimmers drag it along, it flows on by itself (passes 3 to 6: a flat, incompressible flow, its eddies
+		// kept alive), and what floats in it goes with it. Pass 1: a step of that. x: cells flashing now, wherever the water shears; y: their
+		// afterglow; z: how tired they are; w: how many there are: an even cloud, until something mixes it up; the flow draws that out into threads and curls
 		Pass
 		{
 			Tags { "LightMode" = "Step" }   // no camera draws it by itself
@@ -143,48 +147,109 @@ Shader "KerbinFauna/GlowSea"
 			#pragma vertex vert_img
 			#pragma fragment frag
 			#pragma target 3.0
-			float2 _Moved; float _Dt;   // the window moved on by this part of its width
-			float4 Was(float2 u) { return tex2Dlod(_Stir, float4(u, 0, 0)); }
+			#include "GlowFlow.cginc"
 			float4 frag(v2f_img i) : SV_Target
 			{
-				float2 p = (i.uv - 0.5) * _StirAt.z + _StirAt.xy, e = float2(0.35, 0);
-				// it curls: along the lines of equal value of a slow noise
-				float a = N(p / 23 + _Clock * 0.007).x, dx = N((p + e.xy) / 23 + _Clock * 0.007).x - a, dy = N((p + e.yx) / 23 + _Clock * 0.007).x - a;
-				float b = N(p / 6.5 - _Clock * 0.011).x, bx = N((p + e.xy) / 6.5 - _Clock * 0.011).x - b, by = N((p + e.yx) / 6.5 - _Clock * 0.011).x - b;
-				float2 flow = float2(dy, -dx) * 9 + float2(by, -bx) * 2.2;
-				float2 from = i.uv + _Moved - flow * _Dt / _StirAt.z; if (any(abs(from - 0.5) > 0.499)) return 0;
-				float2 px = 1.0 / 1024; float4 c = Was(from), round = (Was(from + float2(px.x, 0)) + Was(from - float2(px.x, 0)) + Was(from + float2(0, px.y)) + Was(from - float2(0, px.y))) / 4;
-				c = lerp(c, round, saturate(_Dt * 1.5));
-				float3 n; n.y = (c.y + c.x * _Dt * 1.6) * exp(-_Dt / 2.6); n.z = saturate(c.z + c.x * _Dt * 0.25) * exp(-_Dt / 25); n.x = c.x * exp(-_Dt / 0.45);
-				return float4(n, 0);
+				float2 p = (i.uv - 0.5) * _StirAt.z + _StirAt.xy, v = tex2Dlod(_Flow, float4(i.uv, 0, 0)).xy;
+				float2 from = i.uv + _Moved - v * _Dt / _StirAt.z; if (any(abs(from - 0.5) > 0.499)) return float4(0, 0, 0, Cells(p));
+				float4 c = Sharp(_Stir, from, _StirSize);
+				float shear = Shear(i.uv);
+				float4 n; n.w = lerp(saturate(c.w), Cells(p), 1 - exp(-_Dt / 25));
+				n.x = c.x * exp(-_Dt / 0.4) + _Dt * 6 * smoothstep(0.5, 6, shear) * (1 - 0.85 * saturate(c.z));
+				n.y = (c.y + c.x * _Dt * 0.9) * exp(-_Dt / 3.5); n.z = saturate(c.z + c.x * _Dt * 0.3) * exp(-_Dt / 14);
+				return n;
 			}
 			ENDCG
 		}
+		// something goes through it: the cells it touches flash, and leave it in ribbons, thick and thin, which change as it goes on: the eddies roll those up
 		Pass
 		{
-			Tags { "LightMode" = "Step" }   // no camera draws it by itself
+			Tags { "LightMode" = "Step" }
 			ZTest Always ZWrite Off Cull Off
 			Blend One One
-			ColorMask R
+			ColorMask RA
 			CGPROGRAM
-			#pragma vertex vert
+			#pragma vertex vertQuad
 			#pragma fragment frag
 			#pragma target 3.0
-			struct v2f { float4 pos : SV_POSITION; float4 at : TEXCOORD0; float power : TEXCOORD1; float2 uv : TEXCOORD2; };
-			struct app { float4 v : POSITION; float4 at : TEXCOORD0; float2 power : TEXCOORD1; };   // at: along and across the way (in its radius), the way's length; power
-			sampler2D _Tired; float _Dt;
-			v2f vert(app i)
+			#include "GlowFlow.cginc"
+			float4 frag(quad i) : SV_Target
 			{
-				v2f o; float2 u = (i.v.xz - _StirAt.xy) / _StirAt.z; o.uv = u + 0.5; o.pos = float4(u * 2, 0.5, 1);
-				#if UNITY_UV_STARTS_AT_TOP
-				o.pos.y = -o.pos.y;
-				#endif
-				o.at = i.at; o.power = i.power.x; return o;
+				float f = Round(i); float4 c = tex2D(_Stir, i.uv);
+				float mix = i.at.w > 0 ? length(i.power.yz) * (Even(float2(0.7 * i.at.y * i.at.w + 0.03 * _Clock, 0.09 * _Clock)) - 0.48) : 0;   // as much to every m of its way, however fast
+				return float4(i.power.x * min(30 * _Dt, 3) * f * f * (1 - 0.8 * saturate(c.z)) * (0.4 + 1.2 * c.w), 0, 0, f * mix * 11 * _Dt);
 			}
-			float4 frag(v2f i) : SV_Target
+			ENDCG
+		}
+		// Pass 3: the flow carries itself on, slows down, and its eddies get back what the coarse steps take from them
+		Pass
+		{
+			Tags { "LightMode" = "Step" }
+			ZTest Always ZWrite Off Cull Off
+			CGPROGRAM
+			#pragma vertex vert_img
+			#pragma fragment frag
+			#pragma target 3.0
+			#include "GlowFlow.cginc"
+			float4 frag(v2f_img i) : SV_Target
 			{
-				float along = i.at.x < 0 ? -i.at.x : max(0, i.at.x - i.at.z); float r = length(float2(along, i.at.y)); if (r > 1) discard;
-				return i.power * min(30 * _Dt, 3) * (1 - r * r) * (1 - r * r) * (1 - 0.8 * saturate(tex2D(_Tired, i.uv).z));
+				float2 e = float2(1.0 / _FlowSize, 0), was = i.uv + _Moved; if (any(abs(was - 0.5) > 0.495)) return 0;
+				float2 from = was - F(was).xy * _Dt / _StirAt.z; if (any(abs(from - 0.5) > 0.495)) return 0;
+				float2 v = Sharp(_Flow, from, _FlowSize).xy; float curl = F(from).w;
+				float2 to = float2(abs(F(from + e.xy).w) - abs(F(from - e.xy).w), abs(F(from + e.yx).w) - abs(F(from - e.yx).w)); to /= length(to) + 1e-4;
+				v += 0.6 * _StirAt.z / _FlowSize * float2(to.y, -to.x) * curl * _Dt;
+				// no water is ever quite still or even: that is what makes one eddy turn out unlike the next
+				float2 p = (i.uv - 0.5) * _StirAt.z + _StirAt.xy; v += _Dt * length(v) * (1.2 * (float2(Even(p / 13 + _Clock * 0.031), Even(p.yx / 11 - _Clock * 0.027)) - 0.5) + 2.5 * (float2(Even(p / 3.7 - _Clock * 0.11), Even(p.yx / 4.3 + _Clock * 0.09)) - 0.5));
+				v *= exp(-_Dt / 9); float s = length(v); return float4(v * min(1, 9 / max(s, 1e-4)), F(was).z, 0);
+			}
+			ENDCG
+		}
+		// Pass 4: what goes through it takes it along
+		Pass
+		{
+			Tags { "LightMode" = "Step" }
+			ZTest Always ZWrite Off Cull Off
+			Blend SrcAlpha OneMinusSrcAlpha
+			ColorMask RG
+			CGPROGRAM
+			#pragma vertex vertQuad
+			#pragma fragment frag
+			#pragma target 3.0
+			#include "GlowFlow.cginc"
+			float4 frag(quad i) : SV_Target { return float4(i.power.yz, 0, i.power.w * Round(i) * (1 - exp(-_Dt * 14))); }
+			ENDCG
+		}
+		// Pass 5: a step towards the pressure that keeps as much water going out of every spot as comes in
+		Pass
+		{
+			Tags { "LightMode" = "Step" }
+			ZTest Always ZWrite Off Cull Off
+			CGPROGRAM
+			#pragma vertex vert_img
+			#pragma fragment frag
+			#pragma target 3.0
+			#include "GlowFlow.cginc"
+			float4 frag(v2f_img i) : SV_Target
+			{
+				float2 e = float2(1.0 / _FlowSize, 0); float h = _StirAt.z / _FlowSize; float4 c = F(i.uv), l = F(i.uv - e.xy), r = F(i.uv + e.xy), d = F(i.uv - e.yx), u = F(i.uv + e.yx);
+				return float4(c.xy, (l.z + r.z + d.z + u.z - 0.5 * h * (r.x - l.x + u.y - d.y)) * 0.25, 0);
+			}
+			ENDCG
+		}
+		// Pass 6: that pressure taken off; w: how it turns
+		Pass
+		{
+			Tags { "LightMode" = "Step" }
+			ZTest Always ZWrite Off Cull Off
+			CGPROGRAM
+			#pragma vertex vert_img
+			#pragma fragment frag
+			#pragma target 3.0
+			#include "GlowFlow.cginc"
+			float4 frag(v2f_img i) : SV_Target
+			{
+				float2 e = float2(1.0 / _FlowSize, 0); float h = _StirAt.z / _FlowSize; float4 c = F(i.uv), l = F(i.uv - e.xy), r = F(i.uv + e.xy), d = F(i.uv - e.yx), u = F(i.uv + e.yx);
+				return float4(c.xy - float2(r.z - l.z, u.z - d.z) / (2 * h), c.z, (r.y - l.y - u.x + d.x) / (2 * h));
 			}
 			ENDCG
 		}

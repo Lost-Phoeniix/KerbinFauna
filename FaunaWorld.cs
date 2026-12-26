@@ -125,6 +125,7 @@ namespace KerbinFauna
 			public bool Rooted => colony != null || bloom > 0f || nests != null || sp.Plant;   // it stays where it is; what is seen of it isn't the herd's animals
 			public Colony colony;       // worms on the sea floor with MODEL colony = N (FaunaWorld.Colony.cs)
 			public float bloom;         // glow algae: the bloom's radius (m, FaunaWorld.Glow.cs)
+			public double over = double.PositiveInfinity;   // and when it ends (ut)
 			public GlowSea sea; public float[] shoreBed, shoreLast; public int shoreAt; public float shoreNext; public Vector2 shoreEye; public System.Threading.Tasks.Task<float[]> shoreJob;   // its drawn water, and the shore being read for it
 			public bool[] wet;          // an animal of land and water: in it
 			public bool dusty;          // runners raise dust here (FaunaWorld.Dust.cs)
@@ -969,7 +970,7 @@ namespace KerbinFauna
 			{
 				LiveHerd h = herds[i];
 				if (h.body == b && h.with != null) { if (!live.ContainsKey(h.with)) Despawn(i); continue; }
-				if (h.body != b || (b.GetWorldSurfacePosition(h.lat0, h.lon0, FromAbove(h.sp) ? Math.Max(ground, v.altitude) : double.IsNaN(h.floor) && !h.herd.Aloft ? ground : v.altitude) - vp).magnitude > (h.key.Contains("/gather/") ? GatherFar : Reach(h.sp, v)) + 1000 || FromAbove(h.sp) && v.heightFromTerrain > spawnHeight + 500 || Math.Abs(v.altitude - h.floor) > despawnRadius) Despawn(i);   // in a layer: across at the craft's height, and up or down to its floor
+				if (h.body != b || (b.GetWorldSurfacePosition(h.lat0, h.lon0, FromAbove(h.sp) ? Math.Max(ground, v.altitude) : double.IsNaN(h.floor) && !h.herd.Aloft ? ground : v.altitude) - vp).magnitude > (h.key.Contains("/gather/") ? GatherFar : h.bloom > 0f ? BloomFar : Reach(h.sp, v)) + 1000 || Faded(h) || FromAbove(h.sp) && v.heightFromTerrain > spawnHeight + 500 || Math.Abs(v.altitude - h.floor) > despawnRadius) Despawn(i);   // in a layer: across at the craft's height, and up or down to its floor
 			}
 			if (frameBody != b) { empty.Clear(); waiting.Clear(); gatherings.Clear(); lairs.Clear(); frameBody = b; bodySince = Time.time; Want(b, v, true); }
 			// the worlds ahead on the craft's path (an encounter on the map): their animals load long before arrival
@@ -980,9 +981,10 @@ namespace KerbinFauna
 			refLat = v.latitude; refLon = v.longitude;
 			foreach (LiveHerd h in herds) Project(b, h.lat0, h.lon0, out h.member.OffsetX, out h.member.OffsetY);
 			if (Off(b)) { for (int i = herds.Count - 1; i >= 0; i--) Despawn(i); ForgetSwarms(); return; }
-			foreach (LiveHerd h in herds.ToArray()) if (h.with == null && !h.key.Contains("/put/") && !h.key.Contains("/gather/")) Company(b, h.sp, h.key);   // again and again: its model may still have been loading, or the world full
+			foreach (LiveHerd h in herds.ToArray()) if (h.with == null && !h.key.Contains("/put/") && !h.key.Contains("/gather/") && (h.bloom <= 0f || (HerdWorld(h, 0, 0) - vp).magnitude < spawnRadius)) Company(b, h.sp, h.key);   // again and again: its model may still have been loading, or the world full
 			var here = new List<SpeciesDef>();
 			foreach (SpeciesDef s in catalogue.Species) if (catalogue.CanLiveOn(s, b.bodyName)) here.Add(s);
+			foreach (SpeciesDef s in here) if (BloomSize(s) > 0f && visuals.ContainsKey(s)) BloomsRound(b, s, vp);
 			if (here.Count == 0 || v.heightFromTerrain > spawnHeight && !here.Exists(s => Catalogue.LayerWithin(s, b.bodyName, v.altitude, spawnRadius))) return;   // high up: only those living in the air there
 
 			double across = v.altitude - ground > spawnRadius ? v.altitude : ground;   // high up (in a layer of air, over Jool): cells measured across at the craft's height
@@ -1010,9 +1012,10 @@ namespace KerbinFauna
 				{
 					if (spot.Spot == null || !string.Equals(spot.Body, b.bodyName, StringComparison.OrdinalIgnoreCase)) continue;
 					double lat = spot.Spot[0], lon = spot.Spot[1]; string key = b.bodyName + "/spot" + lat.ToString("F4", CultureInfo.InvariantCulture) + "," + lon.ToString("F4", CultureInfo.InvariantCulture) + "/" + s.Name;
-					if (live.ContainsKey(key) || !visuals.ContainsKey(s) || !Stands(b, s, b.TerrainAltitude(lat, lon, true)) || (b.GetWorldSurfacePosition(lat, lon, ground) - vp).magnitude > Math.Min(spawnRadius + cellSize, despawnRadius - 100)) continue;
+					if (live.ContainsKey(key) || !visuals.ContainsKey(s) || !Stands(b, s, b.TerrainAltitude(lat, lon, true)) || (b.GetWorldSurfacePosition(lat, lon, ground) - vp).magnitude > (BloomSize(s) > 0f ? BloomFar : Math.Min(spawnRadius + cellSize, despawnRadius - 100))) continue;
 					int seed = Catalogue.Seed(key); Spawn(b, s, key, lat, lon, new System.Random(seed).Next(s.HerdMin, s.HerdMax + 1), seed);
 				}
+			here.RemoveAll(s => BloomSize(s) > 0f);   // not by the cell: BloomsRound
 			if (AtSpaceCenter) OverSpaceCenter(b, here);
 			foreach (SpeciesDef s in here) if (s.Gathers != null && FromAbove(s) && visuals.ContainsKey(s) && v.heightFromTerrain <= spawnHeight) Gather(b, s, vp, Math.Max(across, v.altitude));
 			Stands(b, vp);
