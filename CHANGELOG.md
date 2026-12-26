@@ -15,7 +15,7 @@ colours, bird strikes and the other craft settings) are back at their defaults o
 - The Bandpaddle, a new swimmer, and out at sea the Great Bandpaddle, 12 m long. Both come up to breathe.
 - Glow algae: on some coasts the water is rusty red by day. At night the breakers there light up blue, and so does the water round
   boats and swimmers. What a craft stirs up really flows: the light winds up into eddies behind it, never the same twice.
-  The light can be seen from high up and up to 20 km off. A bloom stays for about five days, then another one
+  The light can be seen from high up and from more than 10 km off. A bloom stays for about five days, then another one
   comes up somewhere else. "Find animals" knows where one is and how long it stays. The Great Bandpaddle likes to be in it.
 - The Gathering: on a few plains more than a thousand Striders stand together.
 - Any bird can migrate, not only the Flitter.
