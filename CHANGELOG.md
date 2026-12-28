@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.2.0 "Living herds" (not released)
+## 1.2.0 "Living herds" (2026-12-28)
 
 Settings: the page now has three columns. In existing saves the switches that moved (sounds, shadows, photography, rare
 colours, bird strikes and the other craft settings) are back at their defaults once; set them again if you had changed them.
